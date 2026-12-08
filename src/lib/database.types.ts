@@ -7,12 +7,16 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
-          date: string;
+          date: string | null;
           category: string;
           title: string;
           note: string | null;
+          original: string | null;
           hospital: string | null;
           doctor: string | null;
+          cost: string | null;
+          planned: boolean;
+          date_note: string | null;
           photos: string[];
           created_at: string;
           updated_at: string;
@@ -20,23 +24,31 @@ export interface Database {
         Insert: {
           id?: string;
           user_id: string;
-          date: string;
+          date?: string | null;
           category: string;
           title: string;
           note?: string | null;
+          original?: string | null;
           hospital?: string | null;
           doctor?: string | null;
+          cost?: string | null;
+          planned?: boolean;
+          date_note?: string | null;
           photos?: string[];
           created_at?: string;
           updated_at?: string;
         };
         Update: {
-          date?: string;
+          date?: string | null;
           category?: string;
           title?: string;
           note?: string | null;
+          original?: string | null;
           hospital?: string | null;
           doctor?: string | null;
+          cost?: string | null;
+          planned?: boolean;
+          date_note?: string | null;
           photos?: string[];
           updated_at?: string;
         };
