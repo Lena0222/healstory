@@ -5,6 +5,8 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
   RecordPreview,RecordReviewActions,RecordField,RecordEditField,
   Snackbar,Dialog,
 } from './components';
+import {supabase} from './lib/supabase';
+import type {Session} from '@supabase/supabase-js';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -128,10 +130,27 @@ function RecordRow({r,onClick}:{r:RecordItem;onClick:()=>void}){
   );
 }
 
+const ONBOARDING=[
+  {icon:'edit_note',title:'진료 기록을\n한눈에 모아요',desc:'병원마다 흩어진 기록을\n날짜순으로 깔끔하게 정리해요'},
+  {icon:'chat',title:'AI가 대화로\n기록해줘요',desc:'말하듯 입력하면\nAI가 알아서 정리해줘요'},
+  {icon:'id_card',title:'언제든 꺼내보는\n건강카드',desc:'자주 쓰는 약, 알레르기,\n만성 질환을 한 장에 담아요'},
+];
+
 // ── Main App ───────────────────────────────────────────────────
 export default function App(){
   const [now]=useState(()=>new Date());
   const today=isoDate(now);
+
+  // Auth
+  const [session,setSession]=useState<Session|null|undefined>(undefined);
+  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'>('onboarding');
+  const [onboardIdx,setOnboardIdx]=useState(0);
+  const [authEmail,setAuthEmail]=useState('');
+  const [authPassword,setAuthPassword]=useState('');
+  const [authConfirm,setAuthConfirm]=useState('');
+  const [authError,setAuthError]=useState('');
+  const [authBusy,setAuthBusy]=useState(false);
+  const [signupDone,setSignupDone]=useState(false);
 
   // Navigation
   const [screen,setScreen]=useState<Screen>('home');
@@ -178,6 +197,17 @@ export default function App(){
   const [deleteDialog,setDeleteDialog]=useState(false);
   const [bottomSheet,setBottomSheet]=useState(false);
   const [photoSrc,setPhotoSrc]=useState<string|null>(null);
+
+  // Auth init
+  useEffect(()=>{
+    const isDevice=localStorage.getItem('storage_mode')==='device';
+    if(isDevice){setSession(null);return;}
+    supabase.auth.getSession().then(({data:{session:s}})=>{
+      setSession(s);
+    });
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_,s)=>{setSession(s);});
+    return()=>subscription.unsubscribe();
+  },[]);
 
   // Load
   useEffect(()=>{
@@ -1164,9 +1194,197 @@ export default function App(){
     );
   };
 
+  // ── Auth screens ───────────────────────────────────────────
+  const authInput:React.CSSProperties={width:'100%',height:56,borderRadius:12,border:'1.5px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface-container)',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
+  const authPrimaryBtn:React.CSSProperties={width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
+  const authGhostBtn:React.CSSProperties={...authPrimaryBtn,backgroundColor:'transparent',color:'var(--color-primary)',border:'1.5px solid var(--color-primary)'};
+
+  const OnboardingView=()=>{
+    const slide=ONBOARDING[onboardIdx];
+    const isLast=onboardIdx===ONBOARDING.length-1;
+    return(
+      <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+        {/* Skip */}
+        <div style={{display:'flex',justifyContent:'flex-end',paddingTop:16,paddingBottom:8}}>
+          <button onClick={()=>setAuthFlow('storage')} style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'8px 0'}}>
+            건너뛰기
+          </button>
+        </div>
+        {/* Illustration area */}
+        <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:32}}>
+          <div style={{width:200,height:200,borderRadius:32,backgroundColor:'var(--color-primary-soft,#E5E9F5)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+            <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:80,lineHeight:'80px',fontWeight:300,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 48',fontStyle:'normal',color:'var(--color-primary)'}}>
+              {slide.icon}
+            </span>
+          </div>
+          <div style={{textAlign:'center',display:'flex',flexDirection:'column',gap:12}}>
+            <div style={{fontSize:26,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)',letterSpacing:-0.5,whiteSpace:'pre-line'}}>
+              {slide.title}
+            </div>
+            <div style={{fontSize:15,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>
+              {slide.desc}
+            </div>
+          </div>
+        </div>
+        {/* Dots */}
+        <div style={{display:'flex',justifyContent:'center',gap:8,marginBottom:32}}>
+          {ONBOARDING.map((_,i)=>(
+            <div key={i} style={{width:i===onboardIdx?20:8,height:8,borderRadius:4,backgroundColor:i===onboardIdx?'var(--color-primary)':'var(--color-outline-variant)',transition:'width .2s'}}/>
+          ))}
+        </div>
+        {/* Button */}
+        <button style={authPrimaryBtn} onClick={()=>{
+          if(isLast)setAuthFlow('storage');
+          else setOnboardIdx(i=>i+1);
+        }}>
+          {isLast?'시작하기':'다음'}
+        </button>
+      </div>
+    );
+  };
+
+  const StorageSelectView=()=>(
+    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'40px 24px'}}>
+      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,lineHeight:'34px',marginBottom:8}}>
+        기록을 어디에 저장할까요?
+      </div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:40,lineHeight:'20px'}}>
+        나중에 프로필에서 변경할 수 있어요
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:16}}>
+        {/* Account */}
+        <button onClick={()=>setAuthFlow('login')}
+          style={{textAlign:'left',border:'1.5px solid var(--color-primary)',borderRadius:16,padding:20,background:'var(--color-primary-soft,#E5E9F5)',cursor:'pointer',display:'flex',gap:16,alignItems:'flex-start',fontFamily:'inherit'}}>
+          <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:28,lineHeight:'28px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',color:'var(--color-primary)',flexShrink:0,marginTop:2}}>cloud</span>
+          <div>
+            <div style={{fontSize:16,fontWeight:600,color:'var(--color-primary)',marginBottom:4}}>계정으로 저장 <span style={{fontSize:12,fontWeight:500,backgroundColor:'var(--color-primary)',color:'white',borderRadius:6,padding:'2px 8px',marginLeft:4}}>추천</span></div>
+            <div style={{fontSize:13,color:'var(--color-on-surface-variant)',lineHeight:'18px'}}>어떤 기기에서도 기록에 접근할 수 있고 데이터가 안전하게 보관돼요</div>
+          </div>
+        </button>
+        {/* Device only */}
+        <button onClick={()=>{localStorage.setItem('storage_mode','device');setSession(null);}}
+          style={{textAlign:'left',border:'1.5px solid var(--color-outline-variant)',borderRadius:16,padding:20,background:'var(--color-surface-container)',cursor:'pointer',display:'flex',gap:16,alignItems:'flex-start',fontFamily:'inherit'}}>
+          <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:28,lineHeight:'28px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',color:'var(--color-on-surface-variant)',flexShrink:0,marginTop:2}}>smartphone</span>
+          <div>
+            <div style={{fontSize:16,fontWeight:600,color:'var(--color-on-surface)',marginBottom:4}}>이 기기에만 저장</div>
+            <div style={{fontSize:13,color:'var(--color-on-surface-variant)',lineHeight:'18px'}}>로그인 없이 바로 사용해요. 기기를 바꾸면 기록을 가져올 수 없어요</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+
+  const LoginView=()=>(
+    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+      <button onClick={()=>setAuthFlow('storage')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+      </button>
+      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>다시 만나서 반가워요</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36}}>이메일과 비밀번호를 입력해주세요</div>
+      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
+        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
+          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
+        <input style={authInput} type="password" placeholder="비밀번호" value={authPassword}
+          onChange={e=>{setAuthPassword(e.target.value);setAuthError('');}} autoComplete="current-password"/>
+        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:12}}>
+        <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
+          if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
+          setAuthBusy(true);setAuthError('');
+          const {error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPassword});
+          setAuthBusy(false);
+          if(error)setAuthError(error.message==='Invalid login credentials'?'이메일 또는 비밀번호가 올바르지 않아요.':error.message);
+        }}>
+          {authBusy?'로그인 중…':'로그인'}
+        </button>
+        <button style={authGhostBtn} onClick={()=>{setAuthError('');setAuthFlow('signup');}}>
+          계정 만들기
+        </button>
+      </div>
+    </div>
+  );
+
+  const SignupView=()=>signupDone?(
+    <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'0 24px',gap:20,textAlign:'center'}}>
+      {sym('mark_email_read',56,'var(--color-primary)')}
+      <div style={{fontSize:22,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.3}}>이메일을 확인해주세요</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'22px'}}>
+        {authEmail}로 인증 메일을 보냈어요.<br/>메일의 링크를 클릭하면 로그인돼요.
+      </div>
+      <button style={authGhostBtn} onClick={()=>{setSignupDone(false);setAuthFlow('login');}}>
+        로그인으로 돌아가기
+      </button>
+    </div>
+  ):(
+    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+      <button onClick={()=>setAuthFlow('login')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+      </button>
+      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>환영해요</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36}}>이메일로 계정을 만들어요</div>
+      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
+        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
+          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
+        <input style={authInput} type="password" placeholder="비밀번호 (6자 이상)" value={authPassword}
+          onChange={e=>{setAuthPassword(e.target.value);setAuthError('');}} autoComplete="new-password"/>
+        <input style={authInput} type="password" placeholder="비밀번호 확인" value={authConfirm}
+          onChange={e=>{setAuthConfirm(e.target.value);setAuthError('');}} autoComplete="new-password"/>
+        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:12}}>
+        <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
+          if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
+          if(authPassword.length<6){setAuthError('비밀번호는 6자 이상이어야 해요.');return;}
+          if(authPassword!==authConfirm){setAuthError('비밀번호가 일치하지 않아요.');return;}
+          setAuthBusy(true);setAuthError('');
+          const {error}=await supabase.auth.signUp({email:authEmail,password:authPassword});
+          setAuthBusy(false);
+          if(error)setAuthError(error.message);
+          else setSignupDone(true);
+        }}>
+          {authBusy?'가입 중…':'가입하기'}
+        </button>
+        <button style={authGhostBtn} onClick={()=>{setAuthError('');setAuthFlow('login');}}>
+          이미 계정이 있어요
+        </button>
+      </div>
+    </div>
+  );
+
+  const AuthFlowScreen=()=>{
+    if(authFlow==='onboarding')return OnboardingView();
+    if(authFlow==='storage')return StorageSelectView();
+    if(authFlow==='login')return LoginView();
+    if(authFlow==='signup')return SignupView();
+    return null;
+  };
+
   // ── TopAppBar title by screen ──────────────────────────────
   const screenTitle:Record<Screen,string>={home:'Healstory',calendar:'캘린더',healthcard:'건강카드',profile:'프로필'};
   const showFab=screen==='home'||screen==='calendar'||screen==='healthcard';
+
+  // ── Auth gate ──────────────────────────────────────────────
+  if(session===undefined){
+    return(
+      <div style={{...shell,alignItems:'center',justifyContent:'center',gap:16}}>
+        <div style={{width:72,height:72,borderRadius:22,backgroundColor:'var(--color-primary)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+          {sym('favorite',36,'white')}
+        </div>
+        <div style={{fontSize:28,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,fontFamily:'var(--font-sans)'}}>Healstory</div>
+        <div style={{fontSize:15,color:'var(--color-on-surface-variant)',fontFamily:'var(--font-sans)'}}>내 건강 기록, 더 쉽게</div>
+      </div>
+    );
+  }
+  const isDeviceMode=localStorage.getItem('storage_mode')==='device';
+  if(!session&&!isDeviceMode){
+    return(
+      <div style={{...shell,position:'relative'}}>
+        {AuthFlowScreen()}
+        {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
+      </div>
+    );
+  }
 
   // ── Render ─────────────────────────────────────────────────
   return(
