@@ -7,6 +7,7 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 } from './components';
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
+import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -218,9 +219,17 @@ export default function App(){
 
   // Load
   useEffect(()=>{
-    try{const s=localStorage.getItem(key);if(s)setRecords(JSON.parse(s));}catch{}
-    setReady(true);
-  },[]);
+    if(session===undefined) return;
+    const isDevice=localStorage.getItem('storage_mode')==='device';
+    if(isDevice||!session){
+      setRecords(loadLocal());
+      setReady(true);
+    } else {
+      fetchRecords()
+        .then(rows=>{setRecords(rows);setReady(true);})
+        .catch(()=>{setRecords(loadLocal());setReady(true);});
+    }
+  },[session]);
 
   // Chat scroll
   useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);
@@ -229,22 +238,40 @@ export default function App(){
   useEffect(()=>{if(!snackbar)return;const t=setTimeout(()=>setSnackbar(''),4000);return()=>clearTimeout(t);},[snackbar]);
 
   // Save
+  const isCloud=!!session&&localStorage.getItem('storage_mode')!=='device';
+
   const saveRecord=(item:RecordItem)=>{
     const next={...item,id:item.id||crypto.randomUUID()};
     const updated=records.some(r=>r.id===next.id)?records.map(r=>r.id===next.id?next:r):[...records,next];
-    try{localStorage.setItem(key,JSON.stringify(updated));setRecords(updated);return true;}
-    catch{setSnackbar('저장 공간이 부족해요.');return false;}
+    setRecords(updated);
+    if(isCloud){
+      supabase.auth.getUser().then(({data:{user}})=>{
+        if(user) upsertRecord(next,user.id).catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
+      });
+    } else {
+      try{saveLocal(updated);}
+      catch{setSnackbar('저장 공간이 부족해요.');return false;}
+    }
+    return true;
   };
 
   const deleteRec=(id:string)=>{
     const updated=records.filter(r=>r.id!==id);
-    localStorage.setItem(key,JSON.stringify(updated));
     setRecords(updated);
+    if(isCloud){
+      deleteRecord(id).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
+    } else {
+      saveLocal(updated);
+    }
   };
 
   const deleteAll=()=>{
-    localStorage.removeItem(key);setRecords([]);setDeleteDialog(false);
-    setDataManagementOpen(false);
+    setRecords([]);setDeleteDialog(false);setDataManagementOpen(false);
+    if(isCloud){
+      deleteAllRecords().catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
+    } else {
+      localStorage.removeItem(key);
+    }
     setSnackbar('모든 기록을 삭제했어요.');
   };
 
