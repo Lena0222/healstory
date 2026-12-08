@@ -1,0 +1,1430 @@
+{
+  "fileKey": "kvrcoRrzltyqL7tgGW6K41",
+  "colors": {
+    "Light": {
+      "color/primary": "#245c4f",
+      "color/on-primary": "#ffffff",
+      "color/primary-container": "#e7f0ec",
+      "color/on-primary-container": "#00201a",
+      "color/primary-soft": "#f0f7f4",
+      "color/background": "#f7faf7",
+      "color/surface": "#f7faf7",
+      "color/surface-variant": "#e1e4e1",
+      "color/surface-container": "#eff2ef",
+      "color/on-surface": "#191c1a",
+      "color/on-surface-variant": "#5c5f5c",
+      "color/outline": "#747775",
+      "color/outline-variant": "#c5c8c5",
+      "color/error": "#a33838",
+      "color/on-error": "#ffffff",
+      "color/error-container": "#ffdad6",
+      "color/on-error-container": "#410002",
+      "color/inverse-surface": "#2e312f",
+      "color/inverse-on-surface": "#eff2ef",
+      "color/scrim": "#000000",
+      "color/secondary": "#9c4257",
+      "color/on-secondary": "#ffffff",
+      "color/secondary-container": "#ffd9e4",
+      "color/on-secondary-container": "#3e001d",
+      "color/disabled-container": "#e1e4e1",
+      "color/on-disabled": "#747775",
+      "color/elevated-surface": "#ffffff",
+      "color/icon-muted": "#5c5f5c"
+    },
+    "Dark": {
+      "color/primary": "#93e3c9",
+      "color/on-primary": "#003b30",
+      "color/primary-container": "#005545",
+      "color/on-primary-container": "#e7f0ec",
+      "color/primary-soft": "#005545",
+      "color/background": "#191c1a",
+      "color/surface": "#191c1a",
+      "color/surface-variant": "#444744",
+      "color/surface-container": "#2e312f",
+      "color/on-surface": "#e1e4e1",
+      "color/on-surface-variant": "#c5c8c5",
+      "color/outline": "#8e918f",
+      "color/outline-variant": "#444744",
+      "color/error": "#ffb4ab",
+      "color/on-error": "#690005",
+      "color/error-container": "#410002",
+      "color/on-error-container": "#ffdad6",
+      "color/inverse-surface": "#e1e4e1",
+      "color/inverse-on-surface": "#2e312f",
+      "color/scrim": "#000000",
+      "color/secondary": "#f0a8b8",
+      "color/on-secondary": "#65163a",
+      "color/secondary-container": "#842054",
+      "color/on-secondary-container": "#ffd9e4",
+      "color/disabled-container": "#444744",
+      "color/on-disabled": "#8e918f",
+      "color/elevated-surface": "#2e312f",
+      "color/icon-muted": "#c5c8c5"
+    }
+  },
+  "categoryColors": {
+    "gynecology": "#9c4257",
+    "internal": "#245c4f",
+    "thyroid": "#3e6285",
+    "dental": "#705282",
+    "dermatology": "#825b29",
+    "body": "#5c5f5c",
+    "healthCheckup": "#5c5f5c"
+  },
+  "numbers": {
+    "spacing/2xs": 2,
+    "spacing/xs": 4,
+    "spacing/sm": 8,
+    "spacing/md": 12,
+    "spacing/lg": 16,
+    "spacing/xl": 24,
+    "spacing/2xl": 32,
+    "spacing/3xl": 48,
+    "spacing/4xl": 64,
+    "shape/none": 0,
+    "shape/xs": 4,
+    "shape/sm": 8,
+    "shape/md": 12,
+    "shape/lg": 16,
+    "shape/xl": 28,
+    "shape/2xl": 32,
+    "shape/full": 9999,
+    "spacing/none": 0,
+    "spacing/inset-compact": 3,
+    "spacing/inset-chip": 7,
+    "spacing/inset-control": 14
+  },
+  "typography": [
+    {
+      "name": "Display/Large",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 32,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 40
+      }
+    },
+    {
+      "name": "Display/Medium",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 28,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 36
+      }
+    },
+    {
+      "name": "Display/Small",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 24,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 32
+      }
+    },
+    {
+      "name": "Headline/Large",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 24,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 32
+      }
+    },
+    {
+      "name": "Headline/Medium",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 20,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 28
+      }
+    },
+    {
+      "name": "Headline/Small",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Bold",
+        "variationSettings": {
+          "wght": 700
+        }
+      },
+      "size": 18,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 26
+      }
+    },
+    {
+      "name": "Title/Large",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 18,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 26
+      }
+    },
+    {
+      "name": "Title/Medium",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 16,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 24
+      }
+    },
+    {
+      "name": "Title/Small",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 14,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 20
+      }
+    },
+    {
+      "name": "Body/Large",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Regular",
+        "variationSettings": {
+          "wght": 400
+        }
+      },
+      "size": 16,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 24
+      }
+    },
+    {
+      "name": "Body/Medium",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Regular",
+        "variationSettings": {
+          "wght": 400
+        }
+      },
+      "size": 14,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 20
+      }
+    },
+    {
+      "name": "Body/Small",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Regular",
+        "variationSettings": {
+          "wght": 400
+        }
+      },
+      "size": 12,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 16
+      }
+    },
+    {
+      "name": "Label/Large",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 14,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 20
+      }
+    },
+    {
+      "name": "Label/Medium",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 12,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 16
+      }
+    },
+    {
+      "name": "Label/Small",
+      "font": {
+        "family": "Noto Sans KR",
+        "style": "Medium",
+        "variationSettings": {
+          "wght": 500
+        }
+      },
+      "size": 11,
+      "lineHeight": {
+        "unit": "PIXELS",
+        "value": 16
+      }
+    }
+  ],
+  "effects": [
+    {
+      "name": "Elevation/Level 0",
+      "effects": []
+    },
+    {
+      "name": "Elevation/Level 1",
+      "effects": [
+        {
+          "type": "DROP_SHADOW",
+          "visible": true,
+          "radius": 3,
+          "boundVariables": {},
+          "color": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "a": 0.11999999731779099
+          },
+          "offset": {
+            "x": 0,
+            "y": 1
+          },
+          "spread": 0,
+          "blendMode": "NORMAL",
+          "showShadowBehindNode": true
+        }
+      ]
+    },
+    {
+      "name": "Elevation/Level 2",
+      "effects": [
+        {
+          "type": "DROP_SHADOW",
+          "visible": true,
+          "radius": 8,
+          "boundVariables": {},
+          "color": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "a": 0.14000000059604645
+          },
+          "offset": {
+            "x": 0,
+            "y": 3
+          },
+          "spread": 0,
+          "blendMode": "NORMAL",
+          "showShadowBehindNode": true
+        }
+      ]
+    },
+    {
+      "name": "Elevation/Level 3",
+      "effects": [
+        {
+          "type": "DROP_SHADOW",
+          "visible": true,
+          "radius": 24,
+          "boundVariables": {},
+          "color": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "a": 0.1599999964237213
+          },
+          "offset": {
+            "x": 0,
+            "y": 8
+          },
+          "spread": 0,
+          "blendMode": "NORMAL",
+          "showShadowBehindNode": true
+        }
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "id": "VariableID:3:3",
+      "name": "green/0",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-0)",
+        "ANDROID": "tokens[\"green/0\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:4",
+      "name": "green/5",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-5)",
+        "ANDROID": "tokens[\"green/5\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:5",
+      "name": "green/10",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-10)",
+        "ANDROID": "tokens[\"green/10\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:6",
+      "name": "green/20",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-20)",
+        "ANDROID": "tokens[\"green/20\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:7",
+      "name": "green/30",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-30)",
+        "ANDROID": "tokens[\"green/30\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:8",
+      "name": "green/35",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-35)",
+        "ANDROID": "tokens[\"green/35\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:9",
+      "name": "green/40",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-40)",
+        "ANDROID": "tokens[\"green/40\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:10",
+      "name": "green/50",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-50)",
+        "ANDROID": "tokens[\"green/50\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:11",
+      "name": "green/60",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-60)",
+        "ANDROID": "tokens[\"green/60\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:12",
+      "name": "green/70",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-70)",
+        "ANDROID": "tokens[\"green/70\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:13",
+      "name": "green/80",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-80)",
+        "ANDROID": "tokens[\"green/80\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:14",
+      "name": "green/90",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-90)",
+        "ANDROID": "tokens[\"green/90\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:15",
+      "name": "green/95",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-95)",
+        "ANDROID": "tokens[\"green/95\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:16",
+      "name": "green/98",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-98)",
+        "ANDROID": "tokens[\"green/98\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:17",
+      "name": "green/99",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-99)",
+        "ANDROID": "tokens[\"green/99\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:18",
+      "name": "green/100",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--green-100)",
+        "ANDROID": "tokens[\"green/100\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:19",
+      "name": "neutral/0",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-0)",
+        "ANDROID": "tokens[\"neutral/0\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:20",
+      "name": "neutral/10",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-10)",
+        "ANDROID": "tokens[\"neutral/10\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:21",
+      "name": "neutral/20",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-20)",
+        "ANDROID": "tokens[\"neutral/20\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:22",
+      "name": "neutral/30",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-30)",
+        "ANDROID": "tokens[\"neutral/30\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:23",
+      "name": "neutral/40",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-40)",
+        "ANDROID": "tokens[\"neutral/40\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:24",
+      "name": "neutral/50",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-50)",
+        "ANDROID": "tokens[\"neutral/50\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:25",
+      "name": "neutral/60",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-60)",
+        "ANDROID": "tokens[\"neutral/60\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:26",
+      "name": "neutral/70",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-70)",
+        "ANDROID": "tokens[\"neutral/70\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:27",
+      "name": "neutral/80",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-80)",
+        "ANDROID": "tokens[\"neutral/80\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:28",
+      "name": "neutral/90",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-90)",
+        "ANDROID": "tokens[\"neutral/90\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:29",
+      "name": "neutral/95",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-95)",
+        "ANDROID": "tokens[\"neutral/95\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:30",
+      "name": "neutral/98",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-98)",
+        "ANDROID": "tokens[\"neutral/98\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:31",
+      "name": "neutral/99",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-99)",
+        "ANDROID": "tokens[\"neutral/99\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:32",
+      "name": "neutral/100",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--neutral-100)",
+        "ANDROID": "tokens[\"neutral/100\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:33",
+      "name": "error/10",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-10)",
+        "ANDROID": "tokens[\"error/10\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:34",
+      "name": "error/20",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-20)",
+        "ANDROID": "tokens[\"error/20\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:35",
+      "name": "error/40",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-40)",
+        "ANDROID": "tokens[\"error/40\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:36",
+      "name": "error/80",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-80)",
+        "ANDROID": "tokens[\"error/80\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:37",
+      "name": "error/90",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-90)",
+        "ANDROID": "tokens[\"error/90\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:38",
+      "name": "error/100",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--error-100)",
+        "ANDROID": "tokens[\"error/100\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:39",
+      "name": "white",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--white)",
+        "ANDROID": "tokens[\"white\"]"
+      }
+    },
+    {
+      "id": "VariableID:3:40",
+      "name": "black",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--black)",
+        "ANDROID": "tokens[\"black\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:3",
+      "name": "color/primary",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "STROKE_COLOR"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-primary)",
+        "ANDROID": "tokens[\"color/primary\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:4",
+      "name": "color/on-primary",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-primary)",
+        "ANDROID": "tokens[\"color/on-primary\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:5",
+      "name": "color/primary-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-primary-container)",
+        "ANDROID": "tokens[\"color/primary-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:6",
+      "name": "color/on-primary-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-primary-container)",
+        "ANDROID": "tokens[\"color/on-primary-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:7",
+      "name": "color/primary-soft",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-primary-soft)",
+        "ANDROID": "tokens[\"color/primary-soft\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:8",
+      "name": "color/background",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-background)",
+        "ANDROID": "tokens[\"color/background\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:9",
+      "name": "color/surface",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-surface)",
+        "ANDROID": "tokens[\"color/surface\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:10",
+      "name": "color/surface-variant",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-surface-variant)",
+        "ANDROID": "tokens[\"color/surface-variant\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:11",
+      "name": "color/surface-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-surface-container)",
+        "ANDROID": "tokens[\"color/surface-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:12",
+      "name": "color/on-surface",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-surface)",
+        "ANDROID": "tokens[\"color/on-surface\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:13",
+      "name": "color/on-surface-variant",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-surface-variant)",
+        "ANDROID": "tokens[\"color/on-surface-variant\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:14",
+      "name": "color/outline",
+      "scopes": [
+        "STROKE_COLOR"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-outline)",
+        "ANDROID": "tokens[\"color/outline\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:15",
+      "name": "color/outline-variant",
+      "scopes": [
+        "STROKE_COLOR"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-outline-variant)",
+        "ANDROID": "tokens[\"color/outline-variant\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:16",
+      "name": "color/error",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-error)",
+        "ANDROID": "tokens[\"color/error\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:17",
+      "name": "color/on-error",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-error)",
+        "ANDROID": "tokens[\"color/on-error\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:18",
+      "name": "color/error-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-error-container)",
+        "ANDROID": "tokens[\"color/error-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:19",
+      "name": "color/on-error-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-error-container)",
+        "ANDROID": "tokens[\"color/on-error-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:20",
+      "name": "color/inverse-surface",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-inverse-surface)",
+        "ANDROID": "tokens[\"color/inverse-surface\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:21",
+      "name": "color/inverse-on-surface",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-inverse-on-surface)",
+        "ANDROID": "tokens[\"color/inverse-on-surface\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:22",
+      "name": "color/scrim",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-scrim)",
+        "ANDROID": "tokens[\"color/scrim\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:26",
+      "name": "spacing/2xs",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-2xs)",
+        "ANDROID": "tokens[\"spacing/2xs\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:27",
+      "name": "spacing/xs",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-xs)",
+        "ANDROID": "tokens[\"spacing/xs\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:28",
+      "name": "spacing/sm",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-sm)",
+        "ANDROID": "tokens[\"spacing/sm\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:29",
+      "name": "spacing/md",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-md)",
+        "ANDROID": "tokens[\"spacing/md\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:30",
+      "name": "spacing/lg",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-lg)",
+        "ANDROID": "tokens[\"spacing/lg\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:31",
+      "name": "spacing/xl",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-xl)",
+        "ANDROID": "tokens[\"spacing/xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:32",
+      "name": "spacing/2xl",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-2xl)",
+        "ANDROID": "tokens[\"spacing/2xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:33",
+      "name": "spacing/3xl",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-3xl)",
+        "ANDROID": "tokens[\"spacing/3xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:34",
+      "name": "spacing/4xl",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-4xl)",
+        "ANDROID": "tokens[\"spacing/4xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:36",
+      "name": "shape/none",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-none)",
+        "ANDROID": "tokens[\"shape/none\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:37",
+      "name": "shape/xs",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-xs)",
+        "ANDROID": "tokens[\"shape/xs\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:38",
+      "name": "shape/sm",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-sm)",
+        "ANDROID": "tokens[\"shape/sm\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:39",
+      "name": "shape/md",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-md)",
+        "ANDROID": "tokens[\"shape/md\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:40",
+      "name": "shape/lg",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-lg)",
+        "ANDROID": "tokens[\"shape/lg\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:41",
+      "name": "shape/xl",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-xl)",
+        "ANDROID": "tokens[\"shape/xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:42",
+      "name": "shape/2xl",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-2xl)",
+        "ANDROID": "tokens[\"shape/2xl\"]"
+      }
+    },
+    {
+      "id": "VariableID:4:43",
+      "name": "shape/full",
+      "scopes": [
+        "CORNER_RADIUS"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--shape-full)",
+        "ANDROID": "tokens[\"shape/full\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:2",
+      "name": "rose/0",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-0)",
+        "ANDROID": "tokens[\"rose/0\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:3",
+      "name": "rose/10",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-10)",
+        "ANDROID": "tokens[\"rose/10\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:4",
+      "name": "rose/20",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-20)",
+        "ANDROID": "tokens[\"rose/20\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:5",
+      "name": "rose/30",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-30)",
+        "ANDROID": "tokens[\"rose/30\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:6",
+      "name": "rose/40",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-40)",
+        "ANDROID": "tokens[\"rose/40\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:7",
+      "name": "rose/60",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-60)",
+        "ANDROID": "tokens[\"rose/60\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:8",
+      "name": "rose/80",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-80)",
+        "ANDROID": "tokens[\"rose/80\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:9",
+      "name": "rose/90",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-90)",
+        "ANDROID": "tokens[\"rose/90\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:10",
+      "name": "rose/95",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-95)",
+        "ANDROID": "tokens[\"rose/95\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:11",
+      "name": "rose/99",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-99)",
+        "ANDROID": "tokens[\"rose/99\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:12",
+      "name": "rose/100",
+      "scopes": [],
+      "codeSyntax": {
+        "WEB": "var(--rose-100)",
+        "ANDROID": "tokens[\"rose/100\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:13",
+      "name": "color/secondary",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-secondary)",
+        "ANDROID": "tokens[\"color/secondary\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:14",
+      "name": "color/on-secondary",
+      "scopes": [
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-secondary)",
+        "ANDROID": "tokens[\"color/on-secondary\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:15",
+      "name": "color/secondary-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-secondary-container)",
+        "ANDROID": "tokens[\"color/secondary-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:21:16",
+      "name": "color/on-secondary-container",
+      "scopes": [
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-secondary-container)",
+        "ANDROID": "tokens[\"color/on-secondary-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:2",
+      "name": "color/disabled-container",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-disabled-container)",
+        "ANDROID": "tokens[\"color/disabled-container\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:3",
+      "name": "color/on-disabled",
+      "scopes": [
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-on-disabled)",
+        "ANDROID": "tokens[\"color/on-disabled\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:4",
+      "name": "color/elevated-surface",
+      "scopes": [
+        "FRAME_FILL",
+        "SHAPE_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-elevated-surface)",
+        "ANDROID": "tokens[\"color/elevated-surface\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:5",
+      "name": "color/icon-muted",
+      "scopes": [
+        "SHAPE_FILL",
+        "TEXT_FILL"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--color-icon-muted)",
+        "ANDROID": "tokens[\"color/icon-muted\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:6",
+      "name": "spacing/none",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-none)",
+        "ANDROID": "tokens[\"spacing/none\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:7",
+      "name": "spacing/inset-compact",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-inset-compact)",
+        "ANDROID": "tokens[\"spacing/inset-compact\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:8",
+      "name": "spacing/inset-chip",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-inset-chip)",
+        "ANDROID": "tokens[\"spacing/inset-chip\"]"
+      }
+    },
+    {
+      "id": "VariableID:48:9",
+      "name": "spacing/inset-control",
+      "scopes": [
+        "WIDTH_HEIGHT",
+        "GAP"
+      ],
+      "codeSyntax": {
+        "WEB": "var(--spacing-inset-control)",
+        "ANDROID": "tokens[\"spacing/inset-control\"]"
+      }
+    }
+  ]
+}

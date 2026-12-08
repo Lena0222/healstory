@@ -1,0 +1,1237 @@
+{
+  "updatedAt": "2026-11-06",
+  "fileKey": "kvrcoRrzltyqL7tgGW6K41",
+  "pageId": "84:2",
+  "historySection": "207:2",
+  "originalLayout": [
+    {
+      "id": "100:1427",
+      "name": "Home + Calendar / v0.5",
+      "x": 80,
+      "y": 80,
+      "width": 2600,
+      "height": 116
+    },
+    {
+      "id": "100:1430",
+      "name": "Calendar / 전체 카테고리",
+      "x": 580,
+      "y": 280,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "100:1721",
+      "name": "Calendar / 개별 선택 · 산부인과",
+      "x": 1018,
+      "y": 280,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "100:1989",
+      "name": "Calendar / 복수 선택 · 산부인과 + 내과",
+      "x": 1456,
+      "y": 280,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "100:2268",
+      "name": "Calendar / 360 · 전체",
+      "x": 1894,
+      "y": 280,
+      "width": 360,
+      "height": 920
+    },
+    {
+      "id": "100:2559",
+      "name": "Calendar / 320 · 전체",
+      "x": 2332,
+      "y": 280,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "100:2857",
+      "name": "Calendar / Interaction contract",
+      "x": 80,
+      "y": 1300,
+      "width": 1000,
+      "height": 540
+    },
+    {
+      "id": "100:2868",
+      "name": "Calendar / Full content / 전체",
+      "x": 1680,
+      "y": 1300,
+      "width": 390,
+      "height": 1504
+    },
+    {
+      "id": "105:761",
+      "name": "Home / Weekly calendar / v0.5",
+      "x": 80,
+      "y": 280,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "136:701",
+      "name": "Category management / v0.5",
+      "x": 2760,
+      "y": 80,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "147:2680",
+      "name": "Calendar / v0.5 / all / 390 / expanded",
+      "x": 80,
+      "y": 3000,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "147:2999",
+      "name": "Calendar / v0.5 / single / 390 / collapsed",
+      "x": 530,
+      "y": 3000,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "147:3295",
+      "name": "Calendar / v0.5 / multi / 390 / collapsed",
+      "x": 980,
+      "y": 3000,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "147:3602",
+      "name": "Calendar / v0.5 / all / 360 / expanded",
+      "x": 1430,
+      "y": 3000,
+      "width": 360,
+      "height": 920
+    },
+    {
+      "id": "147:3921",
+      "name": "Calendar / v0.5 / all / 320 / expanded",
+      "x": 1880,
+      "y": 3000,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "148:1762",
+      "name": "Category / v0.5 / empty",
+      "x": 3200,
+      "y": 80,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "148:2074",
+      "name": "Category / v0.5 / ready",
+      "x": 3640,
+      "y": 80,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "148:2386",
+      "name": "Category / v0.5 / duplicate",
+      "x": 4080,
+      "y": 80,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "148:2698",
+      "name": "Category / v0.5 / added",
+      "x": 4520,
+      "y": 80,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2709",
+      "name": "Record chat / v0.7 / 01 / 시작",
+      "x": 80,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2729",
+      "name": "Record chat / v0.7 / 02 / 자연어 입력",
+      "x": 520,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2749",
+      "name": "Record chat / v0.7 / 03 / 선택 질문",
+      "x": 960,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2769",
+      "name": "Record chat / v0.7 / 04 / 정리 확인",
+      "x": 1400,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2789",
+      "name": "Record chat / v0.6 / 05 / 수정",
+      "x": 1840,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2801",
+      "name": "Record chat / v0.7 / 06 / 수정 반영",
+      "x": 80,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2821",
+      "name": "Record chat / v0.6 / 07 / 저장 중",
+      "x": 520,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2833",
+      "name": "Record chat / v0.6 / 08 / 저장 완료 · 날짜 기록",
+      "x": 960,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2845",
+      "name": "Record chat / v0.6 / 09 / 기록 상세",
+      "x": 1400,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2857",
+      "name": "Record chat / v0.7 / 10 / 저장 실패",
+      "x": 1840,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2877",
+      "name": "Record chat / v0.7 / 11 / 제안 취소 · 초안 유지",
+      "x": 80,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2897",
+      "name": "Record chat / v0.7 / 12 / 과거 날짜 미확인",
+      "x": 520,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2917",
+      "name": "Record chat / v0.7 / 13 / 미래 예정",
+      "x": 960,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2937",
+      "name": "Record chat / v0.7 / 14 / 사진 첨부",
+      "x": 1400,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:2957",
+      "name": "Record chat / v0.6 / 15 / 원문",
+      "x": 1840,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "155:3386",
+      "name": "Record chat / v0.7 / Flow guide",
+      "x": 80,
+      "y": 4100,
+      "width": 2140,
+      "height": 152
+    },
+    {
+      "id": "157:3469",
+      "name": "Record chat / v0.6 / edited / saving",
+      "x": 2480,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3482",
+      "name": "Record chat / v0.6 / edited / saved",
+      "x": 2920,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3492",
+      "name": "Record chat / v0.6 / edited / detail",
+      "x": 3360,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3503",
+      "name": "Record chat / v0.7 / edited / draft",
+      "x": 3800,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3531",
+      "name": "Record chat / v0.6 / edited / source",
+      "x": 2920,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3693",
+      "name": "Record chat / v0.6 / photo / saving",
+      "x": 3360,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3706",
+      "name": "Record chat / v0.6 / photo / saved",
+      "x": 3800,
+      "y": 5440,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3716",
+      "name": "Record chat / v0.6 / photo / detail",
+      "x": 2480,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3727",
+      "name": "Record chat / v0.7 / photo / draft",
+      "x": 2920,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3739",
+      "name": "Record chat / v0.6 / photo / edit",
+      "x": 3360,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3755",
+      "name": "Record chat / v0.6 / photo / source",
+      "x": 3800,
+      "y": 6480,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3937",
+      "name": "Record chat / v0.6 / unknown / saving",
+      "x": 2480,
+      "y": 7520,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3950",
+      "name": "Record chat / v0.6 / unknown / saved",
+      "x": 2920,
+      "y": 7520,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3960",
+      "name": "Record chat / v0.6 / unknown / detail",
+      "x": 3360,
+      "y": 7520,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3971",
+      "name": "Record chat / v0.7 / unknown / draft",
+      "x": 3800,
+      "y": 7520,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3983",
+      "name": "Record chat / v0.6 / unknown / edit",
+      "x": 2480,
+      "y": 8560,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:3999",
+      "name": "Record chat / v0.6 / unknown / source",
+      "x": 2920,
+      "y": 8560,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4160",
+      "name": "Record chat / v0.6 / planned / saving",
+      "x": 3360,
+      "y": 8560,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4173",
+      "name": "Record chat / v0.6 / planned / saved",
+      "x": 3800,
+      "y": 8560,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4183",
+      "name": "Record chat / v0.6 / planned / detail",
+      "x": 2480,
+      "y": 9600,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4194",
+      "name": "Record chat / v0.7 / planned / draft",
+      "x": 2920,
+      "y": 9600,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4206",
+      "name": "Record chat / v0.6 / planned / edit",
+      "x": 3360,
+      "y": 9600,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4222",
+      "name": "Record chat / v0.6 / planned / source",
+      "x": 3800,
+      "y": 9600,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4383",
+      "name": "Record chat / v0.7 / photo / failure",
+      "x": 4240,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "157:4473",
+      "name": "Record chat / v0.7 / Responsive 320",
+      "x": 80,
+      "y": 8600,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "157:4496",
+      "name": "Record chat / v0.6 / Responsive 360",
+      "x": 520,
+      "y": 8600,
+      "width": 360,
+      "height": 920
+    },
+    {
+      "id": "159:2964",
+      "name": "Record chat / v0.6 / Saved calendar / base",
+      "x": 80,
+      "y": 9780,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "159:3251",
+      "name": "Record chat / v0.6 / Saved calendar / edited",
+      "x": 520,
+      "y": 9780,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "159:3538",
+      "name": "Record chat / v0.6 / Saved calendar / photo",
+      "x": 960,
+      "y": 9780,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "159:3825",
+      "name": "Record chat / v0.6 / Saved calendar / planned",
+      "x": 1400,
+      "y": 9780,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "163:3394",
+      "name": "Record chat / v0.7 / 당일 기록 있음",
+      "x": 5070,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "163:3427",
+      "name": "Record chat / v0.7 / 첫 기록 안내 320",
+      "x": 5510,
+      "y": 4400,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "169:3788",
+      "name": "Health card / v0.2 / 내과",
+      "x": 6140,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:3859",
+      "name": "Health card / v0.2 / 산부인과·유방",
+      "x": 6580,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:3939",
+      "name": "Health card / v0.2 / 공통 병력·약",
+      "x": 7020,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:3991",
+      "name": "Health card / v0.1 / 내과 기록 원문",
+      "x": 7460,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:4026",
+      "name": "Health card / v0.1 / 산부인과 기록 원문",
+      "x": 7900,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:4062",
+      "name": "Health card / v0.1 / 아직 기록 없음",
+      "x": 8340,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "169:4094",
+      "name": "Health card / v0.2 / 산부인과·유방 / 320",
+      "x": 8780,
+      "y": 4400,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "169:4194",
+      "name": "Health card / v0.2 / Review guide",
+      "x": 6140,
+      "y": 4100,
+      "width": 2100,
+      "height": 172
+    },
+    {
+      "id": "179:3973",
+      "name": "Health card / v0.2 / Full content / 169:3788",
+      "x": 6140,
+      "y": 5440,
+      "width": 390,
+      "height": 1042
+    },
+    {
+      "id": "179:3985",
+      "name": "Health card / v0.2 / Full content / 169:3859",
+      "x": 6580,
+      "y": 5440,
+      "width": 390,
+      "height": 1766
+    },
+    {
+      "id": "179:4000",
+      "name": "Health card / v0.2 / Full content / 169:3939",
+      "x": 7020,
+      "y": 5440,
+      "width": 390,
+      "height": 1426
+    },
+    {
+      "id": "201:3907",
+      "name": "Profile / v0.1 / 390",
+      "x": 9300,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "201:3970",
+      "name": "Profile / v0.1 / 320",
+      "x": 9740,
+      "y": 4400,
+      "width": 320,
+      "height": 920
+    },
+    {
+      "id": "201:4033",
+      "name": "Profile / v0.1 / 내 데이터 관리",
+      "x": 10180,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    },
+    {
+      "id": "203:4231",
+      "name": "Profile / v0.1 / 전체 삭제 확인",
+      "x": 10620,
+      "y": 4400,
+      "width": 390,
+      "height": 920
+    }
+  ],
+  "archiveMapping": [
+    {
+      "source": "100:1427",
+      "archive": "207:3"
+    },
+    {
+      "source": "100:1430",
+      "archive": "207:6"
+    },
+    {
+      "source": "100:1721",
+      "archive": "207:454"
+    },
+    {
+      "source": "100:1989",
+      "archive": "207:894"
+    },
+    {
+      "source": "100:2268",
+      "archive": "207:1356"
+    },
+    {
+      "source": "100:2559",
+      "archive": "207:1804"
+    },
+    {
+      "source": "100:2857",
+      "archive": "207:2245"
+    },
+    {
+      "source": "100:2868",
+      "archive": "207:2258"
+    },
+    {
+      "source": "105:761",
+      "archive": "207:2699"
+    },
+    {
+      "source": "136:701",
+      "archive": "207:2854"
+    },
+    {
+      "source": "147:2680",
+      "archive": "207:3382"
+    },
+    {
+      "source": "147:2999",
+      "archive": "207:3867"
+    },
+    {
+      "source": "147:3295",
+      "archive": "207:4270"
+    },
+    {
+      "source": "147:3602",
+      "archive": "207:4695"
+    },
+    {
+      "source": "147:3921",
+      "archive": "207:5180"
+    },
+    {
+      "source": "148:1762",
+      "archive": "207:5666"
+    },
+    {
+      "source": "148:2074",
+      "archive": "207:6189"
+    },
+    {
+      "source": "148:2386",
+      "archive": "207:6712"
+    },
+    {
+      "source": "148:2698",
+      "archive": "207:7235"
+    },
+    {
+      "source": "155:2709",
+      "archive": "207:7771"
+    },
+    {
+      "source": "155:2729",
+      "archive": "207:7840"
+    },
+    {
+      "source": "155:2749",
+      "archive": "207:7897"
+    },
+    {
+      "source": "155:2769",
+      "archive": "207:7958"
+    },
+    {
+      "source": "155:2789",
+      "archive": "207:8095"
+    },
+    {
+      "source": "155:2801",
+      "archive": "207:8163"
+    },
+    {
+      "source": "155:2821",
+      "archive": "207:8287"
+    },
+    {
+      "source": "155:2833",
+      "archive": "207:8363"
+    },
+    {
+      "source": "155:2845",
+      "archive": "207:8401"
+    },
+    {
+      "source": "155:2857",
+      "archive": "207:8478"
+    },
+    {
+      "source": "155:2877",
+      "archive": "207:8590"
+    },
+    {
+      "source": "155:2897",
+      "archive": "207:8651"
+    },
+    {
+      "source": "155:2917",
+      "archive": "207:8772"
+    },
+    {
+      "source": "155:2937",
+      "archive": "207:8892"
+    },
+    {
+      "source": "155:2957",
+      "archive": "207:9026"
+    },
+    {
+      "source": "155:3386",
+      "archive": "207:9051"
+    },
+    {
+      "source": "157:3469",
+      "archive": "207:9055"
+    },
+    {
+      "source": "157:3482",
+      "archive": "207:9131"
+    },
+    {
+      "source": "157:3492",
+      "archive": "207:9169"
+    },
+    {
+      "source": "157:3503",
+      "archive": "207:9246"
+    },
+    {
+      "source": "157:3531",
+      "archive": "207:9307"
+    },
+    {
+      "source": "157:3693",
+      "archive": "207:9332"
+    },
+    {
+      "source": "157:3706",
+      "archive": "207:9418"
+    },
+    {
+      "source": "157:3716",
+      "archive": "207:9456"
+    },
+    {
+      "source": "157:3727",
+      "archive": "207:9543"
+    },
+    {
+      "source": "157:3739",
+      "archive": "207:9614"
+    },
+    {
+      "source": "157:3755",
+      "archive": "207:9682"
+    },
+    {
+      "source": "157:3937",
+      "archive": "207:9717"
+    },
+    {
+      "source": "157:3950",
+      "archive": "207:9793"
+    },
+    {
+      "source": "157:3960",
+      "archive": "207:9831"
+    },
+    {
+      "source": "157:3971",
+      "archive": "207:9908"
+    },
+    {
+      "source": "157:3983",
+      "archive": "207:9969"
+    },
+    {
+      "source": "157:3999",
+      "archive": "207:10037"
+    },
+    {
+      "source": "157:4160",
+      "archive": "207:10062"
+    },
+    {
+      "source": "157:4173",
+      "archive": "207:10138"
+    },
+    {
+      "source": "157:4183",
+      "archive": "207:10176"
+    },
+    {
+      "source": "157:4194",
+      "archive": "207:10253"
+    },
+    {
+      "source": "157:4206",
+      "archive": "207:10314"
+    },
+    {
+      "source": "157:4222",
+      "archive": "207:10382"
+    },
+    {
+      "source": "157:4383",
+      "archive": "207:10407"
+    },
+    {
+      "source": "157:4473",
+      "archive": "207:10529"
+    },
+    {
+      "source": "157:4496",
+      "archive": "207:10653"
+    },
+    {
+      "source": "159:2964",
+      "archive": "207:10721"
+    },
+    {
+      "source": "159:3251",
+      "archive": "207:11153"
+    },
+    {
+      "source": "159:3538",
+      "archive": "207:11585"
+    },
+    {
+      "source": "159:3825",
+      "archive": "207:12017"
+    },
+    {
+      "source": "163:3394",
+      "archive": "207:12449"
+    },
+    {
+      "source": "163:3427",
+      "archive": "207:12515"
+    },
+    {
+      "source": "169:3788",
+      "archive": "207:12581"
+    },
+    {
+      "source": "169:3859",
+      "archive": "207:12732"
+    },
+    {
+      "source": "169:3939",
+      "archive": "207:12968"
+    },
+    {
+      "source": "169:3991",
+      "archive": "207:13104"
+    },
+    {
+      "source": "169:4026",
+      "archive": "207:13159"
+    },
+    {
+      "source": "169:4062",
+      "archive": "207:13215"
+    },
+    {
+      "source": "169:4094",
+      "archive": "207:13270"
+    },
+    {
+      "source": "169:4194",
+      "archive": "207:13504"
+    },
+    {
+      "source": "179:3973",
+      "archive": "207:13508"
+    },
+    {
+      "source": "179:3985",
+      "archive": "207:13597"
+    },
+    {
+      "source": "179:4000",
+      "archive": "207:13771"
+    },
+    {
+      "source": "201:3907",
+      "archive": "207:13887"
+    },
+    {
+      "source": "201:3970",
+      "archive": "207:13990"
+    },
+    {
+      "source": "201:4033",
+      "archive": "207:14093"
+    },
+    {
+      "source": "203:4231",
+      "archive": "207:14133"
+    }
+  ],
+  "sections": [
+    {
+      "id": "208:4002",
+      "name": "00 · 공통 설계 안내",
+      "x": 80,
+      "y": 80,
+      "width": 2728,
+      "height": 276,
+      "frameCount": 1,
+      "subsections": []
+    },
+    {
+      "id": "208:4003",
+      "name": "01 · 홈",
+      "x": 80,
+      "y": 500,
+      "width": 518,
+      "height": 1080,
+      "frameCount": 1,
+      "subsections": []
+    },
+    {
+      "id": "208:4004",
+      "name": "05 · 프로필",
+      "x": 80,
+      "y": 1900,
+      "width": 1810,
+      "height": 1080,
+      "frameCount": 4,
+      "subsections": []
+    },
+    {
+      "id": "208:4005",
+      "name": "04 · 건강카드",
+      "x": 80,
+      "y": 3300,
+      "width": 2334,
+      "height": 3210,
+      "frameCount": 11,
+      "subsections": []
+    },
+    {
+      "id": "208:4006",
+      "name": "02 · 캘린더",
+      "x": 2900,
+      "y": 500,
+      "width": 2618,
+      "height": 5112,
+      "frameCount": 17,
+      "subsections": [
+        {
+          "id": "208:4007",
+          "name": "월간 · 필터 · 날짜별 기록"
+        },
+        {
+          "id": "208:4008",
+          "name": "카테고리 관리"
+        }
+      ]
+    },
+    {
+      "id": "208:4009",
+      "name": "03 · 기록 채팅",
+      "x": 5900,
+      "y": 500,
+      "width": 3370,
+      "height": 10528,
+      "frameCount": 48,
+      "subsections": [
+        {
+          "id": "208:4010",
+          "name": "기본 흐름 · 입력부터 저장까지"
+        },
+        {
+          "id": "208:4011",
+          "name": "수정한 기록"
+        },
+        {
+          "id": "208:4012",
+          "name": "사진 첨부"
+        },
+        {
+          "id": "208:4013",
+          "name": "날짜 미확인"
+        },
+        {
+          "id": "208:4014",
+          "name": "예정 기록"
+        },
+        {
+          "id": "208:4015",
+          "name": "저장 후 캘린더 · 흐름 연결 예시"
+        },
+        {
+          "id": "208:4016",
+          "name": "너비별 검수 · 첫 기록 안내"
+        }
+      ]
+    },
+    {
+      "id": "239:3990",
+      "name": "06 · 시작 및 계정",
+      "x": 9500,
+      "y": 500,
+      "width": 1744,
+      "height": 3012,
+      "frameCount": 11,
+      "subsections": [],
+      "frames": [
+        {
+          "id": "239:3991",
+          "name": "Splash / 앱 시작",
+          "x": 32,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:3996",
+          "name": "Start / 저장 방식 선택",
+          "x": 462,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4012",
+          "name": "Account / 이메일 로그인",
+          "x": 892,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4039",
+          "name": "Account / 이메일 회원가입",
+          "x": 1322,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4068",
+          "name": "Account / 이메일 인증",
+          "x": 32,
+          "y": 1080,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4084",
+          "name": "Account / 아이디 안내",
+          "x": 462,
+          "y": 1080,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4100",
+          "name": "Account / 비밀번호 재설정",
+          "x": 892,
+          "y": 1080,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4117",
+          "name": "Account / 계정 저장 동의·기기 기록 이동 선택",
+          "x": 1322,
+          "y": 1080,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4134",
+          "name": "Profile / 계정 및 저장 상태",
+          "x": 32,
+          "y": 2060,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "245:4034",
+          "name": "Account / 재설정 안내 발송",
+          "x": 462,
+          "y": 2060,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "245:4045",
+          "name": "Account / 새 비밀번호 설정",
+          "x": 892,
+          "y": 2060,
+          "width": 390,
+          "height": 920
+        }
+      ]
+    },
+    {
+      "id": "239:4150",
+      "name": "07 · 고객센터",
+      "x": 9500,
+      "y": 3400,
+      "width": 1314,
+      "height": 1052,
+      "frameCount": 3,
+      "subsections": [],
+      "frames": [
+        {
+          "id": "239:4151",
+          "name": "Support / 고객센터",
+          "x": 32,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4168",
+          "name": "Support / 문의 작성",
+          "x": 462,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        },
+        {
+          "id": "239:4190",
+          "name": "Support / 문의 접수 결과",
+          "x": 892,
+          "y": 100,
+          "width": 390,
+          "height": 920
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "frameCount": 96,
+    "contentChanged": [
+      "Added Screens sections 06 · 시작 및 계정 and 07 · 고객센터; no existing current screens were replaced."
+    ],
+    "scope": "Existing 82 screens retained; two additive sections and 14 account/support frames added. Screenshots reviewed; older sections and current profile frames were not modified."
+  }
+}

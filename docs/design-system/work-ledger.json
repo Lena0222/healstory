@@ -1,0 +1,767 @@
+{
+  "runId": "healstory-ds-2026-10-03",
+  "fileKey": "kvrcoRrzltyqL7tgGW6K41",
+  "scope": "reconciliation",
+  "step": "profile-v0.1-and-feature-sections",
+  "source": "Existing Figma edited by user and Claude Code",
+  "entities": {
+    "pages": {
+      "Cover": "0:1",
+      "Getting Started": "7:2",
+      "Foundations": "7:3",
+      "Components": "7:5",
+      "Utilities": "7:7",
+      "Screens": "84:2",
+      "Trash / History": "94:350"
+    },
+    "components": {
+      "Button": "10:14",
+      "Input Field": "16:46",
+      "Card": "27:20",
+      "Chip": "28:8",
+      "Badge": "28:15",
+      "Calendar Cell": "29:15",
+      "List Item": "43:17",
+      "GNB": "44:58",
+      "Bottom Sheet": "50:29",
+      "Dialog": "50:46",
+      "Snackbar": "50:55",
+      "Top App Bar": "50:72",
+      "Table": "50:99",
+      "Category Filter": "99:26",
+      "Calendar Event": "99:27",
+      "Calendar Day / Solar and lunar": "99:29",
+      "Record FAB": "146:32",
+      "Category editor": "148:95",
+      "Category management added example": "148:96",
+      "Chat message / User": "154:28",
+      "Chat message / Guide": "154:32",
+      "Chat composer / Empty": "154:41",
+      "Chat composer / Filled": "154:50",
+      "Record field": "154:54",
+      "Record preview": "154:74",
+      "Record review actions": "154:82",
+      "Record attachment": "154:88",
+      "Record edit field": "154:93",
+      "Chat icon control": "162:45",
+      "Health / Menstrual period": "173:101",
+      "Health / Lab result": "173:189",
+      "Health / Medication": "173:257",
+      "Health / Condition history": "173:340",
+      "Health / Symptom changes": "173:425",
+      "Health / Medication reaction": "173:492"
+    },
+    "guide": "60:2",
+    "conversationReview": "66:285",
+    "refinementNodes": [
+      "69:8",
+      "69:9",
+      "69:10",
+      "69:11",
+      "69:12",
+      "69:13",
+      "69:14"
+    ],
+    "readabilityGrid": "78:2",
+    "homeScreens": {
+      "weekly": "105:761"
+    },
+    "archive": {
+      "v0.1": "84:3",
+      "v0.2": "94:351",
+      "fullV0.2": "94:1255",
+      "rejectedV0.3": {
+        "320": "104:1817",
+        "360": "104:1347",
+        "note": "104:2",
+        "all": "104:5",
+        "single": "104:475",
+        "multi": "104:900",
+        "contract": "104:2288",
+        "full": "104:2299"
+      },
+      "v0.4-after-Claude": "145:2",
+      "before-record-chat-v0.6": "153:2",
+      "v0.6-superseded-intermediate": [
+        "155:3262",
+        "155:3289",
+        "157:3515"
+      ],
+      "before-v0.7": {
+        "155:2709": "161:3339",
+        "155:2729": "161:3397",
+        "155:2749": "161:3441",
+        "155:2769": "161:3494",
+        "155:2801": "161:3610",
+        "155:2857": "161:3726",
+        "155:2877": "161:3830",
+        "155:2897": "161:3883",
+        "155:2917": "161:3996",
+        "155:2937": "161:4108",
+        "157:3503": "161:4234",
+        "157:3727": "161:4287",
+        "157:3971": "161:4350",
+        "157:4194": "161:4403",
+        "157:4383": "161:4456",
+        "157:4473": "161:4570",
+        "154:41": "161:4686",
+        "154:50": "161:4698",
+        "154:82": "161:4710"
+      },
+      "before-health-card-refinement-2026-10-10": {
+        "169:3788": "170:2",
+        "169:3859": "170:123",
+        "169:4094": "170:262",
+        "169:3939": "170:383",
+        "105:761": "170:464",
+        "100:1430": "170:619",
+        "169:4026": "170:4950"
+      },
+      "health-components-v1-before-property-fix": "173:524",
+      "health-card-v0.1-rejected-text-list": {
+        "169:3788": "178:2",
+        "169:3859": "178:123",
+        "169:4094": "178:262",
+        "169:3939": "178:383",
+        "170:5006": "178:464",
+        "170:5033": "178:538",
+        "170:5063": "178:630",
+        "169:4194": "178:694"
+      },
+      "before-profile-navigation-2026-11-06": {
+        "105:761": "204:2",
+        "100:1430": "204:157",
+        "169:3859": "204:605",
+        "169:3788": "204:842",
+        "169:4094": "204:992"
+      },
+      "profile-v0.1-exploration": [
+        "203:2",
+        "203:105",
+        "203:208",
+        "204:1226"
+      ],
+      "before-screen-sections-2026-11-06": "207:2",
+      "calendar-320-responsive": {
+        "100:2559": "213:4441",
+        "147:3921": "214:4002",
+        "148:1762": "215:4002",
+        "components:148:95": "213:4371"
+      },
+      "category-editor-alignment-correction": {
+        "component": "217:363",
+        "readyScreen": "217:4869",
+        "duplicateScreen": "217:5037"
+      }
+    },
+    "categoryColorGuide": "102:2",
+    "calendarScreens": {
+      "320": "100:2559",
+      "360": "100:2268",
+      "all": "100:1430",
+      "single": "100:1721",
+      "multi": "100:1989",
+      "full": "100:2868",
+      "contract": "100:2857",
+      "320Expanded": "147:3921"
+    },
+    "categoryManagementScreens": {
+      "main": "136:701",
+      "empty": "148:1762",
+      "ready": "148:2074",
+      "duplicate": "148:2386",
+      "added": "148:2698"
+    },
+    "calendarExpansionScreens": {
+      "all390Expanded": "147:2680",
+      "single390Collapsed": "147:2999",
+      "multi390Collapsed": "147:3295",
+      "all360Expanded": "147:3602",
+      "all320Expanded": "147:3921"
+    },
+    "recordChat": {
+      "screens": {
+        "start": "155:2709",
+        "input": "155:2729",
+        "questions": "155:2749",
+        "preview": "155:2769",
+        "edit": "155:2789",
+        "edited": "155:2801",
+        "saving": "155:2821",
+        "saved": "155:2833",
+        "detail": "155:2845",
+        "failure": "155:2857",
+        "draft": "155:2877",
+        "unknown": "155:2897",
+        "planned": "155:2917",
+        "attached": "155:2937",
+        "source": "155:2957"
+      },
+      "branches": {
+        "edited": {
+          "saving": "157:3469",
+          "saved": "157:3482",
+          "detail": "157:3492",
+          "draft": "157:3503",
+          "source": "157:3531"
+        },
+        "photo": {
+          "saving": "157:3693",
+          "saved": "157:3706",
+          "detail": "157:3716",
+          "draft": "157:3727",
+          "edit": "157:3739",
+          "source": "157:3755",
+          "failure": "157:4383"
+        },
+        "unknown": {
+          "saving": "157:3937",
+          "saved": "157:3950",
+          "detail": "157:3960",
+          "draft": "157:3971",
+          "edit": "157:3983",
+          "source": "157:3999"
+        },
+        "planned": {
+          "saving": "157:4160",
+          "saved": "157:4173",
+          "detail": "157:4183",
+          "draft": "157:4194",
+          "edit": "157:4206",
+          "source": "157:4222"
+        },
+        "responsive320": "157:4473",
+        "responsive360": "157:4496"
+      },
+      "guide": "155:3386",
+      "savedCalendars": {
+        "base": "159:2964",
+        "edited": "159:3251",
+        "photo": "159:3538",
+        "planned": "159:3825"
+      },
+      "entryPreviousReactions": [
+        {
+          "id": "147:2506",
+          "previous": []
+        },
+        {
+          "id": "147:2509",
+          "previous": []
+        },
+        {
+          "id": "147:2512",
+          "previous": []
+        },
+        {
+          "id": "147:2515",
+          "previous": []
+        },
+        {
+          "id": "147:2518",
+          "previous": []
+        },
+        {
+          "id": "147:2503",
+          "previous": []
+        },
+        {
+          "id": "147:2844",
+          "previous": []
+        },
+        {
+          "id": "147:3166",
+          "previous": []
+        },
+        {
+          "id": "147:3466",
+          "previous": []
+        },
+        {
+          "id": "147:3766",
+          "previous": []
+        },
+        {
+          "id": "147:4083",
+          "previous": []
+        }
+      ],
+      "v0.7": {
+        "examples": [
+          {
+            "id": "163:3394",
+            "name": "Record chat / v0.7 / 당일 기록 있음"
+          },
+          {
+            "id": "163:3427",
+            "name": "Record chat / v0.7 / 첫 기록 안내 320"
+          }
+        ],
+        "firstRecordHintProperty": "Show first record hint#162:1",
+        "updatedScreens": [
+          "155:2709",
+          "155:2729",
+          "155:2749",
+          "155:2769",
+          "155:2801",
+          "155:2857",
+          "155:2877",
+          "155:2897",
+          "155:2917",
+          "155:2937",
+          "157:3503",
+          "157:3727",
+          "157:3971",
+          "157:4194",
+          "157:4383",
+          "157:4473"
+        ],
+        "savedCalendarRecordEntry": "163:3394",
+        "previousSavedCalendarRecordEntry": "155:2709"
+      }
+    },
+    "healthCardScreens": {
+      "internal": "169:3788",
+      "gyn": "169:3859",
+      "common": "169:3939",
+      "internalSource": "169:3991",
+      "gynSource": "169:4026",
+      "empty": "169:4062",
+      "compact": "169:4094"
+    },
+    "healthCardFullContent": {
+      "internal": "179:3973",
+      "gyn": "179:3985",
+      "common": "179:4000"
+    },
+    "healthComponentReview": "173:45",
+    "healthComponentCompact": "174:4902",
+    "profileScreens": {
+      "main": "201:3907",
+      "compact": "201:3970",
+      "dataManagement": "201:4033",
+      "deleteConfirmation": "203:4231"
+    },
+    "screenSections": {
+      "00 · 공통 설계 안내": "208:4002",
+      "01 · 홈": "208:4003",
+      "05 · 프로필": "208:4004",
+      "04 · 건강카드": "208:4005",
+      "02 · 캘린더": "208:4006",
+      "03 · 기록 채팅": "208:4009"
+    },
+    "componentVariants": {
+      "Category editor": {
+        "set": "148:95",
+        "labelVisible": [
+          "148:8",
+          "148:37",
+          "148:66"
+        ],
+        "labelHidden": [
+          "213:5044",
+          "213:5071",
+          "213:5098"
+        ],
+        "appliedInstance": "148:2044",
+        "appliedVariant": "213:5044",
+        "textAlignment": "LEFT",
+        "appliedInstances": {
+          "empty": "148:2044",
+          "ready": "148:2356",
+          "duplicate": "148:2668"
+        }
+      }
+    },
+    "accountAndSupport": {
+      "accountSection": "239:3990",
+      "supportSection": "239:4150",
+      "screens": {
+        "splash": "239:3991",
+        "storageChoice": "239:3996",
+        "emailLogin": "239:4012",
+        "signUp": "239:4039",
+        "emailVerification": "239:4068",
+        "idGuidance": "239:4084",
+        "passwordResetRequest": "239:4100",
+        "passwordResetEmailSent": "245:4034",
+        "newPassword": "245:4045",
+        "cloudConsentAndLocalTransferChoice": "239:4117",
+        "cloudAccountProfile": "239:4134",
+        "customerCenter": "239:4151",
+        "supportInquiry": "239:4168",
+        "supportInquiryResult": "239:4190"
+      },
+      "decisions": [
+        "Login is optional; device-only mode is available without an account.",
+        "Email is the account ID; email login first and Google as the only social provider.",
+        "Cloud save consent for future health records is separate from optional transfer of existing device records.",
+        "Existing device health data is not uploaded without explicit transfer choice.",
+        "Do not require unnecessary name, phone number, birth date, or gender at sign-up."
+      ],
+      "scope": "Figma design and documentation only; no authentication, remote storage, email delivery, or app screen wiring."
+    }
+  },
+  "completedSteps": [
+    "discovery",
+    "semantic-bindings",
+    "five-component-families",
+    "elevation",
+    "button-states",
+    "visual-repair",
+    "token-export",
+    "native-catalog",
+    "typecheck",
+    "android-export",
+    "spacing-alignment-action-hierarchy-review",
+    "brand-snackbar-sheet-table-healthcard-navigation-refinement",
+    "adaptive-grid-and-readability-spec",
+    "home-responsive-figma-first-pass",
+    "category-filters-solar-lunar-calendar-and-frozen-history",
+    "home-calendar-scope-correction-and-rejected-alternatives-history",
+    "v0.5-frozen-history-card-fab-filter-gap-and-category-states",
+    "v0.6-record-chat-context-preserving-prototype-and-responsive-review",
+    "v0.7-outlined-review-actions-rounded-composer-first-record-and-voice-placeholder",
+    "health-card-v0.1-two-specialties-common-source-empty-responsive-figma",
+    "health-card-specialized-components-six-families-twelve-variants",
+    "health-card-v0.2-specialized-components-layout-review",
+    "privacy-trust-accessibility-release-milestones-recorded",
+    "profile-v0.1-390-320-data-management-confirmation-figma",
+    "screens-82-frames-feature-sections-with-frozen-history",
+    "calendar-320-all-seven-columns-fit-and-category-editor-hidden-label-compaction",
+    "category-editor-hidden-label-left-aligned-across-empty-ready-duplicate",
+    "optional-account-cloud-storage-and-customer-support-figma-design"
+  ],
+  "pendingValidations": [
+    "Pretendard replacement",
+    "shared icon assets",
+    "combined calendar states",
+    "device accessibility tests",
+    "native elevation application",
+    "native navigation implementation",
+    "existing-component-type-scale-migration",
+    "calendar-v0.3-native-implementation-and-token-export",
+    "input-filled-default-duplicate-variant-reconciliation",
+    "category-live-input-reordering-and-all-filter-combinations",
+    "record-chat-native-state-storage-keyboard-and-screenreader",
+    "record-chat-live-input-ai-photo-picker-and-optional-answer",
+    "record-chat-long-messages-font-scaling-and-412dp",
+    "record-detail-edit-delete-history-and-health-card-record-selection-other-specialties",
+    "voice-input-and-conversation-future-implementation",
+    "profile-user-visual-review-and-native-implementation",
+    "profile-policy-support-license-content-and-links",
+    "profile-delete-execution-loading-failure-success-empty-states",
+    "profile-375-360-412-and-accessibility-device-validation",
+    "calendar-320-45.7dp-date-target-accessibility-and-android-device-review",
+    "account-onboarding-320-360-412dp-and-accessibility-device-validation",
+    "account-cloud-provider-consent-deletion-and-legal-review",
+    "account-and-support-click-prototype-and-native-implementation"
+  ],
+  "updatedAt": "2026-11-06",
+  "v08Validation": {
+    "recordPreviewBackgroundToken": "color/surface-container",
+    "recordPreviewStatusToken": "color/on-surface-variant",
+    "chatComposerBottomGap": 0,
+    "bottomInsetPolicy": "screen surface fills area; Android system inset is applied once in implementation",
+    "history": "history/2026-10-07-before-gray-*"
+  },
+  "recordChatValidation": {
+    "scope": "Figma only; fixed fictional examples; no app implementation",
+    "visualReviewed": [
+      "320 review",
+      "360 edit",
+      "photo failure retry",
+      "saved calendar",
+      "unknown date",
+      "planned"
+    ],
+    "invalidDestinationCountBeforeArchivingUnlinkedStudies": 0,
+    "actionCountBeforeArchivingUnlinkedStudies": 97,
+    "below14pxTextCountInRecordChatScreens": 0,
+    "retryHeight": 48
+  },
+  "healthCardValidation": {
+    "scope": "Figma v0.2; fictional data; not native implementation",
+    "screens": [
+      "169:3788",
+      "169:3859",
+      "169:4094",
+      "169:3939"
+    ],
+    "visualWidths": [
+      390,
+      320
+    ],
+    "minimumTextSize": 14,
+    "wrongFonts": 0,
+    "horizontalOverflow": 0,
+    "invalidPrototypeTargets": 0,
+    "prototypeReactions": 33,
+    "pending": [
+      "360/412",
+      "200% font scale",
+      "real Android",
+      "other specialties",
+      "included-record editing"
+    ]
+  },
+  "healthComponentValidation": {
+    "mainWidth": 358,
+    "compactContentWidth": 288,
+    "minTextSize": 14,
+    "actionHeight": 48,
+    "reviewed": "12 variants at358, 6 default variants at288; compact overflow fixed",
+    "approval": "User visual review pending",
+    "screenApplication": true,
+    "codeImplementation": false
+  },
+  "profileValidation": {
+    "scope": "Figma only; not native implementation or actual deletion",
+    "screens": [
+      "201:3907",
+      "201:3970",
+      "201:4033",
+      "203:4231"
+    ],
+    "visualWidths": [
+      390,
+      320
+    ],
+    "minimumTextSize": 14,
+    "horizontalOverflow": 0,
+    "invalidPrototypeTargets": 0,
+    "policyLinksConnected": false,
+    "deleteExecutionConnected": false,
+    "userVisualApproval": "pending"
+  },
+  "calendar320Validation": {
+    "scope": "Figma only; no Android implementation",
+    "screens": [
+      "100:2559",
+      "147:3921"
+    ],
+    "gridWidth": 320,
+    "columnWidthDp": 45.7,
+    "horizontalOverflow": 0,
+    "userLinkedExpandedFrame": "147:3921",
+    "screenshotReviewed": true,
+    "touchTargetAccessibility": "Pending device validation; below 48dp baseline"
+  },
+  "categoryEditorValidation": {
+    "componentSet": "148:95",
+    "visibleVariants": [
+      "148:8",
+      "148:37",
+      "148:66"
+    ],
+    "hiddenVariants": [
+      "213:5044",
+      "213:5071",
+      "213:5098"
+    ],
+    "hiddenLabelScreenInstance": "148:2044",
+    "hiddenInstanceVariant": "213:5044",
+    "screenArchive": "215:4002",
+    "screenshotReviewed": true,
+    "textAlignment": "LEFT",
+    "appliedInstances": {
+      "empty": "148:2044",
+      "ready": "148:2356",
+      "duplicate": "148:2668"
+    },
+    "screenshotsReviewed": [
+      "148:1762",
+      "148:2074",
+      "148:2386"
+    ]
+  },
+  "componentCodeImplementation": {
+    "scope": "React Native component implementations from Figma Components page; no main screen wiring implied",
+    "figmaPage": "198:4836",
+    "status": "implemented",
+    "components": {
+      "Button": {
+        "nodeId": "10:14",
+        "file": "src/components/Button.tsx"
+      },
+      "Input Field": {
+        "nodeId": "16:46",
+        "file": "src/components/InputField.tsx"
+      },
+      "Card": {
+        "nodeId": "27:20",
+        "file": "src/components/Card.tsx"
+      },
+      "Chip": {
+        "nodeId": "28:8",
+        "file": "src/components/Chip.tsx"
+      },
+      "Badge": {
+        "nodeId": "28:15",
+        "file": "src/components/Badge.tsx"
+      },
+      "Calendar Cell": {
+        "nodeId": "29:15",
+        "file": "src/components/CalendarCell.tsx"
+      },
+      "List Item": {
+        "nodeId": "43:17",
+        "file": "src/components/ListItem.tsx"
+      },
+      "GNB": {
+        "nodeId": "44:58",
+        "file": "src/components/GNB.tsx"
+      },
+      "Bottom Sheet": {
+        "nodeId": "50:29",
+        "file": "src/components/BottomSheet.tsx"
+      },
+      "Dialog": {
+        "nodeId": "50:46",
+        "file": "src/components/Dialog.tsx"
+      },
+      "Snackbar": {
+        "nodeId": "50:55",
+        "file": "src/components/Snackbar.tsx"
+      },
+      "Top App Bar": {
+        "nodeId": "50:72",
+        "file": "src/components/TopAppBar.tsx"
+      },
+      "Table": {
+        "nodeId": "50:99",
+        "file": "src/components/Table.tsx"
+      },
+      "Category Filter": {
+        "nodeId": "99:26",
+        "file": "src/components/CategoryFilter.tsx"
+      },
+      "Calendar Event": {
+        "nodeId": "99:27",
+        "file": "src/components/CalendarEvent.tsx"
+      },
+      "Calendar Day / Solar and lunar": {
+        "nodeId": "99:29",
+        "file": "src/components/CalendarDaySolarAndLunar.tsx"
+      },
+      "Record FAB": {
+        "nodeId": "146:32",
+        "file": "src/components/RecordFab.tsx"
+      },
+      "Category editor": {
+        "nodeId": "148:95",
+        "file": "src/components/CategoryEditor.tsx"
+      },
+      "Category management / Added example": {
+        "nodeId": "148:96",
+        "file": "src/components/CategoryManagementAddedExample.tsx"
+      },
+      "Chat message / User": {
+        "nodeId": "154:28",
+        "file": "src/components/ChatMessageUser.tsx"
+      },
+      "Chat message / Guide": {
+        "nodeId": "154:32",
+        "file": "src/components/ChatMessageGuide.tsx"
+      },
+      "Chat composer / Empty": {
+        "nodeId": "154:41",
+        "file": "src/components/ChatComposerEmpty.tsx"
+      },
+      "Chat composer / Filled": {
+        "nodeId": "154:50",
+        "file": "src/components/ChatComposerFilled.tsx"
+      },
+      "Record field": {
+        "nodeId": "154:54",
+        "file": "src/components/RecordField.tsx"
+      },
+      "Record preview": {
+        "nodeId": "154:74",
+        "file": "src/components/RecordPreview.tsx"
+      },
+      "Record review actions": {
+        "nodeId": "154:82",
+        "file": "src/components/RecordReviewActions.tsx"
+      },
+      "Record attachment": {
+        "nodeId": "154:88",
+        "file": "src/components/RecordAttachment.tsx"
+      },
+      "Record edit field": {
+        "nodeId": "154:93",
+        "file": "src/components/RecordEditField.tsx"
+      },
+      "Chat icon control": {
+        "nodeId": "162:45",
+        "file": "src/components/ChatIconControl.tsx"
+      },
+      "Health / Menstrual period": {
+        "nodeId": "173:101",
+        "file": "src/components/HealthMenstrualPeriod.tsx"
+      },
+      "Health / Lab result": {
+        "nodeId": "173:189",
+        "file": "src/components/HealthLabResult.tsx"
+      },
+      "Health / Medication": {
+        "nodeId": "173:257",
+        "file": "src/components/HealthMedication.tsx"
+      },
+      "Health / Condition history": {
+        "nodeId": "173:340",
+        "file": "src/components/HealthConditionHistory.tsx"
+      },
+      "Health / Symptom changes": {
+        "nodeId": "173:425",
+        "file": "src/components/HealthSymptomChanges.tsx"
+      },
+      "Health / Medication reaction": {
+        "nodeId": "173:492",
+        "file": "src/components/HealthMedicationReaction.tsx"
+      }
+    },
+    "notes": [
+      "Calendar Cell circle and record marker use Figma-derived color/size tokens; user confirmed no PNG is needed for the calendar.",
+      "No component named Images exists inside the inspected Components frame. Record attachment has no static photo; URI imagery remains dynamic user-supplied content.",
+      "Components are individually implemented and shown in app/design-system.tsx. Their presence does not mean they are wired to the production app screens."
+    ],
+    "validation": {
+      "typecheck": "passed: npm run check",
+      "androidExport": "passed: npm run export:android",
+      "deviceReview": "pending"
+    }
+  },
+  "accountAndSupportValidation": {
+    "scope": "Figma only; 390dp editable frames using local design tokens and shared Button/Input components",
+    "sections": [
+      "239:3990",
+      "239:4150"
+    ],
+    "screenCount": 14,
+    "screenshotsReviewed": [
+      "239:3996",
+      "239:4012",
+      "239:4039",
+      "239:4117",
+      "239:4134",
+      "239:4151",
+      "239:4168",
+      "239:4190"
+    ],
+    "visuallyBalancedChoices": true,
+    "explicitLocalToCloudTransferChoice": true,
+    "minimumTextSize": 14,
+    "horizontalOverflow": "Not yet checked across all strings/widths",
+    "prototypeLinks": false,
+    "userVisualApproval": "pending",
+    "pending": [
+      "320/360/412dp",
+      "200% font scaling",
+      "TalkBack and keyboard navigation",
+      "Android device test",
+      "legal review of account/health data consent",
+      "auth/cloud implementation"
+    ]
+  }
+}

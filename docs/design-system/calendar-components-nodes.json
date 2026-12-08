@@ -1,0 +1,49 @@
+{
+  "createdNodeIds": [
+    "99:22",
+    "99:20",
+    "99:21",
+    "99:25",
+    "99:23",
+    "99:24",
+    "99:26",
+    "99:28",
+    "99:27",
+    "99:30",
+    "99:31",
+    "99:29"
+  ],
+  "createdVariableIds": [
+    "VariableID:99:8",
+    "VariableID:99:9",
+    "VariableID:99:10",
+    "VariableID:99:11",
+    "VariableID:99:12",
+    "VariableID:99:13",
+    "VariableID:99:14",
+    "VariableID:99:15",
+    "VariableID:99:16",
+    "VariableID:99:17",
+    "VariableID:99:18",
+    "VariableID:99:19"
+  ],
+  "components": {
+    "filterSet": "99:26",
+    "filterDefault": "99:20",
+    "filterSelected": "99:23",
+    "filterLabel": "Label#99:0",
+    "event": "99:27",
+    "eventTitle": "Title#99:3",
+    "day": "99:29",
+    "solar": "Solar#99:4",
+    "lunar": "Lunar#99:5"
+  },
+  "categoryColors": {
+    "gynecology": "VariableID:99:14",
+    "internal": "VariableID:99:15",
+    "thyroid": "VariableID:99:16",
+    "dental": "VariableID:99:17",
+    "dermatology": "VariableID:99:18",
+    "body": "VariableID:99:19"
+  }
+}

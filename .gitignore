@@ -1,0 +1,22 @@
+node_modules/
+.expo/
+dist/
+dist-android/
+android/
+ios/
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.db
+*.db-*
+*.sqlite
+*.log
+.DS_Store
+user-data/
+backups/
+
+# 인터뷰 원문 (개인정보 포함)
+docs/research/transcripts/

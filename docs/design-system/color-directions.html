@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>힐스토리 컬러 방향 제안</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, 'Apple SD Gothic Neo', sans-serif; background: #E0E0E0; padding: 40px 24px; }
+
+    h1 { font-size: 20px; font-weight: 700; color: #1A1A1A; margin-bottom: 6px; }
+    .subtitle { font-size: 14px; color: #666; margin-bottom: 36px; }
+
+    /* ── 화면별 비교 섹션 ── */
+    .screen-section { background: white; border-radius: 20px; padding: 32px; margin-bottom: 32px; }
+    .screen-section h2 { font-size: 15px; font-weight: 700; color: #1A1A1A; margin-bottom: 4px; }
+    .screen-section p  { font-size: 12px; color: #999; margin-bottom: 24px; }
+    .phones-row { display: flex; gap: 24px; overflow-x: auto; padding-bottom: 4px; }
+
+    .phone-wrap { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .phone-dir-label { font-size: 10px; font-weight: 700; color: #555; letter-spacing: 0.06em; }
+
+    /* ── 폰 프레임 ── */
+    .phone {
+      width: 192px;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.16);
+    }
+    .phone-inner {
+      position: relative;
+      background: var(--bg, white);
+      height: 480px;
+      overflow: hidden;
+    }
+
+    /* Status bar */
+    .ps { height: 26px; background: white; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
+    .ps span { font-size: 9px; font-weight: 600; color: #191c1a; }
+
+    /* Top app bar */
+    .ptop { height: 46px; background: white; display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid var(--bd); }
+    .ptop-title  { font-size: 13px; font-weight: 700; color: #191c1a; flex: 1; }
+    .ptop-action { font-size: 10px; font-weight: 600; color: var(--p); }
+
+    /* GNB */
+    .pgnb { position: absolute; bottom: 0; left: 0; right: 0; height: 52px; background: white; border-top: 1px solid var(--bd); display: flex; }
+    .pgnb-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 7px; color: #5c5f5c; }
+    .pgnb-tab.active { color: var(--p); font-weight: 700; }
+
+    /* ── 방향 상세 섹션 ── */
+    .direction { background: white; border-radius: 20px; padding: 32px; margin-bottom: 32px; }
+    .direction-label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: #999; text-transform: uppercase; margin-bottom: 6px; }
+    .direction-title { font-size: 22px; font-weight: 700; color: #1A1A1A; margin-bottom: 4px; }
+    .direction-desc  { font-size: 13px; color: #888; margin-bottom: 24px; font-style: italic; }
+
+    .swatches { display: flex; gap: 10px; }
+    .swatch   { flex: 1; border-radius: 12px; overflow: hidden; }
+    .swatch-color { height: 64px; }
+    .swatch-info  { padding: 8px 10px; background: #FAFAFA; border: 1px solid #EFEFEF; border-top: none; border-radius: 0 0 12px 12px; }
+    .swatch-name  { font-size: 11px; font-weight: 600; color: #444; }
+    .swatch-hex   { font-size: 11px; color: #999; font-family: monospace; }
+  </style>
+</head>
+<body>
+
+  <h1>힐스토리 컬러 방향 제안</h1>
+  <p class="subtitle">3개 화면 × 4가지 방향 비교</p>
+
+  <!-- 화면 1: 건강카드 -->
+  <div class="screen-section">
+    <h2>건강카드 화면</h2>
+    <p>산부인과·유방 · 최근 생리 · 최근 몸 변화</p>
+    <div class="phones-row" id="row-healthcard"></div>
+  </div>
+
+  <!-- 화면 2: 캘린더 -->
+  <div class="screen-section">
+    <h2>캘린더 화면</h2>
+    <p>월간 보기 · 날짜별 진료 라벨 칩</p>
+    <div class="phones-row" id="row-calendar"></div>
+  </div>
+
+  <!-- 화면 3: 기록하기 확인 -->
+  <div class="screen-section">
+    <h2>기록하기 화면</h2>
+    <p>AI 추출 결과 확인 · 저장 전 검토</p>
+    <div class="phones-row" id="row-record"></div>
+  </div>
+
+  <!-- 방향별 상세 -->
+  <div id="direction-details"></div>
+
+  <script>
+    const dirs = [
+      {
+        id: 'D', label: 'Direction D', title: 'Forest Green',
+        desc: '차분하고 신뢰감 있는, 의료 맥락에 잘 녹아드는',
+        note: 'Figma 디자인 시스템에서 추출한 실제 토큰 — Material You 기반 딥 포레스트 그린.',
+        noteBg: '#EDF4F1', noteColor: '#245c4f',
+        p: '#245c4f', bg: '#f7faf7', c: '#e7f0ec', sc: '#eff2ef', bd: '#e1e4e1',
+        swatches: [
+          { name: 'Primary',    hex: '#245c4f', s: 'background:#245c4f' },
+          { name: 'Background', hex: '#f7faf7', s: 'background:#f7faf7;border:1px solid #e1e4e1' },
+          { name: 'Container',  hex: '#e7f0ec', s: 'background:#e7f0ec;border:1px solid #cddfd6' },
+          { name: 'Surface',    hex: '#eff2ef', s: 'background:#eff2ef;border:1px solid #e1e4e1' },
+          { name: 'Text',       hex: '#191c1a', s: 'background:#191c1a' },
+        ],
+      },
+      {
+        id: 'E', label: 'Direction E', title: 'Banksalad Green',
+        desc: '중간 채도 에메랄드, 뱅크샐러드 실제 컬러감 — 순백 배경에 그린',
+        note: '뱅크샐러드 실제 화면 분석 기반 — #2DB87A 에메랄드 그린, 형광 아님. 배경 순백, 보더는 그린 틴트 없는 중립 회색.',
+        noteBg: '#F0FAF5', noteColor: '#1A7A50',
+        p: '#2DB87A', bg: '#FFFFFF', c: '#DFF5EB', sc: '#F0FAF5', bd: '#EBEBEB',
+        swatches: [
+          { name: 'Primary',    hex: '#2DB87A', s: 'background:#2DB87A' },
+          { name: 'Background', hex: '#FFFFFF', s: 'background:#FFFFFF;border:1px solid #EBEBEB' },
+          { name: 'Container',  hex: '#DFF5EB', s: 'background:#DFF5EB;border:1px solid #B8E5D0' },
+          { name: 'Surface',    hex: '#F0FAF5', s: 'background:#F0FAF5;border:1px solid #EBEBEB' },
+          { name: 'Text',       hex: '#191c1a', s: 'background:#191c1a' },
+        ],
+      },
+      {
+        id: 'A', label: 'Direction A', title: 'Warm Sage',
+        desc: '병원 느낌 없이, 오래 써도 안 피로한',
+        note: null,
+        p: '#5F7E70', bg: '#F7F5F0', c: '#E0EDE7', sc: '#EDF2EE', bd: '#D8DFD9',
+        swatches: [
+          { name: 'Primary',    hex: '#5F7E70', s: 'background:#5F7E70' },
+          { name: 'Background', hex: '#F7F5F0', s: 'background:#F7F5F0;border:1px solid #D8DFD9' },
+          { name: 'Container',  hex: '#E0EDE7', s: 'background:#E0EDE7;border:1px solid #C8DBCF' },
+          { name: 'Surface',    hex: '#EDF2EE', s: 'background:#EDF2EE;border:1px solid #D8DFD9' },
+          { name: 'Text',       hex: '#191c1a', s: 'background:#191c1a' },
+        ],
+      },
+      {
+        id: 'B', label: 'Direction B', title: 'Dusty Rose',
+        desc: '감정에 가까이 있는 앱, 나를 알아주는 느낌',
+        note: null,
+        p: '#C47B88', bg: '#FAF7F5', c: '#F5E5E8', sc: '#F2ECEE', bd: '#E4DADE',
+        swatches: [
+          { name: 'Primary',    hex: '#C47B88', s: 'background:#C47B88' },
+          { name: 'Background', hex: '#FAF7F5', s: 'background:#FAF7F5;border:1px solid #E4DADE' },
+          { name: 'Container',  hex: '#F5E5E8', s: 'background:#F5E5E8;border:1px solid #E0CDD2' },
+          { name: 'Surface',    hex: '#F2ECEE', s: 'background:#F2ECEE;border:1px solid #E4DADE' },
+          { name: 'Text',       hex: '#191c1a', s: 'background:#191c1a' },
+        ],
+      },
+      {
+        id: 'C', label: 'Direction C', title: 'Muted Indigo',
+        desc: '믿을 수 있는데 차갑지 않은, 진지하지만 무겁지 않은',
+        note: null,
+        p: '#5B6FA6', bg: '#F5F6FA', c: '#E5E9F5', sc: '#ECEEF5', bd: '#DDE0E9',
+        swatches: [
+          { name: 'Primary',    hex: '#5B6FA6', s: 'background:#5B6FA6' },
+          { name: 'Background', hex: '#F5F6FA', s: 'background:#F5F6FA;border:1px solid #DDE0E9' },
+          { name: 'Container',  hex: '#E5E9F5', s: 'background:#E5E9F5;border:1px solid #CDD2E8' },
+          { name: 'Surface',    hex: '#ECEEF5', s: 'background:#ECEEF5;border:1px solid #DDE0E9' },
+          { name: 'Text',       hex: '#191c1a', s: 'background:#191c1a' },
+        ],
+      },
+    ];
+
+    /* ──────────────────────────────────────────
+       화면 1 · 건강카드
+    ────────────────────────────────────────── */
+    function healthcardPhone(d) {
+      return `
+        <div class="phone-inner" style="--p:${d.p};--bg:${d.bg};--c:${d.c};--sc:${d.sc};--bd:${d.bd};">
+
+          <div class="ps">
+            <span>9:41</span><span style="opacity:.5;">▌▌  ◈  WiFi</span>
+          </div>
+
+          <div class="ptop">
+            <span class="ptop-title">건강카드</span>
+            <span class="ptop-action">병력·약</span>
+          </div>
+
+          <!-- Specialty chips -->
+          <div style="background:white;display:flex;gap:6px;padding:7px 12px 9px;border-bottom:1px solid var(--bd);">
+            <span style="background:var(--c);color:var(--p);border-radius:20px;padding:5px 10px;font-size:8.5px;font-weight:600;white-space:nowrap;">산부인과·유방</span>
+            <span style="color:var(--p);padding:5px 8px;font-size:8.5px;font-weight:600;">내과</span>
+          </div>
+
+          <!-- Content -->
+          <div style="background:var(--bg);padding:10px;overflow:hidden;height:296px;">
+
+            <!-- 최근 생리 card -->
+            <div style="background:white;border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:8px;">
+              <div style="display:flex;align-items:center;gap:5px;margin-bottom:7px;">
+                <span style="font-size:11px;color:var(--p);">🗓</span>
+                <span style="font-size:8.5px;color:#5c5f5c;flex:1;font-weight:500;">최근 생리</span>
+                <span style="background:var(--sc);color:#5c5f5c;border-radius:20px;padding:2px 6px;font-size:7px;font-weight:500;">기록 완료</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;">
+                <div style="flex:1;"><div style="font-size:7px;color:#5c5f5c;">시작일</div><div style="font-size:14px;font-weight:700;color:#191c1a;">9.21</div></div>
+                <span style="color:#5c5f5c;font-size:10px;padding-top:8px;">→</span>
+                <div style="flex:1;"><div style="font-size:7px;color:#5c5f5c;">종료일</div><div style="font-size:14px;font-weight:700;color:#191c1a;">9.26</div></div>
+              </div>
+              <div style="display:flex;gap:2px;margin-bottom:4px;">
+                ${Array(6).fill('<div style="flex:1;height:3px;background:var(--p);border-radius:2px;"></div>').join('')}
+              </div>
+              <div style="font-size:6.5px;color:#5c5f5c;margin-bottom:5px;">2026년 · 기록된 생리 기간 6일</div>
+              <div style="height:1px;background:var(--bd);margin-bottom:5px;"></div>
+              <div style="text-align:center;font-size:8.5px;font-weight:600;color:var(--p);">생리 기록 보기</div>
+            </div>
+
+            <!-- 최근 몸 변화 card -->
+            <div style="background:white;border:1px solid var(--bd);border-radius:10px;padding:10px;">
+              <div style="display:flex;align-items:center;gap:5px;margin-bottom:7px;">
+                <span style="font-size:9px;font-weight:700;color:var(--p);">↗</span>
+                <span style="font-size:8.5px;color:#5c5f5c;flex:1;font-weight:500;">최근 몸 변화</span>
+                <span style="background:var(--sc);color:#5c5f5c;border-radius:20px;padding:2px 6px;font-size:7px;font-weight:500;">기록 2건</span>
+              </div>
+              <div style="display:flex;gap:7px;margin-bottom:5px;">
+                <div style="background:var(--sc);border-radius:5px;padding:4px 5px;font-size:6.5px;font-weight:600;color:#191c1a;min-width:26px;text-align:center;line-height:1.4;">10.03<br>–04</div>
+                <div><div style="font-size:9px;font-weight:600;color:#191c1a;">소량의 피가 비침</div><div style="font-size:7px;color:#5c5f5c;">생리 종료 이후 · 본인 기록</div></div>
+              </div>
+              <div style="height:1px;background:var(--bd);margin-bottom:5px;"></div>
+              <div style="display:flex;gap:7px;margin-bottom:5px;">
+                <div style="background:var(--sc);border-radius:5px;padding:4px 5px;font-size:6.5px;font-weight:600;color:#191c1a;min-width:26px;text-align:center;">10.05</div>
+                <div><div style="font-size:9px;font-weight:600;color:#191c1a;">분비물 양 증가</div><div style="font-size:7px;color:#5c5f5c;">평소보다 많았다고 기록</div></div>
+              </div>
+              <div style="height:1px;background:var(--bd);margin-bottom:5px;"></div>
+              <div style="text-align:center;font-size:8.5px;font-weight:600;color:var(--p);">변화 기록 보기</div>
+            </div>
+
+          </div>
+
+          <!-- FAB -->
+          <div style="position:absolute;bottom:60px;right:12px;background:var(--p);color:white;border-radius:20px;padding:7px 12px;font-size:9px;font-weight:600;display:flex;align-items:center;gap:3px;box-shadow:0 4px 16px rgba(0,0,0,.24);">✏ 기록하기</div>
+
+          <div class="pgnb">
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>홈</div>
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>캘린더</div>
+            <div class="pgnb-tab active"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8" stroke="white" stroke-width="2" fill="none"/></svg>건강카드</div>
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>프로필</div>
+          </div>
+        </div>`;
+    }
+
+    /* ──────────────────────────────────────────
+       화면 2 · 캘린더
+    ────────────────────────────────────────── */
+    const calWeeks = [
+      [{d:'27',dim:1},{d:'28',dim:1},{d:'29',dim:1},{d:'30',dim:1},{d:'1'},{d:'2',chips:['혈액']},{d:'3',chips:['철사']}],
+      [{d:'4'},{d:'5'},{d:'6',today:1,chips:['냉변화','+2개']},{d:'7'},{d:'8',chips:['초음파']},{d:'9'},{d:'10'}],
+      [{d:'11'},{d:'12'},{d:'13',chips:['재진']},{d:'14'},{d:'15'},{d:'16',chips:['피부과']},{d:'17'}],
+      [{d:'18'},{d:'19'},{d:'20',chips:['혈액']},{d:'21'},{d:'22'},{d:'23',chips:['교정']},{d:'24'}],
+      [{d:'25'},{d:'26'},{d:'27',chips:['검진']},{d:'28'},{d:'29'},{d:'30'},{d:'31'}],
+    ];
+
+    function calendarPhone(d) {
+      const calRows = calWeeks.map(week => {
+        const cells = week.map((cell, ci) => {
+          const dimStyle  = cell.dim   ? 'opacity:.3;' : '';
+          const todayStyle = cell.today ? `background:var(--p);color:white;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;margin:0 auto;` : '';
+          const dateColor  = ci === 0  ? 'color:var(--p);' : 'color:#191c1a;';
+          const chips = (cell.chips || []).map(c =>
+            `<div style="background:var(--c);color:var(--p);border-radius:3px;font-size:5.5px;font-weight:600;padding:1px 3px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${c}</div>`
+          ).join('');
+          const dateEl = cell.today
+            ? `<div style="${todayStyle}font-size:9px;font-weight:700;">${cell.d}</div>`
+            : `<div style="font-size:9px;font-weight:600;text-align:center;${dimStyle}${dateColor}">${cell.d}</div>`;
+          return `<div style="text-align:center;padding:1px 1px 2px;overflow:hidden;">${dateEl}${cell.dim ? '' : chips}</div>`;
+        }).join('');
+        return `<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:0;">${cells}</div>`;
+      }).join('');
+
+      return `
+        <div class="phone-inner" style="--p:${d.p};--bg:white;--c:${d.c};--sc:${d.sc};--bd:${d.bd};">
+
+          <!-- Top bar (no status bar on calendar) -->
+          <div style="height:52px;background:white;display:flex;align-items:center;padding:0 14px;">
+            <span style="font-size:14px;font-weight:700;color:#191c1a;flex:1;">캘린더</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5c5f5c" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </div>
+
+          <!-- Filter chips -->
+          <div style="padding:6px 12px 8px;display:flex;gap:5px;align-items:center;border-bottom:1px solid var(--bd);">
+            <span style="background:var(--p);color:white;border-radius:20px;padding:4px 8px;font-size:7.5px;font-weight:600;white-space:nowrap;">✓ 전체</span>
+            <span style="border:1px solid var(--bd);border-radius:20px;padding:4px 7px;font-size:7.5px;color:#5c5f5c;white-space:nowrap;">○ 산부인과</span>
+            <span style="border:1px solid var(--bd);border-radius:20px;padding:4px 7px;font-size:7.5px;color:#5c5f5c;white-space:nowrap;">○ 내과</span>
+            <span style="color:#5c5f5c;font-size:9px;margin-left:1px;">▾</span>
+          </div>
+
+          <!-- Month header -->
+          <div style="padding:8px 12px 4px;background:white;">
+            <span style="font-size:11px;font-weight:700;color:#191c1a;">2026년 10월</span>
+          </div>
+
+          <!-- Day of week -->
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);padding:0 6px 3px;background:white;">
+            ${['일','월','화','수','목','금','토'].map((day,i) =>
+              `<div style="text-align:center;font-size:7.5px;font-weight:600;color:${i===0?'var(--p)':'#5c5f5c'};">${day}</div>`
+            ).join('')}
+          </div>
+
+          <!-- Calendar grid -->
+          <div style="padding:0 6px;background:white;">${calRows}</div>
+
+          <!-- Selected date row -->
+          <div style="position:absolute;bottom:52px;left:0;right:0;border-top:1px solid var(--bd);background:white;padding:7px 12px;display:flex;align-items:center;">
+            <div style="flex:1;">
+              <div style="font-size:9.5px;font-weight:700;color:#191c1a;">10월 6일 화요일 <span style="color:var(--p);">오늘</span></div>
+              <div style="font-size:7.5px;color:#5c5f5c;margin-top:1px;">전체 카테고리 · 기록 3개</div>
+            </div>
+            <div style="background:var(--p);color:white;border-radius:20px;padding:6px 10px;font-size:8px;font-weight:600;white-space:nowrap;">✏ 기록하기</div>
+          </div>
+
+          <div class="pgnb">
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>홈</div>
+            <div class="pgnb-tab active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>캘린더</div>
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>건강카드</div>
+            <div class="pgnb-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>프로필</div>
+          </div>
+        </div>`;
+    }
+
+    /* ──────────────────────────────────────────
+       화면 3 · 기록하기 확인
+    ────────────────────────────────────────── */
+    function recordPhone(d) {
+      const rows = [
+        ['날짜','2026. 10. 7.'],
+        ['병원','예시 미소치과'],
+        ['처치','앞은 철사로 교체'],
+        ['몸 상태','앞니 시림'],
+        ['비용','50,000원'],
+      ];
+      const rowsHTML = rows.map(([k,v]) => `
+        <div style="display:flex;gap:12px;margin-bottom:5px;">
+          <span style="font-size:8.5px;color:#5c5f5c;min-width:34px;">${k}</span>
+          <span style="font-size:8.5px;color:#191c1a;">${v}</span>
+        </div>`).join('');
+
+      return `
+        <div class="phone-inner" style="--p:${d.p};--bg:white;--c:${d.c};--sc:${d.sc};--bd:${d.bd};">
+
+          <div class="ps">
+            <span>9:41</span><span style="opacity:.5;">▌▌  ◈</span>
+          </div>
+
+          <!-- Back + title -->
+          <div style="height:46px;background:white;display:flex;align-items:center;padding:0 14px;gap:8px;border-bottom:1px solid var(--bd);">
+            <span style="font-size:16px;color:#191c1a;line-height:1;">←</span>
+            <span style="font-size:12px;font-weight:600;color:#191c1a;">기록하기</span>
+          </div>
+
+          <!-- Content -->
+          <div style="padding:16px 14px;background:white;overflow:hidden;height:356px;">
+            <div style="font-size:14px;font-weight:700;color:#191c1a;margin-bottom:14px;">이렇게 기록할까요?</div>
+
+            <!-- Record card -->
+            <div style="background:var(--sc);border-radius:12px;padding:12px;margin-bottom:14px;">
+              <div style="font-size:10.5px;font-weight:700;color:#191c1a;margin-bottom:3px;">교정 진료</div>
+              <div style="font-size:8px;color:#5c5f5c;margin-bottom:10px;">치과 · 다녀온 진료</div>
+              ${rowsHTML}
+              <div style="font-size:7px;color:#5c5f5c;margin-top:6px;line-height:1.4;">기존 병원과의 연결은 미확인 · 다음 예약은 미기록</div>
+            </div>
+
+            <!-- Buttons -->
+            <div style="display:flex;gap:6px;margin-bottom:12px;">
+              <div style="flex:1;text-align:center;border:1px solid var(--bd);border-radius:8px;padding:8px 4px;font-size:8.5px;font-weight:600;color:#5c5f5c;">취소</div>
+              <div style="flex:1.3;text-align:center;border:1px solid var(--bd);border-radius:8px;padding:8px 4px;font-size:8.5px;font-weight:600;color:#5c5f5c;">수정하기</div>
+              <div style="flex:1.2;text-align:center;background:var(--p);border-radius:8px;padding:8px 4px;font-size:8.5px;font-weight:600;color:white;">기록하기</div>
+            </div>
+
+            <!-- Link -->
+            <div style="text-align:center;font-size:8.5px;font-weight:600;color:var(--p);">작성한 원문 보기</div>
+          </div>
+
+          <!-- Bottom input bar -->
+          <div style="position:absolute;bottom:0;left:0;right:0;border-top:1px solid var(--bd);background:white;padding:9px 12px;display:flex;align-items:center;gap:8px;height:52px;">
+            <span style="color:var(--p);font-size:14px;font-weight:300;">+</span>
+            <span style="flex:1;font-size:8.5px;color:#aaa;">건강 기록 남기기</span>
+            <span style="color:#5c5f5c;font-size:13px;">🎤</span>
+            <div style="background:var(--p);border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="white"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    /* ──────────────────────────────────────────
+       렌더링
+    ────────────────────────────────────────── */
+    function renderRow(containerId, phoneFn) {
+      const row = document.getElementById(containerId);
+      dirs.forEach(d => {
+        const wrap = document.createElement('div');
+        wrap.className = 'phone-wrap';
+        wrap.innerHTML = `
+          <div class="phone-dir-label">${d.id} · ${d.title}</div>
+          <div class="phone">${phoneFn(d)}</div>
+        `;
+        row.appendChild(wrap);
+      });
+    }
+
+    renderRow('row-healthcard', healthcardPhone);
+    renderRow('row-calendar',   calendarPhone);
+    renderRow('row-record',     recordPhone);
+
+    /* 방향 상세 */
+    const details = document.getElementById('direction-details');
+    dirs.forEach(d => {
+      const swatchesHTML = d.swatches.map(s => `
+        <div class="swatch">
+          <div class="swatch-color" style="${s.s};"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">${s.name}</div>
+            <div class="swatch-hex">${s.hex}</div>
+          </div>
+        </div>`).join('');
+
+      const noteHTML = d.note ? `
+        <div style="background:${d.noteBg};border-radius:12px;padding:14px 16px;margin-bottom:24px;font-size:13px;color:${d.noteColor};line-height:1.6;">${d.note}</div>
+      ` : '';
+
+      const sec = document.createElement('div');
+      sec.className = 'direction';
+      sec.innerHTML = `
+        <div class="direction-label">${d.label}</div>
+        <div class="direction-title">${d.title}</div>
+        <div class="direction-desc">"${d.desc}"</div>
+        ${noteHTML}
+        <div class="swatches">${swatchesHTML}</div>
+      `;
+      details.appendChild(sec);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const babel=require('@babel/core');
+const Module=require('node:module');
+const out=babel.transformSync(fs.readFileSync('src/model.ts','utf8'),{filename:'model.ts',babelrc:false,configFile:false,plugins:['@babel/plugin-transform-typescript','@babel/plugin-transform-modules-commonjs']});
+const mod=new Module('model');mod._compile(out.code,'model.js');
+const {parseEntry}=mod.exports;
+const raw='어제 미소치과에 다녀왔고 8만 원 결제. 앞니가 시렸어요.';
+const result=parseEntry(raw,'2026-10-02',[]);
+assert.equal(result.original,raw);assert.equal(result.body,raw);assert.equal(result.cost,'80000');assert.equal(result.category,'치과·교정');assert.equal(result.date,'');
+assert.equal(parseEntry('이름 모르는 약을 먹고 속이 아팠다.','',[]).body,'이름 모르는 약을 먹고 속이 아팠다.');
+assert.equal(parseEntry('다음 검사 예약','2026-10-02',[]).planned,true);
+assert.equal(parseEntry('손톱 사진 기록','',[]).date,'');
+console.log('PASS: 원문 보존, 날짜 미확인, 비용, 분류, 예정 유지');

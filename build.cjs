@@ -1,0 +1,13 @@
+const fs=require('fs');const path=require('path');const babel=require('@babel/core');
+const root=__dirname;const modules=[];const ids=new Map();
+function bundle(filename){
+ filename=fs.realpathSync(filename);if(ids.has(filename))return ids.get(filename);
+ const id=modules.length;ids.set(filename,id);modules.push('');
+ let source=fs.readFileSync(filename,'utf8');
+ if(filename.startsWith(path.join(root,'src'))){source=babel.transformSync(source,{filename,babelrc:false,configFile:false,plugins:[['@babel/plugin-transform-typescript',{isTSX:true,allowDeclareFields:true}],['@babel/plugin-transform-react-jsx',{runtime:'automatic'}],'@babel/plugin-transform-modules-commonjs']}).code;}
+ source=source.replaceAll('process.env.NODE_ENV','"production"');
+ source=source.replace(/require\(['"]([^'"]+)['"]\)/g,(_,name)=>{let resolved;if(name.startsWith('.')){const base=path.resolve(path.dirname(filename),name);resolved=['','.tsx','.ts','.js','/index.tsx','/index.ts','/index.js'].map(ext=>base+ext).find(f=>fs.existsSync(f)&&fs.statSync(f).isFile());}else resolved=require.resolve(name,{paths:[path.dirname(filename),root]});if(!resolved)throw Error('Cannot resolve '+name);return `require(${bundle(resolved)})`;});
+ modules[id]=`function(module,exports,require){\n${source}\n}`;return id;
+}
+const entry=bundle(path.join(root,'src/browser.tsx'));fs.mkdirSync(path.join(root,'dist'),{recursive:true});fs.writeFileSync(path.join(root,'dist/app.js'),`(()=>{const modules=[${modules.join(',\n')}];const cache={};function require(id){if(cache[id])return cache[id].exports;const module={exports:{}};cache[id]=module;modules[id](module,module.exports,require);return module.exports;}require(${entry});})();`);
+fs.copyFileSync(path.join(root,'src/styles.css'),path.join(root,'dist/styles.css'));fs.mkdirSync(path.join(root,'dist/app'),{recursive:true});fs.copyFileSync(path.join(root,'src/app/globals.css'),path.join(root,'dist/app/globals.css'));fs.copyFileSync(path.join(root,'index.html'),path.join(root,'dist/index.html'));console.log('Built local browser preview');

@@ -1,0 +1,42 @@
+{
+  "fileKey": "kvrcoRrzltyqL7tgGW6K41",
+  "sync": "manual-export",
+  "codeConnectPublished": false,
+  "components": [
+    {
+      "figmaNodeId": "50:29",
+      "figmaName": "Bottom Sheet",
+      "codeExport": "BottomSheet",
+      "path": "src/design-system/components.tsx",
+      "status": "native-draft"
+    },
+    {
+      "figmaNodeId": "50:46",
+      "figmaName": "Dialog",
+      "codeExport": "ConfirmDialog",
+      "path": "src/design-system/components.tsx",
+      "status": "native-draft"
+    },
+    {
+      "figmaNodeId": "50:55",
+      "figmaName": "Snackbar",
+      "codeExport": "Snackbar",
+      "path": "src/design-system/components.tsx",
+      "status": "native-draft"
+    },
+    {
+      "figmaNodeId": "50:72",
+      "figmaName": "Top App Bar",
+      "codeExport": "TopAppBar",
+      "path": "src/design-system/components.tsx",
+      "status": "native-draft"
+    },
+    {
+      "figmaNodeId": "50:99",
+      "figmaName": "Table",
+      "codeExport": "RecordTable",
+      "path": "src/design-system/components.tsx",
+      "status": "native-draft"
+    }
+  ]
+}

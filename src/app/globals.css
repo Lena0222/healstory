@@ -1,0 +1,281 @@
+/* ============================================================
+   Healstory Design Tokens — Direction C: Muted Indigo
+   Source: Figma Variables (kvrcoRrzltyqL7tgGW6K41)
+   Section: Components (198:4836)
+   ============================================================ */
+
+/* Pretendard Variable — jsDelivr CDN */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+
+/* Material Symbols Rounded — Google Fonts CDN */
+@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0");
+
+/* ── Tailwind v4 @theme (future-proofing) ─────────────────── */
+@theme static {
+
+  /* Font */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+               "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+
+  /* Color / Semantic */
+  --color-primary:               #5B6FA6;
+  --color-on-primary:            #FFFFFF;
+  --color-primary-container:     #E5E9F5;
+  --color-on-primary-container:  #1A2347;
+  --color-primary-soft:          #ECEEF5;
+  --color-background:            #F5F6FA;
+  --color-surface:               #FFFFFF;
+  --color-surface-variant:       #ECEEF3;
+  --color-surface-container:     #ECEEF5;
+  --color-elevated-surface:      #FFFFFF;
+  --color-chat-reply:            #F4F4F4;
+  --color-on-surface:            #191C1A;
+  --color-on-surface-variant:    #5B5E6B;
+  --color-on-surface-muted:      #9093A0;
+  --color-outline:               #DDE0E9;
+  --color-outline-variant:       #ECEEF3;
+  --color-error:                 #E53935;
+  --color-on-error:              #FFFFFF;
+  --color-error-container:       #FFDAD6;
+  --color-on-error-container:    #410002;
+  --color-inverse-surface:       #2E312F;
+  --color-inverse-on-surface:    #ECEEF5;
+  --color-scrim:                 #000000;
+  --color-accent:                #E8956D;
+  --color-on-accent:             #FFFFFF;
+  --color-accent-container:      #FAE6DC;
+  --color-on-accent-container:   #3D1407;
+  --color-disabled-container:    #ECEEF3;
+  --color-on-disabled:           #DDE0E9;
+  --color-icon-muted:            #5B5E6B;
+  --color-secondary:             #E8956D;
+  --color-secondary-container:   #FAE6DC;
+
+  /* Color / Category */
+  --color-category-gynecology:   #E8956D;
+  --color-category-internal:     #6E96D8;
+  --color-category-thyroid:      #60BFCA;
+  --color-category-dental:       #9E7CD6;
+  --color-category-dermatology:  #E4AD5F;
+  --color-category-body:         #72C47A;
+
+  /* Spacing — Figma px 그대로 */
+  --spacing-none:          0px;
+  --spacing-2xs:           2px;
+  --spacing-xs:            4px;
+  --spacing-sm:            8px;
+  --spacing-md:            12px;
+  --spacing-lg:            16px;
+  --spacing-xl:            24px;
+  --spacing-2xl:           32px;
+  --spacing-3xl:           48px;
+  --spacing-4xl:           64px;
+  --spacing-inset-compact: 3px;
+  --spacing-inset-chip:    7px;
+  --spacing-inset-control: 14px;
+
+  /* Shape (border-radius) — Figma px 그대로 */
+  --radius-none:  0px;
+  --radius-xs:    4px;
+  --radius-sm:    8px;
+  --radius-md:    12px;
+  --radius-lg:    16px;
+  --radius-xl:    28px;
+  --radius-2xl:   32px;
+  --radius-full:  9999px;
+
+  /* Typography — Figma Text Styles 그대로 */
+  --text-display-large-size:   32px;
+  --text-display-large-lh:     40px;
+  --text-display-large-weight: 700;
+
+  --text-display-medium-size:  28px;
+  --text-display-medium-lh:    36px;
+  --text-display-medium-weight:700;
+
+  --text-display-small-size:   24px;
+  --text-display-small-lh:     32px;
+  --text-display-small-weight: 700;
+
+  --text-headline-large-size:  24px;
+  --text-headline-large-lh:    32px;
+  --text-headline-large-weight:700;
+
+  --text-headline-medium-size: 20px;
+  --text-headline-medium-lh:   28px;
+  --text-headline-medium-weight:700;
+
+  --text-headline-small-size:  18px;
+  --text-headline-small-lh:    26px;
+  --text-headline-small-weight:700;
+
+  --text-title-large-size:     18px;
+  --text-title-large-lh:       26px;
+  --text-title-large-weight:   500;
+
+  --text-title-medium-size:    16px;
+  --text-title-medium-lh:      24px;
+  --text-title-medium-weight:  500;
+
+  --text-title-small-size:     14px;
+  --text-title-small-lh:       20px;
+  --text-title-small-weight:   500;
+
+  --text-body-large-size:      16px;
+  --text-body-large-lh:        24px;
+  --text-body-large-weight:    400;
+
+  --text-body-medium-size:     14px;
+  --text-body-medium-lh:       20px;
+  --text-body-medium-weight:   400;
+
+  --text-body-small-size:      12px;
+  --text-body-small-lh:        16px;
+  --text-body-small-weight:    400;
+
+  --text-label-large-size:     14px;
+  --text-label-large-lh:       20px;
+  --text-label-large-weight:   500;
+
+  --text-label-medium-size:    12px;
+  --text-label-medium-lh:      16px;
+  --text-label-medium-weight:  500;
+
+  --text-label-small-size:     11px;
+  --text-label-small-lh:       16px;
+  --text-label-small-weight:   500;
+}
+
+/* ── Runtime :root (브라우저 CSS 변수로 실제 적용) ─────────── */
+:root {
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+               "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+
+  /* Color */
+  --color-primary:               #5B6FA6;
+  --color-on-primary:            #FFFFFF;
+  --color-primary-container:     #E5E9F5;
+  --color-on-primary-container:  #1A2347;
+  --color-primary-soft:          #ECEEF5;
+  --color-background:            #F5F6FA;
+  --color-surface:               #FFFFFF;
+  --color-surface-variant:       #ECEEF3;
+  --color-surface-container:     #ECEEF5;
+  --color-elevated-surface:      #FFFFFF;
+  --color-chat-reply:            #F4F4F4;
+  --color-on-surface:            #191C1A;
+  --color-on-surface-variant:    #5B5E6B;
+  --color-on-surface-muted:      #9093A0;
+  --color-outline:               #DDE0E9;
+  --color-outline-variant:       #ECEEF3;
+  --color-error:                 #E53935;
+  --color-on-error:              #FFFFFF;
+  --color-error-container:       #FFDAD6;
+  --color-on-error-container:    #410002;
+  --color-inverse-surface:       #2E312F;
+  --color-inverse-on-surface:    #ECEEF5;
+  --color-scrim:                 #000000;
+  --color-accent:                #E8956D;
+  --color-on-accent:             #FFFFFF;
+  --color-accent-container:      #FAE6DC;
+  --color-on-accent-container:   #3D1407;
+  --color-disabled-container:    #ECEEF3;
+  --color-on-disabled:           #DDE0E9;
+  --color-icon-muted:            #5B5E6B;
+  --color-secondary:             #E8956D;
+  --color-secondary-container:   #FAE6DC;
+  --color-category-gynecology:   #E8956D;
+  --color-category-internal:     #6E96D8;
+  --color-category-thyroid:      #60BFCA;
+  --color-category-dental:       #9E7CD6;
+  --color-category-dermatology:  #E4AD5F;
+  --color-category-body:         #72C47A;
+
+  /* Spacing */
+  --spacing-none:          0px;
+  --spacing-2xs:           2px;
+  --spacing-xs:            4px;
+  --spacing-sm:            8px;
+  --spacing-md:            12px;
+  --spacing-lg:            16px;
+  --spacing-xl:            24px;
+  --spacing-2xl:           32px;
+  --spacing-3xl:           48px;
+  --spacing-4xl:           64px;
+  --spacing-inset-compact: 3px;
+  --spacing-inset-chip:    7px;
+  --spacing-inset-control: 14px;
+
+  /* Shape */
+  --radius-none:  0px;
+  --radius-xs:    4px;
+  --radius-sm:    8px;
+  --radius-md:    12px;
+  --radius-lg:    16px;
+  --radius-xl:    28px;
+  --radius-2xl:   32px;
+  --radius-full:  9999px;
+
+  /* Typography tokens */
+  --text-display-large-size:    32px; --text-display-large-lh:    40px; --text-display-large-weight:  700;
+  --text-display-medium-size:   28px; --text-display-medium-lh:   36px; --text-display-medium-weight: 700;
+  --text-display-small-size:    24px; --text-display-small-lh:    32px; --text-display-small-weight:  700;
+  --text-headline-large-size:   24px; --text-headline-large-lh:   32px; --text-headline-large-weight: 700;
+  --text-headline-medium-size:  20px; --text-headline-medium-lh:  28px; --text-headline-medium-weight:700;
+  --text-headline-small-size:   18px; --text-headline-small-lh:   26px; --text-headline-small-weight: 700;
+  --text-title-large-size:      18px; --text-title-large-lh:      26px; --text-title-large-weight:    500;
+  --text-title-medium-size:     16px; --text-title-medium-lh:     24px; --text-title-medium-weight:   500;
+  --text-title-small-size:      14px; --text-title-small-lh:      20px; --text-title-small-weight:    500;
+  --text-body-large-size:       16px; --text-body-large-lh:       24px; --text-body-large-weight:     400;
+  --text-body-medium-size:      14px; --text-body-medium-lh:      20px; --text-body-medium-weight:    400;
+  --text-body-small-size:       12px; --text-body-small-lh:       16px; --text-body-small-weight:     400;
+  --text-label-large-size:      14px; --text-label-large-lh:      20px; --text-label-large-weight:    500;
+  --text-label-medium-size:     12px; --text-label-medium-lh:     16px; --text-label-medium-weight:   500;
+  --text-label-small-size:      11px; --text-label-small-lh:      16px; --text-label-small-weight:    500;
+
+  /* ── styles.css 단축 별칭 (기존 호환) ── */
+  --primary:      var(--color-primary);
+  --primary-soft: var(--color-primary-soft);
+  --bg:           var(--color-background);
+  --surface:      var(--color-elevated-surface);
+  --text:         var(--color-on-surface);
+  --muted:        var(--color-on-surface-variant);
+  --border:       var(--color-outline);        /* #DDE0E9 — 카드/입력 border */
+  --error:        var(--color-error);
+  --sage:         var(--color-category-body);
+  --rose:         var(--color-category-gynecology);
+  --blue:         var(--color-category-thyroid);
+  --ochre:        var(--color-category-dermatology);
+}
+
+/* ── Base ─────────────────────────────────────────────────── */
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "kern" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Typography utility classes ───────────────────────────── */
+.type-display-large  { font-size: var(--text-display-large-size);   line-height: var(--text-display-large-lh);   font-weight: var(--text-display-large-weight);  }
+.type-display-medium { font-size: var(--text-display-medium-size);  line-height: var(--text-display-medium-lh);  font-weight: var(--text-display-medium-weight); }
+.type-display-small  { font-size: var(--text-display-small-size);   line-height: var(--text-display-small-lh);   font-weight: var(--text-display-small-weight);  }
+
+.type-headline-large  { font-size: var(--text-headline-large-size);  line-height: var(--text-headline-large-lh);  font-weight: var(--text-headline-large-weight);  }
+.type-headline-medium { font-size: var(--text-headline-medium-size); line-height: var(--text-headline-medium-lh); font-weight: var(--text-headline-medium-weight); }
+.type-headline-small  { font-size: var(--text-headline-small-size);  line-height: var(--text-headline-small-lh);  font-weight: var(--text-headline-small-weight);  }
+
+.type-title-large  { font-size: var(--text-title-large-size);  line-height: var(--text-title-large-lh);  font-weight: var(--text-title-large-weight);  }
+.type-title-medium { font-size: var(--text-title-medium-size); line-height: var(--text-title-medium-lh); font-weight: var(--text-title-medium-weight); }
+.type-title-small  { font-size: var(--text-title-small-size);  line-height: var(--text-title-small-lh);  font-weight: var(--text-title-small-weight);  }
+
+.type-body-large  { font-size: var(--text-body-large-size);  line-height: var(--text-body-large-lh);  font-weight: var(--text-body-large-weight);  }
+.type-body-medium { font-size: var(--text-body-medium-size); line-height: var(--text-body-medium-lh); font-weight: var(--text-body-medium-weight); }
+.type-body-small  { font-size: var(--text-body-small-size);  line-height: var(--text-body-small-lh);  font-weight: var(--text-body-small-weight);  }
+
+.type-label-large  { font-size: var(--text-label-large-size);  line-height: var(--text-label-large-lh);  font-weight: var(--text-label-large-weight);  }
+.type-label-medium { font-size: var(--text-label-medium-size); line-height: var(--text-label-medium-lh); font-weight: var(--text-label-medium-weight); }
+.type-label-small  { font-size: var(--text-label-small-size);  line-height: var(--text-label-small-lh);  font-weight: var(--text-label-small-weight);  }

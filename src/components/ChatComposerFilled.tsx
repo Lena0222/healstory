@@ -1,0 +1,88 @@
+import React from 'react';
+
+// ── Figma: Components › Chat composer / Empty+Filled (154:41) v0.7
+// Outer: bg surface, px=16 py=16, gap=8
+// [Optional hint]: bg primary-soft, r=16, p=12, 16px 400 primary
+// Chat bar (single row): bg elevated-surface, border outline-variant, p=8, r=full
+//   add(48×48) · input(flex-1) · mic(48×48) · circle btn(48×48 primary)
+//   no text → graphic_eq; has text → arrow_upward
+
+export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
+  value?: string;
+  onChange?: (v: string) => void;
+  onSend?: (v: string) => void;
+  onAdd?: () => void;
+  onMic?: () => void;
+  hint?: string;
+};
+
+const S: React.CSSProperties = {
+  fontFamily:"'Material Symbols Rounded'",
+  fontSize:24,
+  lineHeight:'24px',
+  fontWeight:400,
+  fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',
+  fontStyle:'normal',
+  userSelect:'none',
+};
+
+export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, style, ...props}: ChatComposerFilledProps) {
+  const hasText = value.trim().length > 0;
+
+  const handleSend = () => {
+    if (!hasText) return;
+    onSend?.(value);
+  };
+
+  return (
+    <div
+      {...props}
+      style={{
+        backgroundColor:'var(--color-surface)',
+        padding:'var(--spacing-lg)',
+        display:'flex',
+        flexDirection:'column',
+        gap:'var(--spacing-sm)',
+        boxSizing:'border-box',
+        ...style,
+      }}
+    >
+      {hint && (
+        <div style={{backgroundColor:'var(--color-primary-soft)',borderRadius:16,padding:'var(--spacing-md)'}}>
+          <span style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-primary)'}}>{hint}</span>
+        </div>
+      )}
+      <div style={{
+        backgroundColor:'var(--color-elevated-surface)',
+        border:'1px solid var(--color-outline-variant)',
+        borderRadius:9999,
+        padding:'var(--spacing-sm)',
+        display:'flex',
+        alignItems:'center',
+      }}>
+        <button onClick={onAdd} aria-label="첨부" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
+          <span style={S}>add</span>
+        </button>
+        <input
+          value={value}
+          onChange={e => onChange?.(e.target.value)}
+          onKeyDown={e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+          placeholder="건강 기록 남기기"
+          style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0}}
+        />
+        <button onClick={onMic} aria-label="음성 입력" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
+          <span style={S}>mic</span>
+        </button>
+        <button
+          onClick={handleSend}
+          aria-label={hasText ? '전송' : '음성 대화'}
+          style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',borderRadius:'50%',backgroundColor:'var(--color-primary)',cursor:'pointer',flexShrink:0,WebkitTapHighlightColor:'transparent'}}
+        >
+          <span style={{...S,color:'#fff'}}>{hasText ? 'arrow_upward' : 'graphic_eq'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+ChatComposerFilled.displayName = 'Chat Composer / Filled';
+export default ChatComposerFilled;

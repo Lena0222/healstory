@@ -1,0 +1,1247 @@
+import React,{useState,useEffect,useRef} from 'react';
+import {RecordItem,Category,categories,key,iso,dateLabel,blank,parseEntry} from './model';
+import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
+  ChatComposerFilled,
+  RecordPreview,RecordReviewActions,RecordField,RecordEditField,
+  Snackbar,Dialog,
+} from './components';
+
+// ── Types ──────────────────────────────────────────────────────
+type Screen='home'|'calendar'|'healthcard'|'profile';
+type ChatStep='greeting'|'preview'|'edit';
+type SpecialtyTab='ob-gyn'|'internal';
+
+// ── Helpers ────────────────────────────────────────────────────
+function isoDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function dow(s:string){return ['일','월','화','수','목','금','토'][new Date(s+'T12:00:00').getDay()];}
+function short(s:string){if(!s)return '날짜 미확인';const[,m,d]=s.split('-').map(Number);return `${m}월 ${d}일`;}
+function storageKB(){try{const v=localStorage.getItem(key)||'';return Math.round(new Blob([v]).size/1024);}catch{return 0;}}
+function formatHeaderDate(iso:string){
+  const d=new Date(iso+'T12:00:00');
+  return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
+}
+
+const STARTERS=['진료를 다녀왔어요','지난 기록을 정리할래요','검사 예약이 있어요'];
+const CAT_COLORS:Record<string,string>={'일상·증상':'var(--color-category-internal)','여성 건강':'var(--color-category-gynecology)','치과·교정':'var(--color-category-dental)','검사·치료':'var(--color-category-thyroid)'};
+
+const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.ReactNode=>(
+  <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none',color,flexShrink:0}}>
+    {g}
+  </span>
+);
+
+// ── Layout shells ─────────────────────────────────────────────
+const shell:React.CSSProperties={maxWidth:390,margin:'0 auto',minHeight:'100vh',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
+const scrollArea:React.CSSProperties={flex:1,overflowY:'auto',paddingBottom:160};
+const fixedBottom:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,zIndex:40};
+const fabWrap:React.CSSProperties={position:'fixed',bottom:96,right:'max(16px, calc(50% - 195px + 16px))',zIndex:41,display:'flex',flexDirection:'column',alignItems:'flex-end'};
+
+// ── Divider ────────────────────────────────────────────────────
+const Div=()=><div style={{height:1,backgroundColor:'var(--color-outline-variant)',margin:'0 var(--spacing-lg)'}}/>;
+const hcCard:React.CSSProperties={backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-surface-variant)',borderRadius:'var(--radius-lg)',padding:24,display:'flex',flexDirection:'column',gap:16};
+const hcSym=(g:string)=>(
+  <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:24,lineHeight:'24px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none',color:'var(--color-primary)',flexShrink:0}}>{g}</span>
+);
+function HcHeader({glyph,section,status,hi=false}:{glyph:string;section:string;status:string;hi?:boolean}){
+  return(
+    <div style={{display:'flex',alignItems:'center',gap:8}}>
+      {hcSym(glyph)}
+      <span style={{flex:1,fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>{section}</span>
+      <span style={{padding:'4px 12px',borderRadius:9999,backgroundColor:hi?'var(--color-primary-container)':'var(--color-surface-container)',color:hi?'var(--color-primary)':'var(--color-on-surface-variant)',fontSize:14,lineHeight:'20px',fontWeight:500,whiteSpace:'nowrap'}}>
+        {status}
+      </span>
+    </div>
+  );
+}
+function HcDivider(){return <div style={{height:1,backgroundColor:'var(--color-surface-variant)'}}/>;}
+function HcBtn({label,onClick}:{label:string;onClick?:()=>void}){
+  return(
+    <button onClick={onClick} style={{height:48,border:'none',background:'none',cursor:'pointer',color:'var(--color-primary)',fontSize:16,lineHeight:'24px',fontWeight:500,fontFamily:'inherit',borderRadius:9999,WebkitTapHighlightColor:'transparent'}}>
+      {label}
+    </button>
+  );
+}
+type HcEvent={dates:string;title:string;subtitle:string};
+function HcEventRow({e}:{e:HcEvent}){
+  return(
+    <div style={{display:'flex',gap:16,alignItems:'flex-start'}}>
+      <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:12,padding:8,width:64,flexShrink:0}}>
+        {e.dates.split('\n').map((line,i)=>(
+          <div key={i} style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'var(--color-on-surface)'}}>{line}</div>
+        ))}
+      </div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{e.title}</div>
+        <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>{e.subtitle}</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Section header ─────────────────────────────────────────────
+function SH({title,sub,action,onAction}:{title:string;sub?:string;action?:string;onAction?:()=>void}){
+  return(
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'var(--spacing-lg) var(--spacing-lg) var(--spacing-sm)'}}>
+      <div>
+        <div style={{fontSize:'var(--text-title-medium-size)',fontWeight:'var(--text-title-medium-weight)',color:'var(--color-on-surface)'}}>{title}</div>
+        {sub&&<div style={{fontSize:'var(--text-body-small-size)',color:'var(--color-on-surface-muted)',marginTop:2}}>{sub}</div>}
+      </div>
+      {action&&<button onClick={onAction} style={{fontSize:'var(--text-label-medium-size)',color:'var(--color-primary)',background:'none',border:'none',cursor:'pointer',padding:'4px 0'}}>{action}</button>}
+    </div>
+  );
+}
+
+// ── Empty state ────────────────────────────────────────────────
+function Empty({icon='📋',title,desc,action,onAction}:{icon?:string;title:string;desc?:string;action?:string;onAction?:()=>void}){
+  return(
+    <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'var(--spacing-3xl) var(--spacing-xl)',gap:'var(--spacing-sm)',textAlign:'center'}}>
+      <span style={{fontSize:36}}>{icon}</span>
+      <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',color:'var(--color-on-surface)'}}>{title}</div>
+      {desc&&<div style={{fontSize:'var(--text-body-small-size)',color:'var(--color-on-surface-muted)'}}>{desc}</div>}
+      {action&&<button onClick={onAction} style={{marginTop:'var(--spacing-sm)',padding:'10px 20px',borderRadius:'var(--radius-full)',border:'1.5px solid var(--color-primary)',background:'none',color:'var(--color-primary)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>{action}</button>}
+    </div>
+  );
+}
+
+// ── Category dot ───────────────────────────────────────────────
+function CatDot({cat}:{cat:Category}){
+  return <span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:CAT_COLORS[cat]||'var(--color-primary)',flexShrink:0}}/>;
+}
+
+// ── Record row card ────────────────────────────────────────────
+function RecordRow({r,onClick}:{r:RecordItem;onClick:()=>void}){
+  return(
+    <button onClick={onClick} style={{width:'100%',display:'flex',alignItems:'center',gap:'var(--spacing-md)',padding:'var(--spacing-md) var(--spacing-lg)',background:'none',border:'none',cursor:'pointer',textAlign:'left',transition:'background .15s'}}
+      onMouseEnter={e=>(e.currentTarget.style.backgroundColor='var(--color-outline-variant)')}
+      onMouseLeave={e=>(e.currentTarget.style.backgroundColor='transparent')}
+    >
+      <div style={{width:40,height:40,borderRadius:'var(--radius-md)',backgroundColor:CAT_COLORS[r.category]+'22',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+        <CatDot cat={r.category}/>
+      </div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+        <div style={{fontSize:'var(--text-body-small-size)',color:'var(--color-on-surface-muted)',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.hospital||r.body.slice(0,30)}</div>
+      </div>
+      {r.planned&&<Badge color="Neutral" label="예정"/>}
+      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="var(--color-on-surface-muted)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+  );
+}
+
+// ── Main App ───────────────────────────────────────────────────
+export default function App(){
+  const [now]=useState(()=>new Date());
+  const today=isoDate(now);
+
+  // Navigation
+  const [screen,setScreen]=useState<Screen>('home');
+
+  // Records
+  const [records,setRecords]=useState<RecordItem[]>([]);
+  const [ready,setReady]=useState(false);
+
+  // Home
+  const [homeDate,setHomeDate]=useState(today);
+  const [weekOffset,setWeekOffset]=useState(0);
+
+  // Calendar
+  const [month,setMonth]=useState(new Date(now.getFullYear(),now.getMonth(),1));
+  const [calDate,setCalDate]=useState(today);
+  const [calCat,setCalCat]=useState('전체');
+  const [calCatExpanded,setCalCatExpanded]=useState(false);
+
+  // Health card
+  const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
+  const [commonInfoOpen,setCommonInfoOpen]=useState(false);
+
+  // Profile sub-screens
+  const [dataManagementOpen,setDataManagementOpen]=useState(false);
+
+  // Chat recording overlay
+  const [chatOpen,setChatOpen]=useState(false);
+  const [chatStep,setChatStep]=useState<ChatStep>('greeting');
+  const [chatInput,setChatInput]=useState('');
+  const [draft,setDraft]=useState<RecordItem|null>(null);
+  const [chatDate,setChatDate]=useState(today);
+  const [chatPhotos,setChatPhotos]=useState<RecordItem['photos']>([]);
+  const [showSource,setShowSource]=useState(false);
+  const chatEndRef=useRef<HTMLDivElement>(null);
+  const fileRef=useRef<HTMLInputElement>(null);
+
+  // Detail overlay
+  const [detail,setDetail]=useState<RecordItem|null>(null);
+  const [detailEdit,setDetailEdit]=useState<RecordItem|null>(null);
+  const [detailEditing,setDetailEditing]=useState(false);
+
+  // UI state
+  const [snackbar,setSnackbar]=useState('');
+  const [deleteDialog,setDeleteDialog]=useState(false);
+  const [bottomSheet,setBottomSheet]=useState(false);
+  const [photoSrc,setPhotoSrc]=useState<string|null>(null);
+
+  // Load
+  useEffect(()=>{
+    try{const s=localStorage.getItem(key);if(s)setRecords(JSON.parse(s));}catch{}
+    setReady(true);
+  },[]);
+
+  // Chat scroll
+  useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);
+
+  // Snackbar
+  useEffect(()=>{if(!snackbar)return;const t=setTimeout(()=>setSnackbar(''),4000);return()=>clearTimeout(t);},[snackbar]);
+
+  // Save
+  const saveRecord=(item:RecordItem)=>{
+    const next={...item,id:item.id||crypto.randomUUID()};
+    const updated=records.some(r=>r.id===next.id)?records.map(r=>r.id===next.id?next:r):[...records,next];
+    try{localStorage.setItem(key,JSON.stringify(updated));setRecords(updated);return true;}
+    catch{setSnackbar('저장 공간이 부족해요.');return false;}
+  };
+
+  const deleteRec=(id:string)=>{
+    const updated=records.filter(r=>r.id!==id);
+    localStorage.setItem(key,JSON.stringify(updated));
+    setRecords(updated);
+  };
+
+  const deleteAll=()=>{
+    localStorage.removeItem(key);setRecords([]);setDeleteDialog(false);
+    setDataManagementOpen(false);
+    setSnackbar('모든 기록을 삭제했어요.');
+  };
+
+  // Export
+  const exportData=()=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,records},null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='healstory-backup.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    setSnackbar('백업 파일을 내려받았어요.');
+  };
+
+  // Open chat
+  const openChat=(date=today)=>{
+    setChatDate(date);
+    setChatStep('greeting');setChatInput('');setDraft(null);setChatPhotos([]);setShowSource(false);
+    setChatOpen(true);
+  };
+
+  const closeChat=()=>{setChatOpen(false);};
+
+  // Send message
+  const handleSend=(text:string)=>{
+    if(!text.trim())return;
+    const parsed=parseEntry(text.trim(),chatDate,chatPhotos);
+    setDraft({...parsed,photos:chatPhotos});
+    setChatStep('preview');setChatInput('');setShowSource(false);
+  };
+
+  // Confirm save
+  const handleConfirm=()=>{
+    if(!draft)return;
+    if(saveRecord(draft)){
+      setChatOpen(false);
+      setSnackbar('기록을 저장했어요!');
+      if(draft.date){
+        setCalDate(draft.date);setHomeDate(draft.date);
+        const[y,m]=draft.date.split('-').map(Number);
+        setMonth(new Date(y,m-1,1));
+      }
+    }
+  };
+
+  // Add photos
+  const addPhotos=async(files:FileList|null)=>{
+    if(!files)return;
+    const loaded:RecordItem['photos']=[];
+    for(const f of Array.from(files)){
+      if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>1500000){setSnackbar('JPG·PNG·WebP, 1.5MB 이하 사진만 첨부할 수 있어요.');continue;}
+      const url=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(f);});
+      loaded.push({name:f.name,url});
+    }
+    setChatPhotos(p=>[...p,...loaded]);
+  };
+
+  // Calendar helpers
+  const monthDays=()=>{
+    const y=month.getFullYear(),m=month.getMonth();
+    const fd=new Date(y,m,1).getDay(),ld=new Date(y,m+1,0).getDate();
+    const cells=Math.ceil((fd+ld)/7)*7;
+    return Array.from({length:cells},(_,i)=>{
+      const d=new Date(y,m,i-fd+1);
+      return{date:isoDate(d),inMonth:d.getMonth()===m,day:d.getDate()};
+    });
+  };
+
+  // Week helpers
+  const weekSunday=(()=>{
+    const d=new Date(today+'T12:00:00');
+    d.setDate(d.getDate()-d.getDay()+weekOffset*7);
+    return d;
+  })();
+  const weekDays=Array.from({length:7},(_,i)=>{
+    const d=new Date(weekSunday);
+    d.setDate(weekSunday.getDate()+i);
+    return d;
+  });
+  const weekMonthLabel=`${weekDays[0].getFullYear()}년 ${weekDays[0].getMonth()+1}월`;
+
+  const filtRecs=calCat==='전체'?records:records.filter(r=>r.category===calCat);
+  const horizon=new Date(now.getFullYear(),now.getMonth()+3,now.getDate());
+  const upcoming=records.filter(r=>r.planned&&r.date>=today&&r.date<=isoDate(horizon)).sort((a,b)=>a.date.localeCompare(b.date));
+  const homeRecs=records.filter(r=>r.date===homeDate);
+  const calDayRecs=filtRecs.filter(r=>r.date===calDate);
+
+  if(!ready)return(
+    <div style={{...shell,alignItems:'center',justifyContent:'center'}}>
+      <span style={{color:'var(--color-on-surface-muted)',fontFamily:'var(--font-sans)'}}>불러오는 중...</span>
+    </div>
+  );
+
+  // ── Home Screen ─────────────────────────────────────────────
+  const HomeScreen=()=>{
+    const DOW_KOR=['일','월','화','수','목','금','토'];
+    return(
+      <div style={scrollArea}>
+
+        {/* MonthNav */}
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',height:44,paddingLeft:16,paddingRight:16,backgroundColor:'var(--color-surface)'}}>
+          <button onClick={()=>setWeekOffset(w=>w-1)} aria-label="이전 주" style={{width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',color:'var(--color-on-surface-variant)',borderRadius:'50%'}}>
+            {sym('chevron_left',20,'var(--color-on-surface-variant)')}
+          </button>
+          <span style={{fontSize:16,lineHeight:'22px',fontWeight:500,color:'var(--color-on-surface)'}}>
+            {weekMonthLabel}
+          </span>
+          <button onClick={()=>setWeekOffset(w=>w+1)} aria-label="다음 주" style={{width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',color:'var(--color-on-surface-variant)',borderRadius:'50%'}}>
+            {sym('chevron_right',20,'var(--color-on-surface-variant)')}
+          </button>
+        </div>
+
+        {/* DayLabels */}
+        <div style={{display:'flex',backgroundColor:'var(--color-surface)',height:24}}>
+          {DOW_KOR.map((d,i)=>(
+            <div key={d} style={{flex:1,textAlign:'center',fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
+              {d}
+            </div>
+          ))}
+        </div>
+
+        {/* Weekly calendar */}
+        <div style={{display:'flex',backgroundColor:'var(--color-surface)',height:112,overflow:'hidden'}}>
+          {weekDays.map((d,i)=>{
+            const dateISO=isoDate(d);
+            const isToday=dateISO===today;
+            const isSunday=i===0;
+            const isSaturday=i===6;
+            const dayRecs=records.filter(r=>r.date===dateISO);
+            const solarColor=isToday?'var(--color-primary)':isSunday?'var(--color-secondary)':isSaturday?'var(--color-category-thyroid)':'var(--color-on-surface)';
+            const solarWeight=isToday?700:500;
+            return(
+              <button key={dateISO} onClick={()=>{setHomeDate(dateISO);}}
+                style={{flex:1,display:'flex',flexDirection:'column',alignItems:'stretch',border:'none',padding:0,cursor:'pointer',
+                  backgroundColor:isToday?'var(--color-primary-soft)':'transparent',
+                  borderTop:isToday?'2px solid var(--color-primary)':'none',
+                  overflow:'hidden',WebkitTapHighlightColor:'transparent'}}
+              >
+                {/* Solar date */}
+                <div style={{display:'flex',flexDirection:'column',height:48,paddingTop:4,textAlign:'center'}}>
+                  <span style={{fontSize:16,lineHeight:'24px',fontWeight:solarWeight,color:solarColor}}>{d.getDate()}</span>
+                </div>
+                {/* Event stack */}
+                <div style={{display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
+                  {dayRecs.length>0&&(
+                    <div style={{display:'flex',alignItems:'center',height:24,padding:'0 4px',borderRadius:4,
+                      backgroundColor:CAT_COLORS[dayRecs[0].category]||'var(--color-primary)',overflow:'hidden'}}>
+                      <span style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-primary)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                        {dayRecs[0].title}
+                      </span>
+                    </div>
+                  )}
+                  {dayRecs.length>1&&(
+                    <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)',textAlign:'center'}}>
+                      +{dayRecs.length-1}개
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TodayHeader */}
+        <div style={{height:28,overflow:'hidden',paddingLeft:16,paddingRight:16,marginTop:8}}>
+          <span style={{fontSize:18,lineHeight:'26px',fontWeight:700,color:'var(--color-on-surface)',whiteSpace:'nowrap'}}>
+            {formatHeaderDate(homeDate)}
+          </span>
+        </div>
+
+        {/* 오늘의 기록 */}
+        <div style={{paddingLeft:16,paddingRight:16,paddingTop:10,paddingBottom:8}}>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-muted)'}}>오늘의 기록</span>
+        </div>
+
+        {/* Card */}
+        <div style={{paddingLeft:16,paddingRight:16}}>
+          {homeRecs.length>0?(
+            <Card
+              state="Active"
+              category={homeRecs[0].category||'기록'}
+              date={homeDate===today?'오늘':short(homeDate)}
+              title={homeRecs[0].title}
+              summary={`${homeRecs.length}개의 기록 보기`}
+              style={{width:'100%',maxWidth:'100%'}}
+              onClick={()=>{setDetail(homeRecs[0]);setDetailEdit({...homeRecs[0]});setDetailEditing(false);}}
+            />
+          ):(
+            <Card
+              state="Empty"
+              category="미기록"
+              date={homeDate===today?'오늘':short(homeDate)}
+              title="기록이 없어요"
+              summary="기록하기"
+              style={{width:'100%',maxWidth:'100%'}}
+              onClick={()=>openChat(homeDate)}
+            />
+          )}
+        </div>
+
+        {/* SectionDivider */}
+        <div style={{height:1,backgroundColor:'#f0f0f0',marginTop:16}}/>
+
+        {/* 다가오는 일정 */}
+        <div style={{paddingLeft:16,paddingRight:16,paddingTop:17,paddingBottom:4}}>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-muted)'}}>다가오는 일정</span>
+        </div>
+
+        {upcoming.length>0?upcoming.slice(0,3).map((r,i)=>(
+          <div key={r.id}>
+            {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
+            <ListItem
+              title={r.title}
+              subtitle={`${short(r.date)} · ${r.hospital||r.category}`}
+              trailing="Arrow"
+              onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+            />
+          </div>
+        )):(
+          <div style={{padding:'16px 16px 8px'}}>
+            <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>다가오는 예정 일정이 없어요</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // ── Calendar Screen ─────────────────────────────────────────
+  const CalendarScreen=()=>{
+    const days=monthDays();
+    const DOW=['일','월','화','수','목','금','토'];
+    const CAL_ROW1=['전체','일상·증상','여성 건강'];
+    const CAL_ROW2=['치과·교정','검사·치료'];
+
+    // Group into weeks
+    const weeks:typeof days[]=[];
+    for(let i=0;i<days.length;i+=7)weeks.push(days.slice(i,i+7));
+
+    // Selected day label
+    const selD=new Date(calDate+'T12:00:00');
+    const selLabel=`${selD.getMonth()+1}월 ${selD.getDate()}일 ${DOW[selD.getDay()]}요일`;
+    const isSelToday=calDate===today;
+
+    // Calendar-scoped upcoming (filtered by category)
+    const calUpcoming=records.filter(r=>
+      r.planned&&r.date>=today&&r.date<=isoDate(horizon)&&
+      (calCat==='전체'||r.category===calCat)
+    ).sort((a,b)=>a.date.localeCompare(b.date));
+
+    const symIcon=(g:string,size=24,color='var(--color-on-surface-variant)')=>(
+      <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none' as const,color,flexShrink:0}}>{g}</span>
+    );
+
+    // Category filter pill
+    const CalPill=({cat}:{cat:string})=>{
+      const isSel=calCat===cat;
+      const catColor=cat==='전체'?'var(--color-on-surface)':CAT_COLORS[cat]||'var(--color-primary)';
+      return(
+        <button onClick={()=>setCalCat(cat)}
+          style={{height:48,display:'inline-flex',alignItems:'center',border:'none',background:'none',padding:'8px 0',cursor:'pointer',WebkitTapHighlightColor:'transparent',flexShrink:0}}>
+          <div style={{height:32,display:'inline-flex',alignItems:'center',gap:4,padding:'0 12px',borderRadius:9999,
+            backgroundColor:isSel?catColor:'var(--color-elevated-surface)',
+            border:isSel?'none':'1px solid var(--color-outline-variant)'}}>
+            {isSel
+              ?symIcon('check',16,'#fff')
+              :cat!=='전체'&&<span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:catColor,flexShrink:0}}/>
+            }
+            <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:isSel?'#fff':'var(--color-on-surface)',whiteSpace:'nowrap'}}>{cat}</span>
+          </div>
+        </button>
+      );
+    };
+
+    return(
+      <div style={scrollArea}>
+
+        {/* Category filter */}
+        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 0 0 16px',display:'flex',alignItems:'flex-start'}}>
+          <div style={{flex:1,display:'flex',flexDirection:'column'}}>
+            <div style={{display:'flex',gap:8}}>{CAL_ROW1.map(c=><CalPill key={c} cat={c}/>)}</div>
+            {calCatExpanded&&(
+              <div style={{display:'flex',gap:8}}>{CAL_ROW2.map(c=><CalPill key={c} cat={c}/>)}</div>
+            )}
+          </div>
+          <button onClick={()=>setCalCatExpanded(e=>!e)}
+            style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',flexShrink:0}}>
+            {symIcon(calCatExpanded?'expand_less':'expand_more')}
+          </button>
+        </div>
+
+        {/* Month nav */}
+        <div style={{display:'flex',alignItems:'center',height:44,padding:'0 16px',backgroundColor:'var(--color-elevated-surface)'}}>
+          <button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}
+            style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
+            {symIcon('chevron_left',24)}
+          </button>
+          <span style={{flex:1,textAlign:'center',fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>
+            {month.getFullYear()}년 {month.getMonth()+1}월
+          </span>
+          <button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}
+            style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
+            {symIcon('chevron_right',24)}
+          </button>
+        </div>
+
+        {/* DOW header */}
+        <div style={{display:'flex',backgroundColor:'var(--color-elevated-surface)',height:20}}>
+          {DOW.map((d,i)=>(
+            <div key={d} style={{flex:1,textAlign:'center',fontSize:12,lineHeight:'20px',fontWeight:400,
+              color:i===0?'var(--color-secondary)':i===6?'var(--color-category-thyroid)':'var(--color-on-surface-variant)'}}>
+              {d}
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar grid */}
+        <div style={{backgroundColor:'var(--color-elevated-surface)'}}>
+          {weeks.map((week,wi)=>(
+            <div key={wi} style={{display:'flex',borderTop:'1px solid var(--color-surface-container)',height:112}}>
+              {week.map(({date,inMonth,day})=>{
+                const recs=filtRecs.filter(r=>r.date===date);
+                const isToday=date===today;
+                const dayOfWeek=new Date(date+'T12:00:00').getDay();
+                return(
+                  <button key={date} onClick={()=>setCalDate(date)}
+                    style={{flex:1,display:'flex',flexDirection:'column',border:'none',cursor:'pointer',padding:0,
+                      opacity:inMonth?1:0.45,
+                      backgroundColor:isToday?'var(--color-primary-soft)':'transparent',
+                      borderTop:isToday?'2px solid var(--color-primary)':'2px solid transparent',
+                      overflow:'hidden',WebkitTapHighlightColor:'transparent'}}>
+                    {/* Solar date */}
+                    <div style={{height:48,paddingTop:4,display:'flex',justifyContent:'center'}}>
+                      <span style={{fontSize:16,lineHeight:'24px',
+                        fontWeight:isToday?700:400,
+                        color:isToday?'var(--color-primary)':dayOfWeek===0?'var(--color-secondary)':dayOfWeek===6?'var(--color-category-thyroid)':'var(--color-on-surface)',
+                      }}>{day}</span>
+                    </div>
+                    {/* Event pills */}
+                    <div style={{flex:1,display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
+                      {recs.length>0&&(
+                        <div style={{height:24,borderRadius:4,padding:'0 4px',display:'flex',alignItems:'center',
+                          backgroundColor:CAT_COLORS[recs[0].category]||'var(--color-primary)',overflow:'hidden'}}>
+                          <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>
+                            {recs[0].title}
+                          </span>
+                        </div>
+                      )}
+                      {recs.length>1&&(
+                        <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',textAlign:'center'}}>
+                          +{recs.length-1}개
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        {/* Selected day details */}
+        <div style={{padding:16,display:'flex',flexDirection:'column',gap:12}}>
+          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+            <span style={{fontSize:18,fontWeight:700,lineHeight:'26px',color:'var(--color-on-surface)'}}>{selLabel}</span>
+            {isSelToday&&<span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'var(--color-primary)'}}>오늘</span>}
+          </div>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
+            {calCat==='전체'?'전체 카테고리':calCat} · 기록 {calDayRecs.length}개
+          </span>
+          {calDayRecs.length>0
+            ?calDayRecs.map(r=>(
+              <button key={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:'14px 16px',
+                  backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
+                  textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                  <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:CAT_COLORS[r.category]||'var(--color-primary)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                    {r.hospital||r.category}
+                  </div>
+                </div>
+                {symIcon('chevron_right',20,'var(--color-outline-variant)')}
+              </button>
+            ))
+            :(
+              <div style={{padding:'8px 0'}}>
+                <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>이 날의 기록이 없어요</span>
+              </div>
+            )
+          }
+          <button onClick={()=>openChat(calDate)}
+            style={{height:48,border:'1px solid var(--color-outline-variant)',borderRadius:9999,background:'none',
+              color:'var(--color-on-surface-variant)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit',
+              display:'flex',alignItems:'center',justifyContent:'center',gap:4,WebkitTapHighlightColor:'transparent'}}>
+            {symIcon('add',16,'var(--color-on-surface-variant)')}
+            기록 추가
+          </button>
+        </div>
+
+        {/* Upcoming appointments */}
+        {calUpcoming.length>0&&(
+          <div style={{padding:16,display:'flex',flexDirection:'column',gap:8,marginTop:1}}>
+            <span style={{fontSize:18,fontWeight:700,lineHeight:'26px',color:'var(--color-on-surface)'}}>다가오는 일정</span>
+            <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
+              앞으로 3개월 · {calCat==='전체'?'전체 카테고리':calCat}
+            </span>
+            {calUpcoming.slice(0,5).map(r=>(
+              <button key={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                style={{width:'100%',display:'flex',flexDirection:'column',gap:4,padding:'14px 16px',
+                  backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
+                  textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
+                <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:CAT_COLORS[r.category]||'var(--color-primary)'}}>
+                  {short(r.date)} · 예정
+                </span>
+                <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{r.title}</span>
+                {r.hospital&&<span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>{r.hospital}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
+      </div>
+    );
+  };
+
+  // ── Health Card Screen ──────────────────────────────────────
+  // Figma: 169:3788 (내과), 169:3859 (산부인과), 169:4062 (empty)
+  const visitNote=(text:string)=>(
+    <div style={{backgroundColor:'var(--color-primary-container)',borderRadius:'var(--radius-lg)',padding:16,display:'flex',flexDirection:'column',gap:8}}>
+      <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>이번 진료에서 말할 내용</span>
+      <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>{text}</span>
+    </div>
+  );
+  const upcomingCard=(date:string,place:string)=>(
+    <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',padding:16,display:'flex',flexDirection:'column',gap:8}}>
+      <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>다가오는 진료</span>
+      <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{date} {place} 진료 예정</span>
+      <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>예정 일정 · 다녀온 기록과 구분해요.</span>
+    </div>
+  );
+  const hcFooter=(
+    <div>
+      <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>기록 기준 2026. 10. 10.</div>
+      <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>내가 작성한 진료 준비용 요약이에요.</div>
+    </div>
+  );
+
+  const HealthCardScreen=()=>{
+    if(records.length===0){
+      return(
+        <div style={{flex:1,display:'flex',flexDirection:'column'}}>
+          <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
+            <div style={{padding:'16px 16px 48px',display:'flex',flexDirection:'column',gap:24}}>
+              <h2 style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)',margin:0}}>처음부터 전부 기억하지 않아도 돼요</h2>
+              <p style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',margin:0}}>지금 먹는 약이나 최근 병원에 다녀온 일부터 적어 보세요. 쌓인 기록으로 진료 때 설명할 건강카드를 준비할 수 있어요.</p>
+              <button onClick={()=>openChat()}
+                style={{height:48,border:'1px solid var(--color-primary)',borderRadius:9999,background:'none',color:'var(--color-primary)',fontSize:16,fontWeight:500,cursor:'pointer',fontFamily:'inherit'}}>
+                첫 건강 기록 남기기
+              </button>
+              <p style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)',margin:0}}>아직 기록이 없어요.<br/>질환이나 복용약이 없다는 뜻은 아니에요.</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return(
+      <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
+        {/* Specialty nav */}
+        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 16px',display:'flex',gap:8,flexShrink:0,overflowX:'auto',scrollbarWidth:'none' as const}}>
+          {(['ob-gyn','internal'] as const).map(sp=>(
+            <button key={sp} onClick={()=>setHealthcardSpecialty(sp)}
+              style={{height:48,padding:'0 24px',borderRadius:9999,border:'none',cursor:'pointer',flexShrink:0,
+                backgroundColor:healthcardSpecialty===sp?'var(--color-primary-container)':'transparent',
+                color:'var(--color-primary)',fontSize:16,fontWeight:500,fontFamily:'inherit',
+                WebkitTapHighlightColor:'transparent'}}>
+              {sp==='ob-gyn'?'산부인과·유방':'내과'}
+            </button>
+          ))}
+        </div>
+        {/* Scrollable content */}
+        <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
+          <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
+
+            {/* ── 내과 ───────────────── */}
+            {healthcardSpecialty==='internal'&&<>
+              {/* 검사 결과 */}
+              <div style={hcCard}>
+                <HcHeader glyph="lab_research" section="검사 결과" status="기록됨"/>
+                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>LDL 콜레스테롤</span>
+                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
+                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>146</span>
+                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>mg/dL</span>
+                </div>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 9. 18. · 예시 내과</span>
+                <HcDivider/>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>직접 입력한 수치 · 결과지 미첨부</span>
+                <HcBtn label="검사 기록 보기"/>
+              </div>
+              {/* 최근 증상 */}
+              <div style={hcCard}>
+                <HcHeader glyph="timeline" section="최근 증상" status="기록 2건"/>
+                <HcEventRow e={{dates:'09.09',title:'목 통증 기록',subtitle:'이전 증상 기록'}}/>
+                <HcDivider/>
+                <HcEventRow e={{dates:'10.07',title:'다시 목이 아팠어요',subtitle:'최근 증상 시작 · 본인 기록'}}/>
+                <HcBtn label="변화 기록 보기"/>
+              </div>
+              {visitNote('목이 아팠던 날짜를 비교해서 설명하려고 해요.')}
+              {upcomingCard('10. 15.','내과')}
+              <HcBtn label="병력·복용약·약 반응 확인" onClick={()=>setCommonInfoOpen(true)}/>
+              {hcFooter}
+            </>}
+
+            {/* ── 산부인과·유방 ──────────────────── */}
+            {healthcardSpecialty==='ob-gyn'&&<>
+              {/* 최근 생리 */}
+              <div style={hcCard}>
+                <HcHeader glyph="calendar_month" section="최근 생리" status="기록 완료"/>
+                <div style={{display:'flex',alignItems:'center',gap:16}}>
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>시작일</div>
+                    <div style={{fontSize:28,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)'}}>9. 21</div>
+                  </div>
+                  {sym('east',24,'var(--color-on-surface-variant)')}
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>종료일</div>
+                    <div style={{fontSize:28,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)'}}>9. 26</div>
+                  </div>
+                </div>
+                <div style={{display:'flex',gap:4}}>
+                  {Array.from({length:6}).map((_,i)=>(
+                    <div key={i} style={{flex:1,height:6,borderRadius:3,backgroundColor:'var(--color-primary)'}}/>
+                  ))}
+                </div>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026년 · 기록된 생리 기간 6일</span>
+                <HcDivider/>
+                <HcBtn label="생리 기록 보기"/>
+              </div>
+              {/* 최근 몸 변화 */}
+              <div style={hcCard}>
+                <HcHeader glyph="timeline" section="최근 몸 변화" status="기록 2건"/>
+                <HcEventRow e={{dates:'10.03\n–04',title:'소량의 피가 비침',subtitle:'생리 종료 이후 · 본인 기록'}}/>
+                <HcDivider/>
+                <HcEventRow e={{dates:'10.05',title:'분비물 양 증가',subtitle:'평소보다 많았다고 기록'}}/>
+                <HcBtn label="변화 기록 보기"/>
+              </div>
+              {visitNote('생리 후 피가 비친 시점과 분비물 변화를 설명하려고 해요.')}
+              {/* 검사와 다음 진료 */}
+              <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>검사와 다음 진료</span>
+              {/* 자궁경부암 검사 */}
+              <div style={hcCard}>
+                <HcHeader glyph="lab_research" section="검사 결과" status="결과 미등록"/>
+                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>자궁경부암 검사</span>
+                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
+                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>—</span>
+                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>결과 미등록</span>
+                </div>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 6. 18. · 예시 여성의원</span>
+                <HcDivider/>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>결과지를 아직 등록하지 않았어요.</span>
+                <HcBtn label="검사 기록 보기"/>
+              </div>
+              {/* 유방 초음파 */}
+              <div style={hcCard}>
+                <HcHeader glyph="lab_research" section="검사 결과" status="결과 미등록"/>
+                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>유방 초음파</span>
+                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
+                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>—</span>
+                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>결과 미등록</span>
+                </div>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 8. 20. · 예시 여성의원</span>
+                <HcDivider/>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>상세 결과·다음 검사일 미확인</span>
+                <HcBtn label="검사 기록 보기"/>
+              </div>
+              {upcomingCard('10. 16.','산부인과')}
+              <HcBtn label="병력·복용약·약 반응 확인" onClick={()=>setCommonInfoOpen(true)}/>
+              {hcFooter}
+            </>}
+
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ── 공통 건강 정보 Overlay ────────────────────────────────────
+  // Figma: 169:3939
+  const CommonInfoOverlay=()=>(
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <TopAppBar type="Back" title="공통 건강 정보" onNavigate={()=>setCommonInfoOpen(false)}/>
+      <div style={{flex:1,overflowY:'auto'}}>
+        <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
+          <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>어느 진료과에서도 함께 알려주세요</span>
+
+          {/* 병력 요약 */}
+          <div style={hcCard}>
+            <HcHeader glyph="clinical_notes" section="주요 병력" status="추적 관찰" hi/>
+            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>장기 치료 이력</span>
+            <HcDivider/>
+            <HcEventRow e={{dates:'2024\n02',title:'진단',subtitle:'진단 시점 · 2024년 2월'}}/>
+            <HcEventRow e={{dates:'2024\n03.12',title:'치료 시작',subtitle:'수술 범위 · 본인 기록'}}/>
+            <HcBtn label="전체 치료 이력"/>
+          </div>
+
+          {/* 복용약 */}
+          <div style={hcCard}>
+            <HcHeader glyph="medication" section="현재 복용약" status="복용 중" hi/>
+            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>약 이름을 확인해 주세요</span>
+            <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>용량·복용 시간도 아직 미확인이에요.</span>
+            <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:12,padding:12,display:'flex',alignItems:'center',gap:8}}>
+              {sym('description',24,'var(--color-primary)')}
+              <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface)',flex:1}}>약봉지·처방전으로 확인</span>
+            </div>
+            <HcDivider/>
+            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>예시 내과 · 2026. 9. 18. 등록</span>
+            <HcBtn label="약 정보 보완하기"/>
+          </div>
+
+          {/* 약 반응 */}
+          <div style={hcCard}>
+            <HcHeader glyph="chat_bubble" section="약 복용 후 불편감" status="본인 경험"/>
+            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>복용 후 속쓰림</span>
+            <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:12,padding:16}}>
+              <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>{"\"약을 먹은 뒤 속이 쓰렸어요.\""}</span>
+            </div>
+            <span style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)'}}>관련 약 · 이름 미확인</span>
+            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>확정된 약 알레르기와 구분해 보관해요.</span>
+            <HcBtn label="경험 기록 보기"/>
+          </div>
+
+          {/* 기록 원문 */}
+          <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:'var(--radius-lg)',padding:16,display:'flex',flexDirection:'column',gap:12}}>
+            <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>기록 원문</span>
+            <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>{"\"2024년 2월 이후 치료 중이에요. 지금은 추적 검사 중이고 약 한 가지 복용 중. 약 이름이랑 용량은 약봉지 보고 적어야겠다. 예전에 소염제 먹고 속이 쓰렸는데 어떤 약인지는 기억이 안 난다.\""}</span>
+            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 10. 10. 직접 입력 · 가상 예시</span>
+          </div>
+
+          <HcBtn label="건강카드로 돌아가기" onClick={()=>setCommonInfoOpen(false)}/>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Profile Screen ──────────────────────────────────────────
+  // Figma: 201:3907 — bg=background, scrollable content
+  const ProfileScreen=()=>(
+    <div style={scrollArea}>
+      <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 24px'}}>
+
+        {/* Local storage overview */}
+        <div style={{backgroundColor:'var(--color-primary-container)',borderRadius:'var(--radius-lg)',padding:24,display:'flex',flexDirection:'column',gap:12}}>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-primary)'}}>기기 내 저장</span>
+          <div>
+            <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>내 기록은</div>
+            <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>이 기기에 있어요</div>
+          </div>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>계정 없이 사용하는 개인 기록장</span>
+        </div>
+
+        {/* My data */}
+        <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
+          <ListItem
+            title="내 데이터 관리"
+            subtitle="저장 위치와 기록 삭제"
+            trailing="Arrow"
+            onClick={()=>setDataManagementOpen(true)}
+          />
+        </div>
+
+        {/* 앱과 서비스 */}
+        <div style={{display:'flex',flexDirection:'column',gap:12}}>
+          <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>앱과 서비스</span>
+          <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
+            {[
+              {title:'개인정보처리방침'},
+              {title:'이용약관'},
+              {title:'운영자·문의'},
+              {title:'오픈소스 라이선스'},
+            ].map((item,i)=>(
+              <div key={item.title}>
+                {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
+                <ListItem title={item.title} trailing="Arrow"/>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Brand footer */}
+        <div style={{padding:'0 8px',display:'flex',flexDirection:'column',gap:4}}>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-primary)'}}>Healstory</span>
+          <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>나의 건강 기록 · 진료 준비</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Data Management Sub-screen ──────────────────────────────
+  // Figma: 201:4033 / 203:4231
+  const DataManagementScreen=()=>(
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <TopAppBar type="Back" title="내 데이터 관리" onNavigate={()=>setDataManagementOpen(false)}/>
+      <div style={{flex:1,overflowY:'auto'}}>
+        <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 24px'}}>
+
+          {/* Data ownership */}
+          <div style={{padding:8,display:'flex',flexDirection:'column',gap:12}}>
+            <div>
+              <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>내가 남긴 기록,</div>
+              <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>내가 관리해요</div>
+            </div>
+            <div>
+              <div style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>건강 기록과 사진은 이 기기에 보관해요.</div>
+              <div style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>계정이나 클라우드에 백업하지 않아요.</div>
+            </div>
+          </div>
+
+          {/* Storage facts */}
+          <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',padding:24,display:'flex',flexDirection:'column',gap:16}}>
+            <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>저장되는 내용</span>
+            <div>
+              <div style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)'}}>건강 기록과 원문</div>
+              <div style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)'}}>첨부 사진 · 작성 중인 초안</div>
+              <div style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)'}}>진료 준비 메모</div>
+            </div>
+            <div>
+              <div style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>앱을 삭제하거나 기기를 바꾸면</div>
+              <div style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>기록을 잃을 수 있어요.</div>
+            </div>
+          </div>
+
+          {/* Delete data */}
+          <div style={{display:'flex',flexDirection:'column',gap:12}}>
+            <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>기록 삭제</span>
+            <span style={{fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
+              한 건만 지우려면 해당 기록의 상세 화면에서 삭제해 주세요.
+            </span>
+            <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
+              <ListItem
+                title="이 기기의 기록 모두 삭제"
+                subtitle="사진·초안·진료 메모까지 삭제"
+                trailing="Arrow"
+                titleColor="var(--color-error)"
+                onClick={()=>setDeleteDialog(true)}
+              />
+            </div>
+          </div>
+
+          {/* Footer note */}
+          <div>
+            <div style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>전체 삭제 후에는 되돌릴 수 없어요.</div>
+            <div style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>삭제 전에 대상 내용을 다시 확인해 주세요.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Chat Recording Overlay ──────────────────────────────────
+  const todayRecordCount=records.filter(r=>r.date===today).length;
+
+  const ChatOverlay=()=>(
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <TopAppBar type="Back" title="기록하기" onNavigate={closeChat}/>
+
+      {/* Scroll area */}
+      <div style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
+
+        {/* ── Greeting ───────────────────────────────── */}
+        {chatStep==='greeting'&&<>
+          {/* AI guide bubble */}
+          <div style={{position:'relative',paddingLeft:8}}>
+            <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
+            <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
+              <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>오늘의 몸 상태를 남겨보세요</span>
+              <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)',whiteSpace:'pre-line'}}>{'진료, 몸의 변화, 지난 기억까지\n정확한 날짜를 몰라도 괜찮아요.'}</span>
+            </div>
+          </div>
+          {/* Prompt */}
+          <span style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)'}}>어떤 기록을 남길까요?</span>
+          {/* Starter chips */}
+          {STARTERS.map(chip=>(
+            <button key={chip} onClick={()=>handleSend(chip)}
+              style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
+                backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
+                borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
+                fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+              {chip}
+            </button>
+          ))}
+          {/* Reassurance */}
+          <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            질문에 모두 답하지 않아도 기록할 수 있어요.
+          </span>
+          {/* Date selector */}
+          <div style={{display:'flex',alignItems:'center',gap:4}}>
+            <input type="date" value={chatDate} onChange={e=>setChatDate(e.target.value)}
+              style={{border:'none',background:'none',fontSize:12,color:'var(--color-on-surface-muted)',cursor:'pointer',fontFamily:'inherit'}}/>
+            <span style={{fontSize:12,color:'var(--color-on-surface-muted)'}}>날짜를 선택할 수 있어요</span>
+          </div>
+        </>}
+
+        {/* ── Preview & Edit ─────────────────────────── */}
+        {(chatStep==='preview'||chatStep==='edit')&&draft&&<>
+          <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>이렇게 기록할까요?</span>
+          <RecordPreview
+            title={draft.title||'건강 기록'}
+            status={draft.category+(draft.planned?' · 예정 기록':' · 다녀온 진료')}
+            fields={[
+              {label:'날짜',value:draft.date?dateLabel(draft.date):'날짜 미확인'},
+              {label:'병원',value:draft.hospital||'미등록'},
+              ...(draft.cost?[{label:'비용',value:Number(draft.cost).toLocaleString()+'원'}]:[]),
+            ]}
+            note={draft.dateNote||'날짜와 내용이 맞으면 저장해 주세요.'}
+          />
+
+          {chatStep==='edit'&&(
+            <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-sm)'}}>
+              <RecordEditField label="제목" value={draft.title} onChange={v=>setDraft({...draft,title:v})}/>
+              <RecordEditField label="날짜" value={draft.date} onChange={v=>setDraft({...draft,date:v})} type="date"/>
+              <RecordEditField label="병원" value={draft.hospital} placeholder="병원명 입력" onChange={v=>setDraft({...draft,hospital:v})}/>
+              <RecordEditField label="금액" value={draft.cost} placeholder="원 단위 숫자" onChange={v=>setDraft({...draft,cost:v})} type="number"/>
+            </div>
+          )}
+
+          <RecordReviewActions
+            onCancel={()=>{
+              if(chatStep==='edit'){setChatStep('preview');}
+              else{setDraft(null);setChatStep('greeting');}
+            }}
+            onEdit={()=>setChatStep('edit')}
+            onConfirm={()=>{
+              if(chatStep==='edit'){handleConfirm();}
+              else{handleConfirm();}
+            }}
+          />
+
+          {/* Source link */}
+          <button onClick={()=>setShowSource(s=>!s)}
+            style={{alignSelf:'flex-start',height:48,padding:'0 24px',border:'none',background:'none',cursor:'pointer',fontSize:16,fontWeight:500,color:'var(--color-primary)',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+            작성한 원문 {showSource?'닫기':'보기'}
+          </button>
+          {showSource&&draft.original&&(
+            <div style={{backgroundColor:'var(--color-surface)',borderRadius:12,padding:16}}>
+              <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)',whiteSpace:'pre-wrap'}}>{draft.original}</span>
+            </div>
+          )}
+        </>}
+
+        {/* Photos */}
+        {chatPhotos.length>0&&(
+          <div style={{display:'flex',gap:'var(--spacing-xs)',flexWrap:'wrap'}}>
+            {chatPhotos.map((p,i)=>(
+              <div key={i} style={{position:'relative'}}>
+                <img src={p.url} alt={p.name} style={{width:72,height:72,borderRadius:'var(--radius-sm)',objectFit:'cover'}}/>
+                <button onClick={()=>setChatPhotos(ph=>ph.filter((_,j)=>j!==i))}
+                  style={{position:'absolute',top:-4,right:-4,width:20,height:20,borderRadius:'50%',border:'none',backgroundColor:'var(--color-on-surface)',color:'var(--color-surface)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',fontSize:12}}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div ref={chatEndRef}/>
+      </div>
+
+      {/* Composer */}
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden
+        onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('사진을 읽지 못했어요.'));e.target.value='';}}/>
+      <ChatComposerFilled
+        value={chatInput}
+        onChange={setChatInput}
+        onSend={handleSend}
+        onAdd={()=>fileRef.current?.click()}
+        onMic={()=>setSnackbar('음성 입력은 다음 버전에서 지원해요.')}
+        hint={chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
+        style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
+      />
+    </div>
+  );
+
+  // ── Record Detail Overlay ───────────────────────────────────
+  const DetailOverlay=()=>{
+    if(!detail)return null;
+    const isEditing=detailEditing&&detailEdit;
+
+    return(
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar
+          type="Back"
+          title={isEditing?'기록 수정':'기록 상세'}
+          onNavigate={()=>{
+            if(isEditing)setDetailEditing(false);
+            else setDetail(null);
+          }}
+        />
+
+        <div style={{flex:1,overflowY:'auto',padding:'var(--spacing-lg)'}}>
+          <div style={{marginBottom:'var(--spacing-lg)'}}>
+            <div style={{display:'flex',gap:'var(--spacing-xs)',alignItems:'center',marginBottom:'var(--spacing-sm)'}}>
+              <CatDot cat={detail.category}/>
+              <span style={{fontSize:'var(--text-label-medium-size)',color:'var(--color-on-surface-muted)'}}>{detail.category}</span>
+              {detail.planned&&<Badge color="Neutral" label="예정"/>}
+            </div>
+            <h1 style={{fontSize:'var(--text-headline-small-size)',fontWeight:'var(--text-headline-small-weight)',color:'var(--color-on-surface)',margin:0,lineHeight:'var(--text-headline-small-lh)'}}>{detail.title}</h1>
+          </div>
+
+          <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-md)',marginBottom:'var(--spacing-md)'}}>
+            {isEditing&&detailEdit?(
+              <>
+                <RecordEditField label="제목" value={detailEdit.title} onChange={v=>setDetailEdit({...detailEdit,title:v})}/>
+                <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v})} type="date"/>
+                <RecordEditField label="병원" value={detailEdit.hospital} placeholder="미등록" onChange={v=>setDetailEdit({...detailEdit,hospital:v})}/>
+                <RecordEditField label="비용" value={detailEdit.cost} placeholder="원 단위" onChange={v=>setDetailEdit({...detailEdit,cost:v})} type="number"/>
+                <RecordEditField label="내용" value={detailEdit.body} onChange={v=>setDetailEdit({...detailEdit,body:v})} multiline/>
+                <button onClick={()=>{if(detailEdit){if(saveRecord(detailEdit)){setDetail(detailEdit);setDetailEditing(false);setSnackbar('수정했어요.');}}}}
+                  style={{padding:'12px',borderRadius:'var(--radius-full)',border:'none',backgroundColor:'var(--color-primary)',color:'var(--color-on-primary)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
+                  저장하기
+                </button>
+              </>
+            ):(
+              <>
+                <RecordField label="날짜" value={detail.date?dateLabel(detail.date):'날짜 미확인'}/>
+                {detail.hospital&&<RecordField label="병원" value={detail.hospital}/>}
+                {detail.cost&&<RecordField label="비용" value={Number(detail.cost).toLocaleString()+'원'}/>}
+                <RecordField label="내용" value={detail.body}/>
+              </>
+            )}
+          </div>
+
+          {detail.photos.length>0&&(
+            <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',padding:'var(--spacing-lg)',marginBottom:'var(--spacing-md)'}}>
+              <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',marginBottom:'var(--spacing-sm)'}}>첨부 사진</div>
+              <div style={{display:'flex',gap:'var(--spacing-sm)',flexWrap:'wrap'}}>
+                {detail.photos.map((p,i)=>(
+                  <button key={i} onClick={()=>setPhotoSrc(p.url)}
+                    style={{border:'none',padding:0,cursor:'pointer',borderRadius:'var(--radius-sm)',overflow:'hidden'}}>
+                    <img src={p.url} alt={p.name} style={{width:80,height:80,objectFit:'cover',display:'block'}}/>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!isEditing&&(
+            <div style={{display:'flex',flexDirection:'column',gap:'var(--spacing-sm)'}}>
+              <button onClick={()=>setDetailEditing(true)}
+                style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
+                수정하기
+              </button>
+              <button onClick={()=>{deleteRec(detail.id);setDetail(null);setSnackbar('기록을 삭제했어요.');}}
+                style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1.5px solid var(--color-error)',background:'none',color:'var(--color-error)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
+                이 기록 삭제하기
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // ── TopAppBar title by screen ──────────────────────────────
+  const screenTitle:Record<Screen,string>={home:'Healstory',calendar:'캘린더',healthcard:'건강카드',profile:'프로필'};
+  const showFab=screen==='home'||screen==='calendar'||screen==='healthcard';
+
+  // ── Render ─────────────────────────────────────────────────
+  return(
+    <div style={shell}>
+      {/* Top app bar */}
+      <div style={{position:'sticky',top:0,zIndex:30}}>
+        <TopAppBar type="Root" title={screenTitle[screen]}
+          trailingLabel={screen==='healthcard'&&records.length>0?'병력·약':undefined}
+          onTrailing={screen==='healthcard'?()=>setCommonInfoOpen(true):undefined}
+          actionIcon={screen==='calendar'?'tune':undefined}
+          onAction={screen==='calendar'?()=>setCalCatExpanded(e=>!e):undefined}
+        />
+      </div>
+
+      {/* Screen content */}
+      {screen==='home'&&HomeScreen()}
+      {screen==='calendar'&&CalendarScreen()}
+      {screen==='healthcard'&&HealthCardScreen()}
+      {screen==='profile'&&ProfileScreen()}
+
+      {/* FAB + HintBubble */}
+      {showFab&&(
+        <div style={fabWrap}>
+          {records.length===0&&(
+            <div style={{position:'relative',marginBottom:8}}>
+              <div style={{backgroundColor:'#141414',borderRadius:12,padding:'10px 14px',color:'white',fontSize:14,lineHeight:'20px',fontWeight:400,whiteSpace:'nowrap'}}>
+                기억나는 내용을 남겨보세요
+              </div>
+              <div style={{position:'absolute',bottom:-8,right:68,width:0,height:0,borderLeft:'6px solid transparent',borderRight:'6px solid transparent',borderTop:'8px solid #141414'}}/>
+            </div>
+          )}
+          <RecordFab label="기록하기" onClick={()=>openChat(screen==='calendar'?calDate:homeDate)}/>
+        </div>
+      )}
+
+      {/* GNB */}
+      <div style={fixedBottom}>
+        <GNB
+          active={screen==='home'?'Home':screen==='calendar'?'Calendar':screen==='healthcard'?'HealthCard':'Profile'}
+          onTabPress={tab=>{
+            if(tab==='Home')setScreen('home');
+            else if(tab==='Calendar')setScreen('calendar');
+            else if(tab==='HealthCard')setScreen('healthcard');
+            else setScreen('profile');
+          }}
+        />
+      </div>
+
+      {/* Overlays */}
+      {commonInfoOpen&&CommonInfoOverlay()}
+      {dataManagementOpen&&DataManagementScreen()}
+      {chatOpen&&ChatOverlay()}
+      {detail&&DetailOverlay()}
+
+      {/* Photo viewer */}
+      {photoSrc&&(
+        <div style={{position:'fixed',inset:0,zIndex:80,backgroundColor:'rgba(0,0,0,0.9)',display:'flex',alignItems:'center',justifyContent:'center'}}
+          onClick={()=>setPhotoSrc(null)}>
+          <img src={photoSrc} alt="첨부 사진" style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}}/>
+        </div>
+      )}
+
+      {/* Dialog */}
+      <Dialog
+        visible={deleteDialog}
+        type="Destructive"
+        title="모든 기록을 삭제할까요?"
+        body="이 기기의 건강 기록과 원문, 첨부 사진, 초안, 진료 메모를 모두 삭제해요. 삭제한 내용은 되돌릴 수 없어요."
+        confirmLabel="모두 삭제"
+        onCancel={()=>setDeleteDialog(false)}
+        onConfirm={deleteAll}
+      />
+
+      {/* Snackbar */}
+      {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
+    </div>
+  );
+}
