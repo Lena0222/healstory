@@ -20,3 +20,4 @@ backups/
 
 # 인터뷰 원문 (개인정보 포함)
 docs/research/transcripts/
+.vercel
