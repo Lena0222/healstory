@@ -143,7 +143,7 @@ export default function App(){
 
   // Auth
   const [session,setSession]=useState<Session|null|undefined>(undefined);
-  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'>('onboarding');
+  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'|'forgot'>('onboarding');
   const [onboardIdx,setOnboardIdx]=useState(0);
   const [authEmail,setAuthEmail]=useState('');
   const [authPassword,setAuthPassword]=useState('');
@@ -175,6 +175,13 @@ export default function App(){
 
   // Profile sub-screens
   const [dataManagementOpen,setDataManagementOpen]=useState(false);
+  const [supportOpen,setSupportOpen]=useState(false);
+  const [supportStep,setSupportStep]=useState<'main'|'form'|'done'>('main');
+  const [supportType,setSupportType]=useState('계정 · 저장 · 앱 사용');
+  const [supportEmail,setSupportEmail]=useState('');
+  const [supportBody,setSupportBody]=useState('');
+  const [supportAgreed,setSupportAgreed]=useState(false);
+  const [supportBusy,setSupportBusy]=useState(false);
 
   // Chat recording overlay
   const [chatOpen,setChatOpen]=useState(false);
@@ -909,14 +916,14 @@ export default function App(){
           <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>앱과 서비스</span>
           <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
             {[
-              {title:'개인정보처리방침'},
-              {title:'이용약관'},
-              {title:'운영자·문의'},
-              {title:'오픈소스 라이선스'},
+              {title:'개인정보처리방침',onClick:undefined},
+              {title:'이용약관',onClick:undefined},
+              {title:'고객센터 · 문의',onClick:()=>setSupportOpen(true)},
+              {title:'오픈소스 라이선스',onClick:undefined},
             ].map((item,i)=>(
               <div key={item.title}>
                 {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
-                <ListItem title={item.title} trailing="Arrow"/>
+                <ListItem title={item.title} trailing="Arrow" onClick={item.onClick}/>
               </div>
             ))}
           </div>
@@ -991,6 +998,119 @@ export default function App(){
       </div>
     </div>
   );
+
+  // ── Support (고객센터) Screen ───────────────────────────────
+  const FAQ_ITEMS=['로그인 · 이메일 인증','기기 저장과 클라우드 저장','기존 기록을 계정으로 옮기기','계정 · 기록 삭제'];
+  const SUPPORT_TYPES=['계정 · 저장 · 앱 사용','로그인 · 이메일 인증','기록 관련 오류','기타 문의'];
+
+  const SupportScreen=()=>{
+    const closeSupport=()=>{setSupportOpen(false);setSupportStep('main');setSupportEmail('');setSupportBody('');setSupportAgreed(false);setSupportBusy(false);};
+    if(supportStep==='done') return(
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="문의가 접수됐어요" onNavigate={closeSupport}/>
+        <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:24,padding:'0 24px',textAlign:'center'}}>
+          <div style={{width:80,height:80,borderRadius:'50%',backgroundColor:'var(--color-primary-container)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+            {sym('check',36,'var(--color-primary)')}
+          </div>
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <div style={{fontSize:22,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.3}}>문의가 접수됐어요</div>
+            <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>답변은 입력한 이메일로 보내드릴게요.</div>
+          </div>
+          <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:16,padding:20,width:'100%',textAlign:'left'}}>
+            <div style={{fontSize:13,lineHeight:'21px',color:'var(--color-on-surface-variant)'}}>
+              문의 내용은 답변을 위해 사용돼요. 건강 기록이나 진료 자료는 포함하지 않았는지 확인해 주세요.
+            </div>
+          </div>
+          <button onClick={closeSupport}
+            style={{width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+            프로필로 돌아가기
+          </button>
+          <div style={{fontSize:13,color:'var(--color-on-surface-muted)'}}>답변이 오지 않으면 고객센터에 다시 문의해 주세요.</div>
+        </div>
+      </div>
+    );
+    if(supportStep==='form') return(
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="문의 작성" onNavigate={()=>setSupportStep('main')}/>
+        <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:20}}>
+          <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>문제 해결에 필요한 최소한의 정보만 적어 주세요.</div>
+          {/* 문의 유형 */}
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <div style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface)'}}>문의 유형</div>
+            <select value={supportType} onChange={e=>setSupportType(e.target.value)}
+              style={{height:52,borderRadius:12,border:'1.5px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface-container)',padding:'0 16px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',appearance:'none',backgroundImage:`url("data:image/svg+xml,%3Csvg width='16' height='16' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m6 9 6 6 6-6' stroke='%23908AA0' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")`,backgroundRepeat:'no-repeat',backgroundPosition:'right 16px center',paddingRight:40}}>
+              {SUPPORT_TYPES.map(t=><option key={t}>{t}</option>)}
+            </select>
+          </div>
+          {/* 이메일 */}
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <div style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface)'}}>답변 받을 이메일</div>
+            <input type="email" placeholder="이메일 주소 입력" value={supportEmail} onChange={e=>setSupportEmail(e.target.value)}
+              style={{height:52,borderRadius:12,border:'1.5px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface-container)',padding:'0 16px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box' as const,width:'100%'}}/>
+          </div>
+          {/* 내용 */}
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <div style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface)'}}>문의 내용</div>
+            <textarea placeholder="불편한 점이나 궁금한 내용을 적어 주세요." value={supportBody} onChange={e=>setSupportBody(e.target.value)}
+              style={{minHeight:140,borderRadius:12,border:'1.5px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface-container)',padding:16,fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',resize:'none',lineHeight:'1.6',width:'100%',boxSizing:'border-box' as const}}/>
+          </div>
+          {/* 경고 */}
+          <div style={{fontSize:13,color:'var(--color-error)',fontWeight:500,lineHeight:'20px'}}>건강 기록이나 진료 자료는 입력하지 마세요.</div>
+          {/* 동의 */}
+          <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',padding:'12px 0'}}>
+            <div onClick={()=>setSupportAgreed(a=>!a)}
+              style={{width:20,height:20,borderRadius:4,border:`2px solid ${supportAgreed?'var(--color-primary)':'var(--color-outline)'}`,backgroundColor:supportAgreed?'var(--color-primary)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,marginTop:1,cursor:'pointer',transition:'all .15s'}}>
+              {supportAgreed&&sym('check',14,'white')}
+            </div>
+            <span style={{fontSize:13,color:'var(--color-on-surface)',lineHeight:'20px'}}>답변을 위한 이메일 및 문의 내용 처리 동의 (필수)</span>
+          </label>
+        </div>
+        {/* 보내기 버튼 */}
+        <div style={{padding:'0 16px 32px'}}>
+          <button disabled={!supportEmail||!supportBody||!supportAgreed||supportBusy}
+            onClick={async()=>{setSupportBusy(true);await new Promise(r=>setTimeout(r,800));setSupportBusy(false);setSupportStep('done');}}
+            style={{width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:(!supportEmail||!supportBody||!supportAgreed||supportBusy)?0.45:1,transition:'opacity .15s'}}>
+            {supportBusy?'전송 중…':'문의 보내기'}
+          </button>
+        </div>
+      </div>
+    );
+    // main
+    return(
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="고객센터" onNavigate={closeSupport}/>
+        <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:24}}>
+          <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>계정과 저장 방식에 대해 안내해 드려요.</div>
+          {/* FAQ */}
+          <div style={{display:'flex',flexDirection:'column',gap:12}}>
+            <div style={{fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>자주 묻는 질문</div>
+            <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
+              {FAQ_ITEMS.map((item,i)=>(
+                <div key={item}>
+                  {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
+                  <ListItem title={item} trailing="Arrow"/>
+                </div>
+              ))}
+            </div>
+          </div>
+          {/* 직접 문의 */}
+          <div style={{display:'flex',flexDirection:'column',gap:16}}>
+            <div style={{fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>직접 문의하기</div>
+            <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',padding:20,display:'flex',flexDirection:'column',gap:12}}>
+              <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>답변 받을 이메일과 문의 내용을 남겨 주세요.</div>
+              <button onClick={()=>setSupportStep('form')}
+                style={{height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                문의 작성
+              </button>
+            </div>
+            <div style={{fontSize:12,color:'var(--color-on-surface-muted)',lineHeight:'18px'}}>
+              진료기록·검사 결과·처방전 등 건강정보를 문의에 첨부하지 마세요.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   // ── Chat Recording Overlay ──────────────────────────────────
   const todayRecordCount=records.filter(r=>r.date===today).length;
@@ -1301,7 +1421,47 @@ export default function App(){
         <button style={authGhostBtn} onClick={()=>{setAuthError('');setAuthFlow('signup');}}>
           계정 만들기
         </button>
+        <button style={{background:'none',border:'none',color:'var(--color-on-surface-muted)',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'4px 0',textAlign:'center'}}
+          onClick={()=>{setAuthError('');setAuthEmail('');setAuthFlow('forgot');}}>
+          비밀번호를 잊으셨나요?
+        </button>
       </div>
+    </div>
+  );
+
+  const ForgotView=()=>signupDone?(
+    <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'0 24px',gap:20,textAlign:'center'}}>
+      {sym('mark_email_read',56,'var(--color-primary)')}
+      <div style={{fontSize:22,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.3}}>재설정 메일을 보냈어요</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'22px'}}>
+        {authEmail}로 비밀번호 재설정 링크를 보냈어요.<br/>메일함을 확인해 주세요.
+      </div>
+      <button style={authGhostBtn} onClick={()=>{setSignupDone(false);setAuthFlow('login');}}>
+        로그인으로 돌아가기
+      </button>
+    </div>
+  ):(
+    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+      <button onClick={()=>setAuthFlow('login')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+      </button>
+      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>비밀번호를 잊으셨나요?</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36,lineHeight:'21px'}}>가입한 이메일을 입력하면<br/>재설정 링크를 보내드려요.</div>
+      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
+        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
+          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
+        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      </div>
+      <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
+        if(!authEmail){setAuthError('이메일을 입력해주세요.');return;}
+        setAuthBusy(true);setAuthError('');
+        const {error}=await supabase.auth.resetPasswordForEmail(authEmail);
+        setAuthBusy(false);
+        if(error)setAuthError(error.message);
+        else setSignupDone(true);
+      }}>
+        {authBusy?'전송 중…':'재설정 링크 보내기'}
+      </button>
     </div>
   );
 
@@ -1357,6 +1517,7 @@ export default function App(){
     if(authFlow==='storage')return StorageSelectView();
     if(authFlow==='login')return LoginView();
     if(authFlow==='signup')return SignupView();
+    if(authFlow==='forgot')return ForgotView();
     return null;
   };
 
@@ -1436,6 +1597,7 @@ export default function App(){
       {/* Overlays */}
       {commonInfoOpen&&CommonInfoOverlay()}
       {dataManagementOpen&&DataManagementScreen()}
+      {supportOpen&&SupportScreen()}
       {chatOpen&&ChatOverlay()}
       {detail&&DetailOverlay()}
 
