@@ -12,6 +12,7 @@ import {fetchHealthCard,upsertHealthCard,isEmptyCard} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
 import {sendChat} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
+import {uploadPhoto} from './lib/storage';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -416,10 +417,18 @@ export default function App(){
   const addPhotos=async(files:FileList|null)=>{
     if(!files)return;
     const loaded:RecordItem['photos']=[];
+    const tempId=draft?.id||crypto.randomUUID();
     for(const f of Array.from(files)){
       if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>1500000){setSnackbar('JPG·PNG·WebP, 1.5MB 이하 사진만 첨부할 수 있어요.');continue;}
-      const url=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(f);});
-      loaded.push({name:f.name,url});
+      if(isCloud){
+        try{
+          const url=await uploadPhoto(f,tempId);
+          loaded.push({name:f.name,url});
+        }catch(e:any){setSnackbar('사진 업로드 실패: '+(e.message||'오류'));}
+      }else{
+        const url=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(f);});
+        loaded.push({name:f.name,url});
+      }
     }
     setChatPhotos(p=>[...p,...loaded]);
   };
