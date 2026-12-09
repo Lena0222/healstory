@@ -27,12 +27,14 @@ export default async function handler(req, res) {
 - planned: 예정 진료이면 true, 다녀온 진료이면 false.
 - missing: 아직 모르는 필드 목록 (예: ["hospital", "date"])
 - question: missing이 있을 때 사용자에게 할 질문 한 문장. 없으면 null.
+- new_medications: 이번 진료에서 새로 처방·언급된 약 이름 목록 (문자열 배열). 없으면 [].
 
 응답 형식 (JSON만, 설명 없이):
 {
   "extracted": { date, date_note, category, title, hospital, body, cost, planned },
   "missing": [],
-  "question": null
+  "question": null,
+  "new_medications": []
 }
 
 규칙:
