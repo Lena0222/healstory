@@ -213,6 +213,8 @@ export default function App(){
   const [showSource,setShowSource]=useState(false);
   const chatEndRef=useRef<HTMLDivElement>(null);
   const fileRef=useRef<HTMLInputElement>(null);
+  const [isListening,setIsListening]=useState(false);
+  const recognitionRef=useRef<any>(null);
 
   // Detail overlay
   const [detail,setDetail]=useState<RecordItem|null>(null);
@@ -431,6 +433,30 @@ export default function App(){
       }
     }
     setChatPhotos(p=>[...p,...loaded]);
+  };
+
+  // Voice input (Web Speech API)
+  const handleMic=()=>{
+    const SR=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
+    if(!SR){setSnackbar('이 브라우저는 음성 입력을 지원하지 않아요.');return;}
+    if(isListening){
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const r=new SR();
+    recognitionRef.current=r;
+    r.lang='ko-KR';
+    r.interimResults=false;
+    r.maxAlternatives=1;
+    r.onresult=(e:any)=>{
+      const transcript=e.results[0][0].transcript;
+      setChatInput(prev=>prev?(prev+' '+transcript):transcript);
+    };
+    r.onerror=()=>setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
+    r.onend=()=>setIsListening(false);
+    r.start();
+    setIsListening(true);
   };
 
   // Calendar helpers
@@ -1463,7 +1489,8 @@ export default function App(){
         onChange={setChatInput}
         onSend={chatMode==='healthcard'?handleHealthCardSend:handleSend}
         onAdd={()=>fileRef.current?.click()}
-        onMic={()=>setSnackbar('음성 입력은 다음 버전에서 지원해요.')}
+        onMic={handleMic}
+        isListening={isListening}
         hint={chatMode==='healthcard'?'부작용 약, 알레르기, 복용 중인 약':chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
       />

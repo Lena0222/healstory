@@ -14,6 +14,7 @@ export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
   onAdd?: () => void;
   onMic?: () => void;
   hint?: string;
+  isListening?: boolean;
 };
 
 const S: React.CSSProperties = {
@@ -26,7 +27,7 @@ const S: React.CSSProperties = {
   userSelect:'none',
 };
 
-export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, style, ...props}: ChatComposerFilledProps) {
+export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, isListening=false, style, ...props}: ChatComposerFilledProps) {
   const hasText = value.trim().length > 0;
 
   const handleSend = () => {
@@ -70,8 +71,8 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
           placeholder="건강 기록 남기기"
           style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0}}
         />
-        <button onClick={onMic} aria-label="음성 입력" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
-          <span style={S}>mic</span>
+        <button onClick={onMic} aria-label="음성 입력" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:isListening?'var(--color-primary)':'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
+          <span style={{...S,fontVariationSettings:isListening?'"FILL" 1, "GRAD" 0, "opsz" 24':'"FILL" 0, "GRAD" 0, "opsz" 24'}}>{isListening?'mic':'mic'}</span>
         </button>
         <button
           onClick={handleSend}
