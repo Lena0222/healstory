@@ -197,7 +197,7 @@ export default function App(){
   // Chat recording overlay
   const [chatOpen,setChatOpen]=useState(false);
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
-  const [chatMode,setChatMode]=useState<'record'|'healthcard'>('record');
+  const [chatMode,setChatMode]=useState<'record'|'healthcard'|'past'>('record');
   const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
   const [newMedSuggestion,setNewMedSuggestion]=useState<string[]>([]);
   const [chatInput,setChatInput]=useState('');
@@ -357,7 +357,7 @@ export default function App(){
     setChatMessages(nextMessages);
     setChatInput('');setChatBusy(true);setChatError('');
     try{
-      const res=await sendChat(nextMessages);
+      const res=await sendChat(nextMessages,chatMode==='past'?'past':'record');
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
       if(!res.question){
@@ -1279,7 +1279,14 @@ export default function App(){
             </div>
             {/* Starter chips — record 모드만 */}
             {chatMode==='record'&&STARTERS.map(chip=>(
-              <button key={chip} onClick={()=>handleSend(chip)}
+              <button key={chip} onClick={()=>{
+                if(chip==='지난 기록을 정리할래요'){
+                  setChatMode('past');
+                  handleSend('지난 기록을 정리하고 싶어요. 질문해줘.');
+                } else {
+                  handleSend(chip);
+                }
+              }}
                 style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
                   backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
                   borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',

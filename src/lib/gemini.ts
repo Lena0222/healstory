@@ -18,13 +18,14 @@ export interface ChatResponse {
   extracted: ExtractedRecord;
   missing: string[];
   question: string | null;
+  new_medications?: string[];
 }
 
-export async function sendChat(messages: ChatMessage[]): Promise<ChatResponse> {
+export async function sendChat(messages: ChatMessage[], mode?: 'record'|'past'): Promise<ChatResponse> {
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({ messages, mode }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

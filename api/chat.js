@@ -3,7 +3,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { messages } = req.body;
+  const { messages, mode } = req.body;
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages required' });
   }
@@ -12,6 +12,24 @@ export default async function handler(req, res) {
   if (!apiKey) {
     return res.status(500).json({ error: 'API key not configured' });
   }
+
+  const PAST_SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다. 사용자가 과거 기억을 떠올릴 수 있도록 단계적으로 질문하세요.
+
+규칙:
+- 열린 질문("어떻게 지내셨어요?") 금지. 반드시 구체적 질문만 한다.
+- 기억 유도 순서: 가장 먼저 떠오르는 병원·증상 → 대략적인 연도·계절 → 치료 내용
+- 날짜는 "결혼 전이면 2022년쯤"처럼 연도·계절 수준도 충분하다고 안내한다.
+- 충분한 정보가 모이면 아래 JSON을 반환한다.
+- 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
+
+추출 필드와 응답 형식은 아래 동일:
+- date: YYYY-MM-DD. 모호하면 추정값. 전혀 모르면 null.
+- date_note: 날짜 불확실 시 원문 그대로. 확실하면 null.
+- category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
+- title, hospital, body, cost, planned, missing, question, new_medications
+
+응답 형식 (JSON만):
+{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[]}`;
 
   const SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다.
 사용자가 진료 내용을 자유롭게 말하면 아래 필드를 추출해 JSON으로 반환하세요.
@@ -55,7 +73,7 @@ export default async function handler(req, res) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM }] },
+          system_instruction: { parts: [{ text: mode === 'past' ? PAST_SYSTEM : SYSTEM }] },
           contents,
           generationConfig: { responseMimeType: 'application/json' },
         }),
