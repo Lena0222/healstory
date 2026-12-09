@@ -8,6 +8,8 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
+import {fetchHealthCard,upsertHealthCard,isEmptyCard} from './lib/healthCards';
+import type {HealthCard} from './lib/healthCards';
 import {sendChat} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 
@@ -186,9 +188,15 @@ export default function App(){
   const [supportAgreed,setSupportAgreed]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
 
+  // Health card
+  const [healthCard,setHealthCard]=useState<HealthCard>({medications:[],allergies:[],conditions:[]});
+  const [hcLoaded,setHcLoaded]=useState(false);
+
   // Chat recording overlay
   const [chatOpen,setChatOpen]=useState(false);
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
+  const [chatMode,setChatMode]=useState<'record'|'healthcard'>('record');
+  const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
   const [chatInput,setChatInput]=useState('');
   const [chatMessages,setChatMessages]=useState<ChatMessage[]>([]);
   const [chatExtracted,setChatExtracted]=useState<ExtractedRecord|null>(null);
@@ -236,6 +244,12 @@ export default function App(){
         .then(rows=>{setRecords(rows);setReady(true);})
         .catch(()=>{setRecords(loadLocal());setReady(true);});
     }
+  },[session]);
+
+  // Load health card
+  useEffect(()=>{
+    if(!session||localStorage.getItem('storage_mode')==='device') return;
+    fetchHealthCard().then(card=>{setHealthCard(card);setHcLoaded(true);}).catch(()=>setHcLoaded(true));
   },[session]);
 
   // Chat scroll
@@ -295,10 +309,42 @@ export default function App(){
     setChatDate(date);
     setChatStep('greeting');setChatInput('');setDraft(null);setChatPhotos([]);setShowSource(false);
     setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');
+    setHcDraft(null);
+    // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
+    const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
+    setChatMode(mode);
     setChatOpen(true);
   };
 
   const closeChat=()=>{setChatOpen(false);};
+
+  // 건강카드 추출 API 호출
+  const extractHealthCard=async(text:string)=>{
+    const res=await fetch('/api/health-card',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text}),
+    });
+    if(!res.ok) throw new Error('건강카드 추출 오류');
+    return res.json() as Promise<HealthCard>;
+  };
+
+  // 건강카드 모드 전송
+  const handleHealthCardSend=useCallback(async(text:string)=>{
+    if(!text.trim()||chatBusy) return;
+    const userMsg:ChatMessage={role:'user',content:text.trim()};
+    setChatMessages(m=>[...m,userMsg]);
+    setChatInput('');setChatBusy(true);setChatError('');
+    try{
+      const extracted=await extractHealthCard(text.trim());
+      setHcDraft(extracted);
+      setChatStep('preview');
+    }catch(e:any){
+      setChatError(e.message||'오류가 발생했어요. 다시 시도해주세요.');
+    }finally{
+      setChatBusy(false);
+    }
+  },[chatBusy]);
 
   // Send message → Gemini
   const handleSend=useCallback(async(text:string)=>{
@@ -341,6 +387,13 @@ export default function App(){
 
   // Confirm save
   const handleConfirm=()=>{
+    // 건강카드 모드
+    if(chatMode==='healthcard'&&hcDraft){
+      upsertHealthCard(hcDraft)
+        .then(()=>{setHealthCard(hcDraft);setChatOpen(false);setSnackbar('기본 건강카드를 등록했어요!');})
+        .catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
+      return;
+    }
     if(!draft)return;
     if(saveRecord(draft)){
       setChatOpen(false);
@@ -1195,12 +1248,20 @@ export default function App(){
             <div style={{position:'relative',paddingLeft:8}}>
               <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
               <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
-                <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>진료 내용을 편하게 말해줘요</span>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'진료, 증상, 지난 기억 모두 괜찮아요.\n날짜를 몰라도 기록할 수 있어요.'}</span>
+                {chatMode==='healthcard'
+                  ?<>
+                    <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>기본 건강카드를 먼저 만들어요</span>
+                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'부작용 약, 알레르기, 복용 중인 약을\n생각나는 대로 편하게 말해줘요.\n생각나는 것만 말해도 괜찮아요.'}</span>
+                  </>
+                  :<>
+                    <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>진료 내용을 편하게 말해줘요</span>
+                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'진료, 증상, 지난 기억 모두 괜찮아요.\n날짜를 몰라도 기록할 수 있어요.'}</span>
+                  </>
+                }
               </div>
             </div>
-            {/* Starter chips */}
-            {STARTERS.map(chip=>(
+            {/* Starter chips — record 모드만 */}
+            {chatMode==='record'&&STARTERS.map(chip=>(
               <button key={chip} onClick={()=>handleSend(chip)}
                 style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
                   backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
@@ -1241,8 +1302,36 @@ export default function App(){
           )}
         </>}
 
+        {/* ── 건강카드 Preview ───────────────────────── */}
+        {chatStep==='preview'&&chatMode==='healthcard'&&hcDraft&&<>
+          <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>이걸 기본 건강카드로 등록할게요!</span>
+          <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline-variant)',overflow:'hidden'}}>
+            {[
+              {label:'복용 중인 약',items:hcDraft.medications},
+              {label:'알레르기',items:hcDraft.allergies},
+              {label:'진단·부작용',items:hcDraft.conditions},
+            ].map(({label,items},i)=>(
+              <div key={label}>
+                {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)'}}/>}
+                <div style={{padding:'12px 16px',display:'flex',gap:12,alignItems:'flex-start'}}>
+                  <span style={{fontSize:13,fontWeight:500,color:'var(--color-on-surface-muted)',width:84,flexShrink:0,paddingTop:2}}>{label}</span>
+                  <span style={{fontSize:15,lineHeight:'22px',color:items.length?'var(--color-on-surface)':'var(--color-on-surface-muted)'}}>
+                    {items.length?items.join(', '):'없음'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <RecordReviewActions
+            onCancel={()=>{setHcDraft(null);setChatStep('greeting');}}
+            onEdit={()=>{}}
+            onConfirm={handleConfirm}
+          />
+          <span style={{fontSize:13,color:'var(--color-on-surface-muted)',lineHeight:'19px'}}>나중에 건강카드 탭에서 직접 수정할 수 있어요.</span>
+        </>}
+
         {/* ── Preview & Edit ─────────────────────────── */}
-        {(chatStep==='preview'||chatStep==='edit')&&draft&&<>
+        {(chatStep==='preview'||chatStep==='edit')&&chatMode==='record'&&draft&&<>
           <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>이렇게 기록할까요?</span>
           <RecordPreview
             title={draft.title||'건강 기록'}
@@ -1310,10 +1399,10 @@ export default function App(){
       <ChatComposerFilled
         value={chatInput}
         onChange={setChatInput}
-        onSend={handleSend}
+        onSend={chatMode==='healthcard'?handleHealthCardSend:handleSend}
         onAdd={()=>fileRef.current?.click()}
         onMic={()=>setSnackbar('음성 입력은 다음 버전에서 지원해요.')}
-        hint={chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
+        hint={chatMode==='healthcard'?'부작용 약, 알레르기, 복용 중인 약':chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
       />
     </div>
