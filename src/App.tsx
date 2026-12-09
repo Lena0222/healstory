@@ -1,4 +1,4 @@
-import React,{useState,useEffect,useRef} from 'react';
+import React,{useState,useEffect,useRef,useCallback} from 'react';
 import {RecordItem,Category,categories,key,iso,dateLabel,blank,parseEntry} from './model';
 import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
   ChatComposerFilled,
@@ -8,6 +8,8 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
+import {sendChat} from './lib/gemini';
+import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -188,6 +190,11 @@ export default function App(){
   const [chatOpen,setChatOpen]=useState(false);
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
   const [chatInput,setChatInput]=useState('');
+  const [chatMessages,setChatMessages]=useState<ChatMessage[]>([]);
+  const [chatExtracted,setChatExtracted]=useState<ExtractedRecord|null>(null);
+  const [chatQuestion,setChatQuestion]=useState<string|null>(null);
+  const [chatBusy,setChatBusy]=useState(false);
+  const [chatError,setChatError]=useState('');
   const [draft,setDraft]=useState<RecordItem|null>(null);
   const [chatDate,setChatDate]=useState(today);
   const [chatPhotos,setChatPhotos]=useState<RecordItem['photos']>([]);
@@ -287,18 +294,50 @@ export default function App(){
   const openChat=(date=today)=>{
     setChatDate(date);
     setChatStep('greeting');setChatInput('');setDraft(null);setChatPhotos([]);setShowSource(false);
+    setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');
     setChatOpen(true);
   };
 
   const closeChat=()=>{setChatOpen(false);};
 
-  // Send message
-  const handleSend=(text:string)=>{
-    if(!text.trim())return;
-    const parsed=parseEntry(text.trim(),chatDate,chatPhotos);
-    setDraft({...parsed,photos:chatPhotos});
-    setChatStep('preview');setChatInput('');setShowSource(false);
-  };
+  // Send message → Gemini
+  const handleSend=useCallback(async(text:string)=>{
+    if(!text.trim()||chatBusy)return;
+    const userMsg:ChatMessage={role:'user',content:text.trim()};
+    const nextMessages=[...chatMessages,userMsg];
+    setChatMessages(nextMessages);
+    setChatInput('');setChatBusy(true);setChatError('');
+    try{
+      const res=await sendChat(nextMessages);
+      setChatExtracted(res.extracted);
+      setChatQuestion(res.question);
+      if(!res.question){
+        // 추출 완료 — preview 단계로
+        const item:RecordItem={
+          id:crypto.randomUUID(),
+          date:res.extracted.date||'',
+          dateNote:res.extracted.date_note||'',
+          category:res.extracted.category||'일상·증상',
+          title:res.extracted.title||'',
+          hospital:res.extracted.hospital||'',
+          body:res.extracted.body||'',
+          original:text.trim(),
+          cost:res.extracted.cost||'',
+          planned:res.extracted.planned??false,
+          photos:chatPhotos,
+        };
+        setDraft(item);
+        setChatStep('preview');
+      } else {
+        // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
+        setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
+      }
+    }catch(e:any){
+      setChatError(e.message||'오류가 발생했어요. 다시 시도해주세요.');
+    }finally{
+      setChatBusy(false);
+    }
+  },[chatMessages,chatBusy,chatPhotos]);
 
   // Confirm save
   const handleConfirm=()=>{
@@ -1149,38 +1188,57 @@ export default function App(){
       {/* Scroll area */}
       <div style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
 
-        {/* ── Greeting ───────────────────────────────── */}
+        {/* ── Greeting / AI 대화 ─────────────────────── */}
         {chatStep==='greeting'&&<>
-          {/* AI guide bubble */}
-          <div style={{position:'relative',paddingLeft:8}}>
-            <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
-            <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
-              <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>오늘의 몸 상태를 남겨보세요</span>
-              <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)',whiteSpace:'pre-line'}}>{'진료, 몸의 변화, 지난 기억까지\n정확한 날짜를 몰라도 괜찮아요.'}</span>
+          {/* AI 첫 안내 bubble */}
+          {chatMessages.length===0&&<>
+            <div style={{position:'relative',paddingLeft:8}}>
+              <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
+              <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
+                <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>진료 내용을 편하게 말해줘요</span>
+                <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'진료, 증상, 지난 기억 모두 괜찮아요.\n날짜를 몰라도 기록할 수 있어요.'}</span>
+              </div>
             </div>
-          </div>
-          {/* Prompt */}
-          <span style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)'}}>어떤 기록을 남길까요?</span>
-          {/* Starter chips */}
-          {STARTERS.map(chip=>(
-            <button key={chip} onClick={()=>handleSend(chip)}
-              style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
-                backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
-                borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
-                fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-              {chip}
-            </button>
+            {/* Starter chips */}
+            {STARTERS.map(chip=>(
+              <button key={chip} onClick={()=>handleSend(chip)}
+                style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
+                  backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
+                  borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
+                  fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                {chip}
+              </button>
+            ))}
+          </>}
+
+          {/* 대화 메시지 목록 */}
+          {chatMessages.map((msg,i)=>(
+            <div key={i} style={{display:'flex',justifyContent:msg.role==='user'?'flex-end':'flex-start'}}>
+              <div style={{
+                maxWidth:'80%',padding:'10px 14px',borderRadius:16,
+                backgroundColor:msg.role==='user'?'var(--color-primary)':'var(--color-chat-reply)',
+                color:msg.role==='user'?'white':'var(--color-on-surface)',
+                fontSize:15,lineHeight:'22px',fontWeight:400,whiteSpace:'pre-wrap',
+              }}>
+                {msg.content}
+              </div>
+            </div>
           ))}
-          {/* Reassurance */}
-          <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-            질문에 모두 답하지 않아도 기록할 수 있어요.
-          </span>
-          {/* Date selector */}
-          <div style={{display:'flex',alignItems:'center',gap:4}}>
-            <input type="date" value={chatDate} onChange={e=>setChatDate(e.target.value)}
-              style={{border:'none',background:'none',fontSize:12,color:'var(--color-on-surface-muted)',cursor:'pointer',fontFamily:'inherit'}}/>
-            <span style={{fontSize:12,color:'var(--color-on-surface-muted)'}}>날짜를 선택할 수 있어요</span>
-          </div>
+
+          {/* AI 로딩 */}
+          {chatBusy&&(
+            <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--color-on-surface-muted)',fontSize:14}}>
+              <div style={{width:8,height:8,borderRadius:'50%',backgroundColor:'var(--color-primary)',animation:'spin 1s linear infinite'}}/>
+              정리하는 중...
+            </div>
+          )}
+
+          {/* 오류 */}
+          {chatError&&(
+            <div style={{backgroundColor:'var(--color-error-container)',borderRadius:12,padding:12,fontSize:14,color:'var(--color-on-error-container)'}}>
+              {chatError}
+            </div>
+          )}
         </>}
 
         {/* ── Preview & Edit ─────────────────────────── */}
