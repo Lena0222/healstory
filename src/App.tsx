@@ -177,6 +177,8 @@ export default function App(){
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
   const [commonInfoOpen,setCommonInfoOpen]=useState(false);
+  const [hcEditInput,setHcEditInput]=useState<Record<string,string>>({medications:'',allergies:'',conditions:''});
+  const [hcSaving,setHcSaving]=useState(false);
 
   // Profile sub-screens
   const [dataManagementOpen,setDataManagementOpen]=useState(false);
@@ -947,57 +949,68 @@ export default function App(){
   };
 
   // ── 공통 건강 정보 Overlay ────────────────────────────────────
-  // Figma: 169:3939
+  const addHcItem=(field:keyof typeof healthCard)=>{
+    const val=hcEditInput[field].trim();
+    if(!val)return;
+    if(healthCard[field].includes(val)){setSnackbar('이미 있는 항목이에요.');return;}
+    const updated={...healthCard,[field]:[...healthCard[field],val]};
+    setHcEditInput(p=>({...p,[field]:''}));
+    setHealthCard(updated);
+    setHcSaving(true);
+    upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.')).finally(()=>setHcSaving(false));
+  };
+  const removeHcItem=(field:keyof typeof healthCard,idx:number)=>{
+    const updated={...healthCard,[field]:healthCard[field].filter((_:string,i:number)=>i!==idx)};
+    setHealthCard(updated);
+    upsertHealthCard(updated).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
+  };
+
+  const HcEditSection=({field,label,glyph,placeholder}:{field:keyof typeof healthCard;label:string;glyph:string;placeholder:string})=>(
+    <div style={hcCard}>
+      <HcHeader glyph={glyph} section={label} status={healthCard[field].length?`${healthCard[field].length}개`:'없음'}/>
+      {healthCard[field].length>0&&(
+        <div style={{display:'flex',flexDirection:'column',gap:8}}>
+          {healthCard[field].map((item:string,i:number)=>(
+            <div key={i} style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface-container)',borderRadius:10,padding:'8px 12px'}}>
+              <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{item}</span>
+              <button onClick={()=>removeHcItem(field,i)}
+                style={{border:'none',background:'none',cursor:'pointer',padding:4,display:'flex',alignItems:'center',WebkitTapHighlightColor:'transparent'}}>
+                {sym('close',18,'var(--color-on-surface-muted)')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div style={{display:'flex',gap:8}}>
+        <input
+          value={hcEditInput[field]}
+          onChange={e=>setHcEditInput(p=>({...p,[field]:e.target.value}))}
+          onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addHcItem(field);}}}
+          placeholder={placeholder}
+          style={{flex:1,height:44,padding:'0 12px',borderRadius:10,border:'1px solid var(--color-outline)',
+            fontSize:15,fontFamily:'inherit',outline:'none',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)'}}
+        />
+        <button onClick={()=>addHcItem(field)}
+          style={{height:44,padding:'0 16px',borderRadius:10,border:'none',backgroundColor:'var(--color-primary)',
+            color:'white',fontSize:15,fontWeight:500,cursor:'pointer',fontFamily:'inherit',flexShrink:0}}>
+          추가
+        </button>
+      </div>
+    </div>
+  );
+
   const CommonInfoOverlay=()=>(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="공통 건강 정보" onNavigate={()=>setCommonInfoOpen(false)}/>
+      <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>setCommonInfoOpen(false)}/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
-          <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>어느 진료과에서도 함께 알려주세요</span>
-
-          {/* 병력 요약 */}
-          <div style={hcCard}>
-            <HcHeader glyph="clinical_notes" section="주요 병력" status="추적 관찰" hi/>
-            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>장기 치료 이력</span>
-            <HcDivider/>
-            <HcEventRow e={{dates:'2024\n02',title:'진단',subtitle:'진단 시점 · 2024년 2월'}}/>
-            <HcEventRow e={{dates:'2024\n03.12',title:'치료 시작',subtitle:'수술 범위 · 본인 기록'}}/>
-            <HcBtn label="전체 치료 이력"/>
-          </div>
-
-          {/* 복용약 */}
-          <div style={hcCard}>
-            <HcHeader glyph="medication" section="현재 복용약" status="복용 중" hi/>
-            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>약 이름을 확인해 주세요</span>
-            <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>용량·복용 시간도 아직 미확인이에요.</span>
-            <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:12,padding:12,display:'flex',alignItems:'center',gap:8}}>
-              {sym('description',24,'var(--color-primary)')}
-              <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface)',flex:1}}>약봉지·처방전으로 확인</span>
-            </div>
-            <HcDivider/>
-            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>예시 내과 · 2026. 9. 18. 등록</span>
-            <HcBtn label="약 정보 보완하기"/>
-          </div>
-
-          {/* 약 반응 */}
-          <div style={hcCard}>
-            <HcHeader glyph="chat_bubble" section="약 복용 후 불편감" status="본인 경험"/>
-            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>복용 후 속쓰림</span>
-            <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:12,padding:16}}>
-              <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>{"\"약을 먹은 뒤 속이 쓰렸어요.\""}</span>
-            </div>
-            <span style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)'}}>관련 약 · 이름 미확인</span>
-            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>확정된 약 알레르기와 구분해 보관해요.</span>
-            <HcBtn label="경험 기록 보기"/>
-          </div>
-
-          {/* 기록 원문 */}
-          <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:'var(--radius-lg)',padding:16,display:'flex',flexDirection:'column',gap:12}}>
-            <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>기록 원문</span>
-            <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface)'}}>{"\"2024년 2월 이후 치료 중이에요. 지금은 추적 검사 중이고 약 한 가지 복용 중. 약 이름이랑 용량은 약봉지 보고 적어야겠다. 예전에 소염제 먹고 속이 쓰렸는데 어떤 약인지는 기억이 안 난다.\""}</span>
-            <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 10. 10. 직접 입력 · 가상 예시</span>
-          </div>
-
+          <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            어느 진료과를 가더라도 의사에게 알려야 할 정보예요.
+            {hcSaving&&' · 저장 중...'}
+          </span>
+          <HcEditSection field="medications" label="현재 복용약" glyph="medication" placeholder="약 이름 입력"/>
+          <HcEditSection field="allergies" label="알레르기" glyph="warning" placeholder="알레르기 항목 입력"/>
+          <HcEditSection field="conditions" label="진단·부작용" glyph="clinical_notes" placeholder="진단명 또는 부작용 입력"/>
           <HcBtn label="건강카드로 돌아가기" onClick={()=>setCommonInfoOpen(false)}/>
         </div>
       </div>
