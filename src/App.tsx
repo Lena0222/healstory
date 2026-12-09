@@ -199,6 +199,7 @@ export default function App(){
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
   const [chatMode,setChatMode]=useState<'record'|'healthcard'>('record');
   const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
+  const [newMedSuggestion,setNewMedSuggestion]=useState<string[]>([]);
   const [chatInput,setChatInput]=useState('');
   const [chatMessages,setChatMessages]=useState<ChatMessage[]>([]);
   const [chatExtracted,setChatExtracted]=useState<ExtractedRecord|null>(null);
@@ -311,7 +312,7 @@ export default function App(){
     setChatDate(date);
     setChatStep('greeting');setChatInput('');setDraft(null);setChatPhotos([]);setShowSource(false);
     setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');
-    setHcDraft(null);
+    setHcDraft(null);setNewMedSuggestion([]);
     // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
     const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
     setChatMode(mode);
@@ -360,6 +361,9 @@ export default function App(){
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
       if(!res.question){
+        // 새 약 중 건강카드에 없는 것만 필터
+        const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
+        setNewMedSuggestion(newMeds);
         // 추출 완료 — preview 단계로
         const item:RecordItem={
           id:crypto.randomUUID(),
@@ -1363,6 +1367,35 @@ export default function App(){
               <RecordEditField label="날짜" value={draft.date} onChange={v=>setDraft({...draft,date:v})} type="date"/>
               <RecordEditField label="병원" value={draft.hospital} placeholder="병원명 입력" onChange={v=>setDraft({...draft,hospital:v})}/>
               <RecordEditField label="금액" value={draft.cost} placeholder="원 단위 숫자" onChange={v=>setDraft({...draft,cost:v})} type="number"/>
+            </div>
+          )}
+
+          {/* 새 복용약 건강카드 추가 제안 */}
+          {newMedSuggestion.length>0&&(
+            <div style={{backgroundColor:'var(--color-primary-container)',borderRadius:12,padding:16,display:'flex',flexDirection:'column',gap:10}}>
+              <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-primary-container)'}}>
+                복용약 카드에 추가할까요?
+              </span>
+              <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+                {newMedSuggestion.map(med=>(
+                  <div key={med} style={{display:'flex',alignItems:'center',gap:6,backgroundColor:'var(--color-surface)',borderRadius:9999,padding:'4px 12px'}}>
+                    <span style={{fontSize:14,color:'var(--color-on-surface)'}}>{med}</span>
+                    <button onClick={()=>{
+                      const updated={...healthCard,medications:[...healthCard.medications,med]};
+                      setHealthCard(updated);
+                      upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
+                      setNewMedSuggestion(p=>p.filter(m=>m!==med));
+                      setSnackbar(`${med}을(를) 복용약에 추가했어요.`);
+                    }} style={{border:'none',background:'none',cursor:'pointer',padding:0,display:'flex'}}>
+                      {sym('add',16,'var(--color-primary)')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button onClick={()=>setNewMedSuggestion([])}
+                style={{alignSelf:'flex-start',border:'none',background:'none',cursor:'pointer',fontSize:13,color:'var(--color-on-surface-muted)',fontFamily:'inherit',padding:0}}>
+                괜찮아요
+              </button>
             </div>
           )}
 
