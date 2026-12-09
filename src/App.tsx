@@ -698,9 +698,17 @@ export default function App(){
             style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
             {symIcon('chevron_left',24)}
           </button>
-          <span style={{flex:1,textAlign:'center',fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>
-            {month.getFullYear()}년 {month.getMonth()+1}월
-          </span>
+          <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>
+            <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>
+              {month.getFullYear()}년 {month.getMonth()+1}월
+            </span>
+            {(calDate!==today||month.getFullYear()!==now.getFullYear()||month.getMonth()!==now.getMonth())&&(
+              <button onClick={()=>{setCalDate(today);setMonth(new Date(now.getFullYear(),now.getMonth(),1));}}
+                style={{height:24,padding:'0 8px',borderRadius:9999,border:'1px solid var(--color-outline-variant)',background:'none',fontSize:12,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',flexShrink:0}}>
+                오늘
+              </button>
+            )}
+          </div>
           <button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}
             style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
             {symIcon('chevron_right',24)}
@@ -724,19 +732,26 @@ export default function App(){
               {week.map(({date,inMonth,day})=>{
                 const recs=filtRecs.filter(r=>r.date===date);
                 const isToday=date===today;
+                const isSelected=date===calDate;
                 const dayOfWeek=new Date(date+'T12:00:00').getDay();
                 return(
-                  <button key={date} onClick={()=>setCalDate(date)}
+                  <button key={date} onClick={()=>{
+                    setCalDate(date);
+                    if(!inMonth){
+                      const d=new Date(date+'T12:00:00');
+                      setMonth(new Date(d.getFullYear(),d.getMonth(),1));
+                    }
+                  }}
                     style={{flex:1,display:'flex',flexDirection:'column',border:'none',cursor:'pointer',padding:0,
                       opacity:inMonth?1:0.45,
-                      backgroundColor:isToday?'var(--color-primary-soft)':'transparent',
-                      borderTop:isToday?'2px solid var(--color-primary)':'2px solid transparent',
+                      backgroundColor:isToday&&!isSelected?'var(--color-primary-soft)':isSelected?'var(--color-secondary-container)':'transparent',
+                      borderTop:isSelected?'2px solid var(--color-secondary)':isToday?'2px solid var(--color-primary)':'2px solid transparent',
                       overflow:'hidden',WebkitTapHighlightColor:'transparent'}}>
                     {/* Solar date */}
                     <div style={{height:48,paddingTop:4,display:'flex',justifyContent:'center'}}>
                       <span style={{fontSize:16,lineHeight:'24px',
-                        fontWeight:isToday?700:400,
-                        color:isToday?'var(--color-primary)':dayOfWeek===0?'var(--color-secondary)':dayOfWeek===6?'var(--color-category-thyroid)':'var(--color-on-surface)',
+                        fontWeight:(isToday||isSelected)?700:400,
+                        color:isSelected?'var(--color-secondary)':isToday?'var(--color-primary)':dayOfWeek===0?'var(--color-secondary)':dayOfWeek===6?'var(--color-category-thyroid)':'var(--color-on-surface)',
                       }}>{day}</span>
                     </div>
                     {/* Event pills */}
