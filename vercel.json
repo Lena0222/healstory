@@ -1,10 +1,5 @@
 {
   "buildCommand": "node build.cjs",
   "outputDirectory": "dist",
-  "framework": null,
-  "functions": {
-    "api/**/*.js": {
-      "runtime": "@vercel/node@3"
-    }
-  }
+  "framework": null
 }
