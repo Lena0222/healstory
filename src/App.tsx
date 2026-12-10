@@ -39,7 +39,7 @@ const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.React
 );
 
 // ── Layout shells ─────────────────────────────────────────────
-const shell:React.CSSProperties={maxWidth:390,margin:'0 auto',minHeight:'100vh',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
+const shell:React.CSSProperties={width:'100%',maxWidth:390,margin:'0 auto',minHeight:'100vh',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
 const scrollArea:React.CSSProperties={flex:1,overflowY:'auto',paddingBottom:160};
 const fixedBottom:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,zIndex:40};
 const fabWrap:React.CSSProperties={position:'fixed',bottom:96,right:'max(16px, calc(50% - 195px + 16px))',zIndex:41,display:'flex',flexDirection:'column',alignItems:'flex-end'};
@@ -751,7 +751,7 @@ export default function App(){
         </div>
 
         {/* DOW header */}
-        <div style={{display:'flex',backgroundColor:'var(--color-elevated-surface)',height:20}}>
+        <div style={{display:'flex',width:'100%',backgroundColor:'var(--color-elevated-surface)',height:20}}>
           {DOW.map((d,i)=>(
             <div key={d} style={{flex:1,textAlign:'center',fontSize:12,lineHeight:'20px',fontWeight:400,
               color:i===0?'var(--color-secondary)':i===6?'var(--color-category-thyroid)':'var(--color-on-surface-variant)'}}>
@@ -761,9 +761,9 @@ export default function App(){
         </div>
 
         {/* Calendar grid */}
-        <div style={{backgroundColor:'var(--color-elevated-surface)'}}>
+        <div style={{width:'100%',backgroundColor:'var(--color-elevated-surface)'}}>
           {weeks.map((week,wi)=>(
-            <div key={wi} style={{display:'flex',borderTop:'1px solid var(--color-surface-container)',height:112}}>
+            <div key={wi} style={{display:'flex',width:'100%',borderTop:'1px solid var(--color-surface-container)',height:112}}>
               {week.map(({date,inMonth,day})=>{
                 const recs=filtRecs.filter(r=>r.date===date);
                 const isToday=date===today;
