@@ -148,8 +148,11 @@ export default function App(){
   const today=isoDate(now);
 
   // Auth
+  const FIRST_RUN_KEY='healstory.first_run.done';
   const [session,setSession]=useState<Session|null|undefined>(undefined);
-  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'|'forgot'>('onboarding');
+  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'|'forgot'>(
+    ()=>localStorage.getItem('healstory.first_run.done')?'login':'onboarding'
+  );
   const [onboardIdx,setOnboardIdx]=useState(0);
   const [authEmail,setAuthEmail]=useState('');
   const [authPassword,setAuthPassword]=useState('');
@@ -255,6 +258,9 @@ export default function App(){
         .catch(()=>{setRecords(loadLocal());setReady(true);});
     }
   },[session]);
+
+  // Mark first run done when session becomes valid
+  useEffect(()=>{if(session)localStorage.setItem(FIRST_RUN_KEY,'1');},[session]);
 
   // Load health card
   useEffect(()=>{
@@ -1671,7 +1677,7 @@ export default function App(){
           </div>
         </button>
         {/* Device only */}
-        <button onClick={()=>{localStorage.setItem('storage_mode','device');setSession(null);}}
+        <button onClick={()=>{localStorage.setItem('storage_mode','device');localStorage.setItem(FIRST_RUN_KEY,'1');setSession(null);}}
           style={{textAlign:'left',border:'1.5px solid var(--color-outline-variant)',borderRadius:16,padding:20,background:'var(--color-surface-container)',cursor:'pointer',display:'flex',gap:16,alignItems:'flex-start',fontFamily:'inherit'}}>
           <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:28,lineHeight:'28px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',color:'var(--color-on-surface-variant)',flexShrink:0,marginTop:2}}>smartphone</span>
           <div>
