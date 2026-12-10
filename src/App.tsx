@@ -10,7 +10,7 @@ import type {Session} from '@supabase/supabase-js';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
 import {fetchHealthCard,upsertHealthCard,isEmptyCard} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
-import {sendChat} from './lib/gemini';
+import {sendChat,extractHealthCard} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 import {uploadPhoto} from './lib/storage';
 
@@ -351,17 +351,6 @@ export default function App(){
   };
 
   const closeChat=()=>{setChatOpen(false);};
-
-  // 건강카드 추출 API 호출
-  const extractHealthCard=async(text:string)=>{
-    const res=await fetch('/api/health-card',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text}),
-    });
-    if(!res.ok) throw new Error('건강카드 추출 오류');
-    return res.json() as Promise<HealthCard>;
-  };
 
   // 건강카드 모드 전송
   const handleHealthCardSend=useCallback(async(text:string)=>{
