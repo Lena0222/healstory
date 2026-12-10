@@ -58,7 +58,7 @@ export function TopAppBar({type='Root', title='Healstory', onNavigate, onAction,
       }}
     >
       {!isRoot && <IconBtn sym={type === 'Back' ? 'arrow_back' : 'close'} label={type === 'Back' ? '뒤로가기' : '닫기'} onPress={onNavigate}/>}
-      <span style={{flex:isRoot?1:0,width:isRoot?undefined:224,fontSize:18,lineHeight:'26px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+      <span style={{flex:1,fontSize:18,lineHeight:'26px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
         {title}
       </span>
       {trailingLabel ? (

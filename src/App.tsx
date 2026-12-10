@@ -1125,7 +1125,7 @@ export default function App(){
     const newRecordStorage=isCloud?'클라우드 저장':'이 기기에 저장';
     const oldRecordStorage=isCloud?'이 기기에 저장':'-';
     return(
-      <div style={scrollArea}>
+      <div style={{...scrollArea,backgroundColor:'#ffffff'}}>
         <div style={{display:'flex',flexDirection:'column',gap:0,padding:'0 16px 32px'}}>
 
           {/* 프로필 요약 카드 */}
@@ -1154,14 +1154,14 @@ export default function App(){
           {/* 기록 관리 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
           <div style={{marginBottom:24}}>
-            <PRow title="기기 기록 옮기기" subtitle="옮길 기록을 직접 선택해요" onClick={()=>{}}/>
+            <PRow title="기기 기록 옮기기" onClick={()=>{}}/>
             <PRow title="내 데이터 관리" onClick={()=>setDataManagementOpen(true)}/>
           </div>
 
           {/* 고객지원 및 정책 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>고객지원 및 정책</div>
           <div style={{marginBottom:24}}>
-            <PRow title="고객센터" subtitle="자주 묻는 질문과 문의" onClick={()=>setSupportOpen(true)}/>
+            <PRow title="고객센터" onClick={()=>setSupportOpen(true)}/>
             <PRow title="개인정보처리방침" onClick={()=>{}}/>
             <PRow title="이용약관" onClick={()=>{}}/>
             <PRow title="오픈소스 라이선스" onClick={()=>{}}/>
@@ -1918,7 +1918,7 @@ export default function App(){
   };
 
   // ── TopAppBar title by screen ──────────────────────────────
-  const screenTitle:Record<Screen,string>={home:'Healstory',calendar:'캘린더',healthcard:'건강카드',profile:'프로필'};
+  const screenTitle:Record<Screen,string>={home:'Healstory',calendar:'캘린더',healthcard:'건강카드',profile:'MY'};
   const showFab=screen==='home'||screen==='calendar'||screen==='healthcard';
 
   // ── Auth gate ──────────────────────────────────────────────
@@ -1949,8 +1949,6 @@ export default function App(){
       {/* Top app bar */}
       <div style={{position:'sticky',top:0,zIndex:30}}>
         <TopAppBar type="Root" title={screenTitle[screen]}
-          trailingLabel={screen==='healthcard'&&records.length>0?'병력·약':undefined}
-          onTrailing={screen==='healthcard'?()=>setCommonInfoOpen(true):undefined}
           actionIcon={screen==='calendar'?'tune':undefined}
           onAction={screen==='calendar'?()=>setCalCatExpanded(e=>!e):undefined}
         />
