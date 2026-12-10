@@ -142,6 +142,21 @@ const ONBOARDING=[
   {icon:'id_card',title:'언제든 꺼내보는\n건강카드',desc:'자주 쓰는 약, 알레르기,\n만성 질환을 한 장에 담아요'},
 ];
 
+// ── Floating label input ───────────────────────────────────────
+function FloatInput({label,hint,type,value,onChange,autoComplete}:{label:string;hint?:string;type:string;value:string;onChange:(v:string)=>void;autoComplete?:string}){
+  const hasVal=value.length>0;
+  return(
+    <div style={{position:'relative',width:'100%',height:56,borderRadius:4,border:'1px solid #909090',boxSizing:'border-box'}}>
+      <label style={{position:'absolute',left:16,top:hasVal?7:18,fontSize:hasVal?12:16,lineHeight:hasVal?'16px':'20px',color:'#909090',transition:'all .15s',pointerEvents:'none',fontFamily:'inherit'}}>
+        {hasVal?label:(hint||label)}
+      </label>
+      <input type={type} value={value} autoComplete={autoComplete}
+        onChange={e=>{onChange(e.target.value);}}
+        style={{position:'absolute',left:0,top:0,width:'100%',height:'100%',border:'none',background:'transparent',padding:hasVal?'22px 16px 6px':'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'}}/>
+    </div>
+  );
+}
+
 // ── Main App ───────────────────────────────────────────────────
 export default function App(){
   const [now]=useState(()=>new Date());
@@ -1613,49 +1628,46 @@ export default function App(){
   };
 
   // ── Auth screens ───────────────────────────────────────────
-  const authInput:React.CSSProperties={width:'100%',height:56,borderRadius:12,border:'1.5px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface-container)',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
-  const authPrimaryBtn:React.CSSProperties={width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
-  const authGhostBtn:React.CSSProperties={...authPrimaryBtn,backgroundColor:'transparent',color:'var(--color-primary)',border:'1.5px solid var(--color-primary)'};
+  const authInput:React.CSSProperties={width:'100%',height:56,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
+  const authPrimaryBtn:React.CSSProperties={position:'absolute',left:16,width:358,height:48,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
+  const authGhostBtn:React.CSSProperties={...authPrimaryBtn,backgroundColor:'transparent',color:'var(--color-on-surface)',border:'1px solid #909090'};
+
+  const ONBOARDING_SLIDES=[
+    {img:'/assets/onboarding_1.png',title:'내 건강 기록, 한 곳에 모아요',desc:'진료·검사·증상을 날짜별로 정리해요',btn:'다음'},
+    {img:'/assets/onboarding_2.png',title:'기억나는 내용만 말해도 돼요',desc:'대화하듯 기록하면 AI가 카테고리와 내용을 정리해요',btn:'다음'},
+    {img:'/assets/onboarding_3.png',title:'내 기록은 나만 볼 수 있어요',desc:'기기에 암호화하여 저장하고,\n광고·마케팅에 사용하지 않아요',btn:'시작하기'},
+  ];
 
   const OnboardingView=()=>{
-    const slide=ONBOARDING[onboardIdx];
-    const isLast=onboardIdx===ONBOARDING.length-1;
+    const slide=ONBOARDING_SLIDES[onboardIdx];
+    const isLast=onboardIdx===ONBOARDING_SLIDES.length-1;
     return(
-      <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
         {/* Skip */}
-        <div style={{display:'flex',justifyContent:'flex-end',paddingTop:16,paddingBottom:8}}>
-          <button onClick={()=>setAuthFlow('storage')} style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'8px 0'}}>
-            건너뛰기
-          </button>
+        <button onClick={()=>setAuthFlow('storage')}
+          style={{position:'absolute',top:52,right:16,background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'4px 8px',zIndex:2}}>
+          건너뛰기
+        </button>
+        {/* Illustration */}
+        <img src={slide.img} alt="" style={{position:'absolute',top:80,left:0,width:390,height:400,objectFit:'cover',pointerEvents:'none'}}/>
+        {/* Title */}
+        <div style={{position:'absolute',top:516,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>
+          {slide.title}
         </div>
-        {/* Illustration area */}
-        <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:32}}>
-          <div style={{width:200,height:200,borderRadius:32,backgroundColor:'var(--color-primary-soft,#E5E9F5)',display:'flex',alignItems:'center',justifyContent:'center'}}>
-            <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:80,lineHeight:'80px',fontWeight:300,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 48',fontStyle:'normal',color:'var(--color-primary)'}}>
-              {slide.icon}
-            </span>
-          </div>
-          <div style={{textAlign:'center',display:'flex',flexDirection:'column',gap:12}}>
-            <div style={{fontSize:26,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)',letterSpacing:-0.5,whiteSpace:'pre-line'}}>
-              {slide.title}
-            </div>
-            <div style={{fontSize:15,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>
-              {slide.desc}
-            </div>
-          </div>
+        {/* Desc */}
+        <div style={{position:'absolute',top:566,left:24,right:24,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>
+          {slide.desc}
         </div>
         {/* Dots */}
-        <div style={{display:'flex',justifyContent:'center',gap:8,marginBottom:32}}>
-          {ONBOARDING.map((_,i)=>(
-            <div key={i} style={{width:i===onboardIdx?20:8,height:8,borderRadius:4,backgroundColor:i===onboardIdx?'var(--color-primary)':'var(--color-outline-variant)',transition:'width .2s'}}/>
+        <div style={{position:'absolute',top:660,left:0,right:0,display:'flex',justifyContent:'center',gap:8}}>
+          {ONBOARDING_SLIDES.map((_,i)=>(
+            <div key={i} style={{width:i===onboardIdx?8:6,height:i===onboardIdx?8:6,borderRadius:'50%',backgroundColor:i===onboardIdx?'var(--color-primary)':'#BDBDBD',transition:'all .2s',alignSelf:'center'}}/>
           ))}
         </div>
         {/* Button */}
-        <button style={authPrimaryBtn} onClick={()=>{
-          if(isLast)setAuthFlow('storage');
-          else setOnboardIdx(i=>i+1);
-        }}>
-          {isLast?'시작하기':'다음'}
+        <button style={{...authPrimaryBtn,top:720}}
+          onClick={()=>{if(isLast)setAuthFlow('storage');else setOnboardIdx(i=>i+1);}}>
+          {slide.btn}
         </button>
       </div>
     );
@@ -1693,45 +1705,56 @@ export default function App(){
   );
 
   const LoginView=()=>(
-    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
-      <button onClick={()=>setAuthFlow('storage')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
-      </button>
-      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>다시 만나서 반가워요</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36}}>이메일과 비밀번호를 입력해주세요</div>
-      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
-        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
-          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
-        <input style={authInput} type="password" placeholder="비밀번호" value={authPassword}
-          onChange={e=>{setAuthPassword(e.target.value);setAuthError('');}} autoComplete="current-password"/>
-        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+      {/* Title */}
+      <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>이메일 로그인</div>
+      <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>이메일과 비밀번호로 로그인해요</div>
+      {/* Email input */}
+      <div style={{position:'absolute',top:172,left:24,right:24}}>
+        <FloatInput label="이메일" type="email" value={authEmail} onChange={v=>{setAuthEmail(v);setAuthError('');}} autoComplete="email"/>
       </div>
-      <div style={{display:'flex',flexDirection:'column',gap:12}}>
-        <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
+      {/* Password input */}
+      <div style={{position:'absolute',top:244,left:24,right:24}}>
+        <FloatInput label="비밀번호" type="password" value={authPassword} onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="current-password"/>
+      </div>
+      {/* Find password link */}
+      <div style={{position:'absolute',top:332,left:24,right:24,display:'flex',justifyContent:'center'}}>
+        <button style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'4px 0'}}
+          onClick={()=>{setAuthError('');setAuthEmail('');setAuthFlow('forgot');}}>
+          아이디 찾기 · 비밀번호 찾기
+        </button>
+      </div>
+      {/* Error */}
+      {authError&&<div style={{position:'absolute',top:364,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      {/* 이메일로 로그인하기 */}
+      <button style={{...authPrimaryBtn,top:376,opacity:authBusy?0.6:1}} disabled={authBusy}
+        onClick={async()=>{
           if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
           setAuthBusy(true);setAuthError('');
           const {error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPassword});
           setAuthBusy(false);
           if(error)setAuthError(error.message==='Invalid login credentials'?'이메일 또는 비밀번호가 올바르지 않아요.':error.message);
         }}>
-          {authBusy?'로그인 중…':'로그인'}
-        </button>
-        <button style={authGhostBtn} onClick={()=>{setAuthError('');setAuthFlow('signup');}}>
-          계정 만들기
-        </button>
-        <div style={{display:'flex',alignItems:'center',gap:12,margin:'4px 0'}}>
-          <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
-          <span style={{fontSize:13,color:'var(--color-on-surface-muted)'}}>또는</span>
-          <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
-        </div>
-        <button style={{...authGhostBtn,display:'flex',alignItems:'center',justifyContent:'center',gap:10,backgroundColor:'var(--color-surface)'}}
-          onClick={()=>supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://health-record-app-three.vercel.app'}})}>
-          <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/><path fill="none" d="M0 0h48v48H0z"/></svg>
-          Google로 계속하기
-        </button>
-        <button style={{background:'none',border:'none',color:'var(--color-on-surface-muted)',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'4px 0',textAlign:'center'}}
-          onClick={()=>{setAuthError('');setAuthEmail('');setAuthFlow('forgot');}}>
-          비밀번호를 잊으셨나요?
+        {authBusy?'로그인 중…':'이메일로 로그인하기'}
+      </button>
+      {/* 또는 divider */}
+      <div style={{position:'absolute',top:440,left:24,right:24,display:'flex',alignItems:'center',gap:12}}>
+        <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
+        <span style={{fontSize:13,color:'var(--color-on-surface-muted)'}}>또는</span>
+        <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
+      </div>
+      {/* Google로 계속하기 */}
+      <button style={{...authGhostBtn,top:480,display:'flex',alignItems:'center',justifyContent:'center',gap:10}}
+        onClick={()=>supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://health-record-app-three.vercel.app'}})}>
+        <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/><path fill="none" d="M0 0h48v48H0z"/></svg>
+        Google로 계속하기
+      </button>
+      {/* 회원가입 */}
+      <div style={{position:'absolute',top:548,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
+        <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>계정이 없으신가요?</span>
+        <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
+          onClick={()=>{setAuthError('');setAuthFlow('signup');}}>
+          회원가입
         </button>
       </div>
     </div>
@@ -1779,28 +1802,31 @@ export default function App(){
   };
 
   const SignupView=()=>signupDone?(
-    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
-      <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+      <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}}
+        style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')}
       </button>
-      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>인증 코드를 입력해주세요</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36,lineHeight:'21px'}}>
-        <b>{authEmail}</b>로 6자리 코드를 보냈어요.<br/>10분 안에 입력해주세요.
+      <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>인증 코드를 입력해주세요</div>
+      <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>
+        <b>{authEmail}</b>로 6자리 코드를 보냈어요. 10분 안에 입력해주세요.
       </div>
-      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
-        <input style={{...authInput,fontSize:28,fontWeight:700,letterSpacing:12,textAlign:'center'}}
+      {/* OTP input */}
+      <div style={{position:'absolute',top:200,left:24,right:24}}>
+        <input
+          style={{width:'100%',height:56,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',fontSize:28,fontWeight:700,letterSpacing:12,textAlign:'center',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'}}
           type="text" inputMode="numeric" maxLength={6} placeholder="000000"
           value={otpInput} onChange={e=>{setOtpInput(e.target.value.replace(/\D/g,''));setOtpError('');}}/>
-        {otpError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{otpError}</div>}
-        <button style={{background:'none',border:'none',color:resendCooldown?'var(--color-on-surface-muted)':'var(--color-primary)',fontSize:14,cursor:resendCooldown?'default':'pointer',fontFamily:'inherit',padding:'4px 0',textAlign:'left'}}
-          disabled={!!resendCooldown} onClick={async()=>{
-            const {error}=await supabase.auth.resend({type:'signup',email:authEmail});
-            if(!error)startResendCooldown();
-          }}>
-          {resendCooldown?`재전송 가능까지 ${resendCooldown}초`:'인증 코드 다시 받기'}
-        </button>
       </div>
-      <button style={{...authPrimaryBtn,opacity:(authBusy||otpInput.length!==6)?0.6:1}}
+      {otpError&&<div style={{position:'absolute',top:268,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{otpError}</div>}
+      <button style={{position:'absolute',top:296,left:24,background:'none',border:'none',color:resendCooldown?'var(--color-on-surface-muted)':'var(--color-primary)',fontSize:14,cursor:resendCooldown?'default':'pointer',fontFamily:'inherit',padding:'4px 0'}}
+        disabled={!!resendCooldown} onClick={async()=>{
+          const {error}=await supabase.auth.resend({type:'signup',email:authEmail});
+          if(!error)startResendCooldown();
+        }}>
+        {resendCooldown?`재전송 가능까지 ${resendCooldown}초`:'인증 코드 다시 받기'}
+      </button>
+      <button style={{...authPrimaryBtn,top:500,opacity:(authBusy||otpInput.length!==6)?0.6:1}}
         disabled={authBusy||otpInput.length!==6}
         onClick={async()=>{
           setAuthBusy(true);setOtpError('');
@@ -1812,36 +1838,49 @@ export default function App(){
       </button>
     </div>
   ):(
-    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
-      <button onClick={()=>setAuthFlow('login')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+      <button onClick={()=>setAuthFlow('login')}
+        style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')}
       </button>
-      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>환영해요</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36}}>이메일로 계정을 만들어요</div>
-      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
-        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
-          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
-        <input style={authInput} type="password" placeholder="비밀번호 (6자 이상)" value={authPassword}
-          onChange={e=>{setAuthPassword(e.target.value);setAuthError('');}} autoComplete="new-password"/>
-        <input style={authInput} type="password" placeholder="비밀번호 확인" value={authConfirm}
-          onChange={e=>{setAuthConfirm(e.target.value);setAuthError('');}} autoComplete="new-password"/>
-        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>회원가입</div>
+      <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>이메일로 계정을 만들어요</div>
+      {/* 이메일 */}
+      <div style={{position:'absolute',top:172,left:24,right:24}}>
+        <FloatInput label="이메일" type="email" value={authEmail} onChange={v=>{setAuthEmail(v);setAuthError('');}} autoComplete="email"/>
       </div>
-      <div style={{display:'flex',flexDirection:'column',gap:12}}>
-        <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
-          if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
-          if(authPassword.length<6){setAuthError('비밀번호는 6자 이상이어야 해요.');return;}
-          if(authPassword!==authConfirm){setAuthError('비밀번호가 일치하지 않아요.');return;}
-          setAuthBusy(true);setAuthError('');
-          const {error}=await supabase.auth.signUp({email:authEmail,password:authPassword});
-          setAuthBusy(false);
-          if(error)setAuthError(error.message);
-          else setSignupDone(true);
-        }}>
-          {authBusy?'가입 중…':'가입하기'}
-        </button>
-        <button style={authGhostBtn} onClick={()=>{setAuthError('');setAuthFlow('login');}}>
-          이미 계정이 있어요
+      {/* 비밀번호 */}
+      <div style={{position:'absolute',top:260,left:24,right:24}}>
+        <FloatInput label="비밀번호" hint="비밀번호 (8자 이상)" type="password" value={authPassword} onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
+      </div>
+      {/* 비밀번호 확인 */}
+      <div style={{position:'absolute',top:348,left:24,right:24}}>
+        <FloatInput label="비밀번호 확인" type="password" value={authConfirm} onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
+      </div>
+      {/* Note */}
+      <div style={{position:'absolute',top:440,left:24,right:24,fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-muted)'}}>
+        이름·전화번호·생년월일은 가입에 필요하지 않아요.
+      </div>
+      {authError&&<div style={{position:'absolute',top:472,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      {/* 다음 버튼 */}
+      <button style={{...authPrimaryBtn,top:500,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
+        if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
+        if(authPassword.length<8){setAuthError('비밀번호는 8자 이상이어야 해요.');return;}
+        if(authPassword!==authConfirm){setAuthError('비밀번호가 일치하지 않아요.');return;}
+        setAuthBusy(true);setAuthError('');
+        const {error}=await supabase.auth.signUp({email:authEmail,password:authPassword});
+        setAuthBusy(false);
+        if(error)setAuthError(error.message);
+        else{startResendCooldown();setSignupDone(true);}
+      }}>
+        {authBusy?'가입 중…':'다음'}
+      </button>
+      {/* 이미 계정이 있나요? */}
+      <div style={{position:'absolute',top:568,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
+        <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>이미 계정이 있나요?</span>
+        <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
+          onClick={()=>{setAuthError('');setAuthFlow('login');}}>
+          로그인
         </button>
       </div>
     </div>
