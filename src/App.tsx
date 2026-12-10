@@ -1108,56 +1108,78 @@ export default function App(){
 
   // ── Profile Screen ──────────────────────────────────────────
   // Figma: 201:3907 — bg=background, scrollable content
-  const ProfileScreen=()=>(
-    <div style={scrollArea}>
-      <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 24px'}}>
+  const PRow=({title,subtitle,onClick,danger}:{title:string;subtitle?:string;onClick?:()=>void;danger?:boolean})=>(
+    <button onClick={onClick} style={{width:'100%',display:'block',background:'none',border:'none',cursor:onClick?'pointer':'default',textAlign:'left',fontFamily:'inherit',padding:'0 8px',position:'relative'}}>
+      <div style={{paddingTop:subtitle?6:13,paddingBottom:subtitle?6:13}}>
+        <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:danger?'var(--color-error)':'#25232a'}}>{title}</div>
+        {subtitle&&<div style={{fontSize:13,lineHeight:'20px',color:'#635f67',marginTop:2}}>{subtitle}</div>}
+      </div>
+      {onClick&&<span style={{position:'absolute',right:0,top:'50%',transform:'translateY(-50%)',fontSize:22,color:'#635f67',lineHeight:1}}>›</span>}
+      <div style={{height:1,backgroundColor:'#ebebeb'}}/>
+    </button>
+  );
 
-        {/* Local storage overview */}
-        <div style={{backgroundColor:'var(--color-primary-container)',borderRadius:'var(--radius-lg)',padding:24,display:'flex',flexDirection:'column',gap:12}}>
-          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-primary)'}}>기기 내 저장</span>
+  const ProfileScreen=()=>{
+    const userEmail=session?.user?.email||'';
+    const isCloud=!!session&&localStorage.getItem('storage_mode')!=='device';
+    const newRecordStorage=isCloud?'클라우드 저장':'이 기기에 저장';
+    const oldRecordStorage=isCloud?'이 기기에 저장':'-';
+    return(
+      <div style={scrollArea}>
+        <div style={{display:'flex',flexDirection:'column',gap:0,padding:'0 16px 32px'}}>
+
+          {/* 프로필 요약 카드 */}
+          <div style={{backgroundColor:'#f3eff8',borderRadius:20,padding:'20px 20px 20px 20px',display:'flex',alignItems:'flex-start',justifyContent:'space-between',marginTop:16,marginBottom:16,position:'relative',overflow:'hidden'}}>
+            <div>
+              <div style={{fontSize:14,fontWeight:500,color:'#64576e',marginBottom:8}}>내 계정</div>
+              <div style={{fontSize:23,fontWeight:700,color:'#25232a',marginBottom:16}}>나의 건강 기록장</div>
+              <div style={{fontSize:14,color:'#514a59'}}>{userEmail||'로그인되지 않음'}</div>
+            </div>
+            <img src="/assets/splash_mascot.png" alt="" style={{width:99,height:92,objectFit:'cover',flexShrink:0,marginLeft:12}}/>
+          </div>
+
+          {/* 저장 위치 카드 */}
+          <div style={{backgroundColor:'#f7f7f7',borderRadius:16,padding:'14px 18px',display:'flex',alignItems:'stretch',marginBottom:24}}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:13,color:'#59575d',marginBottom:6}}>새로 쓰는 기록</div>
+              <div style={{fontSize:17,fontWeight:700,color:'#25232a'}}>{newRecordStorage}</div>
+            </div>
+            <div style={{width:1,backgroundColor:'#d8d7da',margin:'0 4px'}}/>
+            <div style={{flex:1,paddingLeft:14}}>
+              <div style={{fontSize:13,color:'#59575d',marginBottom:6}}>옮기지 않은 기록</div>
+              <div style={{fontSize:17,fontWeight:700,color:'#25232a'}}>{oldRecordStorage}</div>
+            </div>
+          </div>
+
+          {/* 기록 관리 */}
+          <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
+          <div style={{marginBottom:24}}>
+            <PRow title="기기 기록 옮기기" subtitle="옮길 기록을 직접 선택해요" onClick={()=>{}}/>
+            <PRow title="내 데이터 관리" onClick={()=>setDataManagementOpen(true)}/>
+          </div>
+
+          {/* 고객지원 및 정책 */}
+          <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>고객지원 및 정책</div>
+          <div style={{marginBottom:24}}>
+            <PRow title="고객센터" subtitle="자주 묻는 질문과 문의" onClick={()=>setSupportOpen(true)}/>
+            <PRow title="개인정보처리방침" onClick={()=>{}}/>
+            <PRow title="이용약관" onClick={()=>{}}/>
+            <PRow title="오픈소스 라이선스" onClick={()=>{}}/>
+          </div>
+
+          {/* 로그아웃 */}
           <div>
-            <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>내 기록은</div>
-            <div style={{fontSize:24,lineHeight:'32px',fontWeight:700,color:'var(--color-on-surface)'}}>이 기기에 있어요</div>
+            <PRow title="로그아웃" onClick={async()=>{
+              await supabase.auth.signOut();
+              localStorage.removeItem('storage_mode');
+              localStorage.removeItem(FIRST_RUN_KEY);
+              setAuthFlow('login');
+            }}/>
           </div>
-          <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>계정 없이 사용하는 개인 기록장</span>
-        </div>
-
-        {/* My data */}
-        <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
-          <ListItem
-            title="내 데이터 관리"
-            subtitle="저장 위치와 기록 삭제"
-            trailing="Arrow"
-            onClick={()=>setDataManagementOpen(true)}
-          />
-        </div>
-
-        {/* 앱과 서비스 */}
-        <div style={{display:'flex',flexDirection:'column',gap:12}}>
-          <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>앱과 서비스</span>
-          <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
-            {[
-              {title:'개인정보처리방침',onClick:undefined},
-              {title:'이용약관',onClick:undefined},
-              {title:'고객센터 · 문의',onClick:()=>setSupportOpen(true)},
-              {title:'오픈소스 라이선스',onClick:undefined},
-            ].map((item,i)=>(
-              <div key={item.title}>
-                {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
-                <ListItem title={item.title} trailing="Arrow" onClick={item.onClick}/>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Brand footer */}
-        <div style={{padding:'0 8px',display:'flex',flexDirection:'column',gap:4}}>
-          <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-primary)'}}>Healstory</span>
-          <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>나의 건강 기록 · 진료 준비</span>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // ── Data Management Sub-screen ──────────────────────────────
   // Figma: 201:4033 / 203:4231
