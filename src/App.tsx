@@ -160,6 +160,9 @@ export default function App(){
   const [authError,setAuthError]=useState('');
   const [authBusy,setAuthBusy]=useState(false);
   const [signupDone,setSignupDone]=useState(false);
+  const [otpInput,setOtpInput]=useState('');
+  const [otpError,setOtpError]=useState('');
+  const [resendCooldown,setResendCooldown]=useState(0);
 
   // Navigation
   const [screen,setScreen]=useState<Screen>('home');
@@ -1760,15 +1763,42 @@ export default function App(){
     </div>
   );
 
+  const startResendCooldown=()=>{
+    setResendCooldown(60);
+    const tick=setInterval(()=>setResendCooldown(n=>{if(n<=1){clearInterval(tick);return 0;}return n-1;}),1000);
+  };
+
   const SignupView=()=>signupDone?(
-    <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'0 24px',gap:20,textAlign:'center'}}>
-      {sym('mark_email_read',56,'var(--color-primary)')}
-      <div style={{fontSize:22,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.3}}>이메일을 확인해주세요</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'22px'}}>
-        {authEmail}로 인증 메일을 보냈어요.<br/>메일의 링크를 클릭하면 로그인돼요.
+    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
+      <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+      </button>
+      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>인증 코드를 입력해주세요</div>
+      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36,lineHeight:'21px'}}>
+        <b>{authEmail}</b>로 6자리 코드를 보냈어요.<br/>10분 안에 입력해주세요.
       </div>
-      <button style={authGhostBtn} onClick={()=>{setSignupDone(false);setAuthFlow('login');}}>
-        로그인으로 돌아가기
+      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
+        <input style={{...authInput,fontSize:28,fontWeight:700,letterSpacing:12,textAlign:'center'}}
+          type="text" inputMode="numeric" maxLength={6} placeholder="000000"
+          value={otpInput} onChange={e=>{setOtpInput(e.target.value.replace(/\D/g,''));setOtpError('');}}/>
+        {otpError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{otpError}</div>}
+        <button style={{background:'none',border:'none',color:resendCooldown?'var(--color-on-surface-muted)':'var(--color-primary)',fontSize:14,cursor:resendCooldown?'default':'pointer',fontFamily:'inherit',padding:'4px 0',textAlign:'left'}}
+          disabled={!!resendCooldown} onClick={async()=>{
+            const {error}=await supabase.auth.resend({type:'signup',email:authEmail});
+            if(!error)startResendCooldown();
+          }}>
+          {resendCooldown?`재전송 가능까지 ${resendCooldown}초`:'인증 코드 다시 받기'}
+        </button>
+      </div>
+      <button style={{...authPrimaryBtn,opacity:(authBusy||otpInput.length!==6)?0.6:1}}
+        disabled={authBusy||otpInput.length!==6}
+        onClick={async()=>{
+          setAuthBusy(true);setOtpError('');
+          const {error}=await supabase.auth.verifyOtp({email:authEmail,token:otpInput,type:'signup'});
+          setAuthBusy(false);
+          if(error)setOtpError(error.message==='Token has expired or is invalid'?'코드가 올바르지 않거나 만료됐어요. 다시 받아주세요.':error.message);
+        }}>
+        {authBusy?'확인 중…':'인증 완료'}
       </button>
     </div>
   ):(
