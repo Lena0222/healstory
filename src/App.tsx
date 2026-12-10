@@ -227,6 +227,10 @@ export default function App(){
   const [bottomSheet,setBottomSheet]=useState(false);
   const [photoSrc,setPhotoSrc]=useState<string|null>(null);
 
+  // Splash
+  const [splashDone,setSplashDone]=useState(false);
+  useEffect(()=>{const t=setTimeout(()=>setSplashDone(true),1500);return()=>clearTimeout(t);},[]);
+
   // Auth init
   useEffect(()=>{
     const isDevice=localStorage.getItem('storage_mode')==='device';
@@ -489,9 +493,16 @@ export default function App(){
   const homeRecs=records.filter(r=>r.date===homeDate);
   const calDayRecs=filtRecs.filter(r=>r.date===calDate);
 
-  if(!ready)return(
-    <div style={{...shell,alignItems:'center',justifyContent:'center'}}>
-      <span style={{color:'var(--color-on-surface-muted)',fontFamily:'var(--font-sans)'}}>불러오는 중...</span>
+  if(!ready||!splashDone)return(
+    <div style={{...shell,backgroundColor:'#b5a0cf',alignItems:'center',justifyContent:'center',position:'relative',overflow:'hidden'}}>
+      {/* Mascot */}
+      <img src="/assets/splash_mascot.png" alt="" style={{position:'absolute',left:91,top:287,width:190,height:176,objectFit:'cover',pointerEvents:'none'}}/>
+      {/* Healstory wordmark */}
+      <img src="/assets/splash_logo.png" alt="Healstory" style={{position:'absolute',left:63,top:449,width:264,height:88,objectFit:'cover',pointerEvents:'none'}}/>
+      {/* Tagline */}
+      <p style={{position:'absolute',top:537,left:48,width:294,textAlign:'center',fontSize:16,lineHeight:'30px',fontWeight:500,color:'rgba(255,255,255,0.72)',margin:0,fontFamily:'var(--font-sans)'}}>나의 건강 기록을 차분히 모으는 곳</p>
+      {/* Loading hint */}
+      <p style={{position:'absolute',top:868,left:24,width:342,textAlign:'center',fontSize:14,lineHeight:'24px',fontWeight:400,color:'rgba(255,255,255,0.5)',margin:0,fontFamily:'var(--font-sans)'}}>잠시만 기다려 주세요</p>
     </div>
   );
 
