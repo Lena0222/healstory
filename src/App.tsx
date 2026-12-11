@@ -179,6 +179,7 @@ export default function App(){
   const [otpError,setOtpError]=useState('');
   const [resendCooldown,setResendCooldown]=useState(0);
   const [storageChoice,setStorageChoice]=useState<'device'|'account'|null>(null);
+  const [newUserOnboarding,setNewUserOnboarding]=useState(false);
   const [termsService,setTermsService]=useState(false);
   const [termsPrivacy,setTermsPrivacy]=useState(false);
   const [termsMarketing,setTermsMarketing]=useState(false);
@@ -263,7 +264,17 @@ export default function App(){
     supabase.auth.getSession().then(({data:{session:s}})=>{
       setSession(s);
     });
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_,s)=>{setSession(s);});
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
+      setSession(s);
+      if(event==='SIGNED_IN'&&s?.user){
+        const createdAt=new Date(s.user.created_at).getTime();
+        const isNew=Date.now()-createdAt<60000;
+        if(isNew){
+          localStorage.removeItem('healstory.first_run.done');
+          setNewUserOnboarding(true);
+        }
+      }
+    });
     return()=>subscription.unsubscribe();
   },[]);
 
@@ -1670,7 +1681,10 @@ export default function App(){
     return(
       <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
         {/* Skip */}
-        <button onClick={()=>setAuthFlow('storage')}
+        <button onClick={()=>{
+            if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
+            else setAuthFlow('storage');
+          }}
           style={{position:'absolute',top:52,right:16,background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'4px 8px',zIndex:2}}>
           건너뛰기
         </button>
@@ -1692,7 +1706,14 @@ export default function App(){
         </div>
         {/* Button */}
         <button style={{...authPrimaryBtn,top:720}}
-          onClick={()=>{if(isLast)setAuthFlow('storage');else setOnboardIdx(i=>i+1);}}>
+          onClick={()=>{
+            if(isLast){
+              if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
+              else setAuthFlow('storage');
+            } else {
+              setOnboardIdx(i=>i+1);
+            }
+          }}>
           {slide.btn}
         </button>
       </div>
@@ -2024,6 +2045,15 @@ export default function App(){
       <div style={{...shell,position:'relative'}}>
         {AuthFlowScreen()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
+      </div>
+    );
+  }
+
+  // 구글 OAuth 신규 가입 → 온보딩 먼저
+  if(newUserOnboarding){
+    return(
+      <div style={{...shell,position:'relative'}}>
+        {OnboardingView()}
       </div>
     );
   }
