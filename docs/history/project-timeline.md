@@ -207,9 +207,46 @@ Phase 3  앱 전환 & 출시          미정            ⬜ 예정
 
 ---
 
-## Phase 2 — 웹앱 베타 개발·운영 (예정)
+## Phase 2 — 웹앱 베타 개발·운영 (Dec 8 – )
 
 > 앱 출시 전 4주 웹앱으로 먼저 핵심 가치를 검증한다. 서버 비용 없이 텍스트·음성 기반으로 기록 완료율과 건강카드 전환율을 측정한다.
+
+### Dec 8 — 인증 시스템 구축
+
+| 작업 | 내용 |
+|---|---|
+| 스플래시 화면 | 보라색 배경 + 마스코트 이미지 + 로고. `src/assets/`에 PNG 추가, `server.cjs`·`build.cjs`에 `/assets/*` 정적 경로 추가 |
+| 온보딩 | 3슬라이드 일러스트 이미지(onboarding_1~3.png), Figma 좌표 기반 absolute 레이아웃, 도트 인디케이터 |
+| 저장 방식 선택 | 클라우드(계정) vs 기기 저장 선택 화면. `storage_mode` localStorage로 관리 |
+| 이메일 로그인·회원가입 | 플로팅 라벨 입력 필드 (`FloatInput` 컴포넌트), Figma 버튼 순서 반영 |
+| OTP 인증 | 회원가입 후 6자리 코드 입력. `supabase.auth.verifyOtp` + 60초 재전송 쿨다운 |
+| 첫 실행 플래그 | `healstory.first_run.done` localStorage 키로 스플래시 → 온보딩 → 로그인 흐름 분기 |
+
+### Dec 8 — Google OAuth 연동
+
+기존 이메일 로그인만 있던 상태에서 Google OAuth를 추가했다.
+
+**진행 과정**
+
+1. **Supabase 설정** — Authentication → Providers → Google 활성화. Google Cloud Console에서 발급받은 클라이언트 ID·시크릿 입력. Supabase가 제공하는 콜백 URL 메모.
+2. **Google Cloud Console** — 새 OAuth 2.0 클라이언트 생성. 승인된 리디렉션 URI에 Supabase 콜백 URL 등록. OAuth 동의 화면(consent screen) 별도 구성.
+3. **앱 코드** — 로그인 화면에 Google 버튼 추가. `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: 'https://health-record-app-three.vercel.app' } })` 호출.
+4. **리디렉션 문제 해결** — Supabase Site URL이 localhost로 설정돼 있어 Google 인증 후 로컬로 돌아오는 문제 발생. Authentication → URL Configuration에서 Site URL을 Vercel 배포 URL로 변경해 해결.
+
+**확인된 제약**
+
+- Google OAuth는 localhost에서 작동하지 않음. 배포된 Vercel URL에서만 동작.
+- Supabase 프로젝트 리전이 뭄바이(ap-south-1)로 설정됨 → 추후 서울(ap-northeast-2)로 마이그레이션 필요.
+
+### Dec 8–11 — 웹앱 화면 완성도 개선
+
+| 작업 | 내용 |
+|---|---|
+| Gemini 클라이언트 직접 호출 | `/api/chat`, `/api/health-card` 서버 의존성 제거. `build.cjs`가 `GEMINI_API_KEY`를 번들에 삽입하므로 Vercel 환경변수 없이도 동작 |
+| 마이페이지 Figma 반영 | 라벤더 프로필 카드, 저장 위치 현황, 기록 관리·고객지원 섹션, 로그아웃·회원탈퇴 버튼 |
+| 캘린더 정렬 수정 | `width:100%` 추가로 왼쪽 쏠림 해결 |
+| TopAppBar 미트볼 버튼 | title `flex:1`로 변경해 우측 정렬 |
+| 회원탈퇴 | Supabase `delete_user` RPC 호출. SQL 함수는 사용자가 직접 등록 필요 |
 
 ### 남은 리서치
 
