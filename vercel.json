@@ -1,5 +1,15 @@
 {
   "buildCommand": "node build.cjs",
   "outputDirectory": "dist",
-  "framework": null
+  "framework": null,
+  "headers": [
+    {
+      "source": "/app.js",
+      "headers": [{"key": "Cache-Control", "value": "no-cache, no-store, must-revalidate"}]
+    },
+    {
+      "source": "/styles.css",
+      "headers": [{"key": "Cache-Control", "value": "no-cache, no-store, must-revalidate"}]
+    }
+  ]
 }
