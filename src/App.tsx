@@ -1171,26 +1171,25 @@ export default function App(){
             <PRow title="오픈소스 라이선스" onClick={()=>{}}/>
           </div>
 
-          {/* 로그아웃 / 회원탈퇴 */}
-          <div>
-            <PRow title="로그아웃" onClick={async()=>{
-              await supabase.auth.signOut();
-              localStorage.removeItem('storage_mode');
-              localStorage.removeItem(FIRST_RUN_KEY);
-              setAuthFlow('login');
-            }}/>
-            <PRow title="회원탈퇴" danger onClick={async()=>{
-              const ok=window.confirm('탈퇴하면 계정과 클라우드에 저장된 모든 기록이 삭제돼요. 정말 탈퇴하시겠어요?');
-              if(!ok)return;
-              const {error}=await supabase.rpc('delete_user');
-              if(error){
-                // RPC 없는 경우 기본 signOut으로 fallback
+          {/* 로그아웃 / 회원탈퇴 — 로그인 상태일 때만 */}
+          {session&&(
+            <div>
+              <PRow title="로그아웃" onClick={async()=>{
                 await supabase.auth.signOut();
-              }
-              localStorage.clear();
-              setAuthFlow('onboarding');
-            }}/>
-          </div>
+                localStorage.removeItem('storage_mode');
+                localStorage.removeItem(FIRST_RUN_KEY);
+                setAuthFlow('login');
+              }}/>
+              <PRow title="회원탈퇴" danger onClick={async()=>{
+                const ok=window.confirm('탈퇴하면 계정과 클라우드에 저장된 모든 기록이 삭제돼요. 정말 탈퇴하시겠어요?');
+                if(!ok)return;
+                const {error}=await supabase.rpc('delete_user');
+                if(error) await supabase.auth.signOut();
+                localStorage.clear();
+                setAuthFlow('onboarding');
+              }}/>
+            </div>
+          )}
         </div>
       </div>
     );
