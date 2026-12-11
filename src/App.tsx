@@ -165,7 +165,7 @@ export default function App(){
   // Auth
   const FIRST_RUN_KEY='healstory.first_run.done';
   const [session,setSession]=useState<Session|null|undefined>(undefined);
-  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'signup'|'forgot'>(
+  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'terms'|'signup'|'forgot'>(
     ()=>localStorage.getItem('healstory.first_run.done')?'login':'onboarding'
   );
   const [onboardIdx,setOnboardIdx]=useState(0);
@@ -178,6 +178,10 @@ export default function App(){
   const [otpInput,setOtpInput]=useState('');
   const [otpError,setOtpError]=useState('');
   const [resendCooldown,setResendCooldown]=useState(0);
+  const [storageChoice,setStorageChoice]=useState<'device'|'account'|null>(null);
+  const [termsService,setTermsService]=useState(false);
+  const [termsPrivacy,setTermsPrivacy]=useState(false);
+  const [termsMarketing,setTermsMarketing]=useState(false);
 
   // Navigation
   const [screen,setScreen]=useState<Screen>('home');
@@ -1695,36 +1699,67 @@ export default function App(){
     );
   };
 
-  const StorageSelectView=()=>(
-    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'40px 24px'}}>
-      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,lineHeight:'34px',marginBottom:8}}>
-        기록을 어디에 저장할까요?
-      </div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:40,lineHeight:'20px'}}>
-        나중에 프로필에서 변경할 수 있어요
-      </div>
-      <div style={{display:'flex',flexDirection:'column',gap:16}}>
-        {/* Account */}
-        <button onClick={()=>setAuthFlow('login')}
-          style={{textAlign:'left',border:'1.5px solid var(--color-primary)',borderRadius:16,padding:20,background:'var(--color-primary-soft,#E5E9F5)',cursor:'pointer',display:'flex',gap:16,alignItems:'flex-start',fontFamily:'inherit'}}>
-          <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:28,lineHeight:'28px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',color:'var(--color-primary)',flexShrink:0,marginTop:2}}>cloud</span>
-          <div>
-            <div style={{fontSize:16,fontWeight:600,color:'var(--color-primary)',marginBottom:4}}>계정으로 저장 <span style={{fontSize:12,fontWeight:500,backgroundColor:'var(--color-primary)',color:'white',borderRadius:6,padding:'2px 8px',marginLeft:4}}>추천</span></div>
-            <div style={{fontSize:13,color:'var(--color-on-surface-variant)',lineHeight:'18px'}}>어떤 기기에서도 기록에 접근할 수 있고 데이터가 안전하게 보관돼요</div>
+  const StorageSelectView=()=>{
+    const selCard:React.CSSProperties={border:'2px solid var(--color-primary)',backgroundColor:'var(--color-surface-container)'};
+    const unselCard:React.CSSProperties={border:'1px solid #ddd5e9',backgroundColor:'#ede8f5'};
+    const iconCircle:React.CSSProperties={width:40,height:40,borderRadius:20,backgroundColor:'rgba(91,111,166,0.12)',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'};
+    return(
+      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+        {/* Title */}
+        <div style={{position:'absolute',top:66,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>
+          어디에 기록을<br/>저장할까요?
+        </div>
+        <div style={{position:'absolute',top:144,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+          저장 방식은 나중에 변경할 수 있어요
+        </div>
+        {/* Device card */}
+        <button onClick={()=>setStorageChoice('device')}
+          style={{position:'absolute',top:182,left:16,width:358,height:190,borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',...(storageChoice==='device'?selCard:unselCard)}}>
+          <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
+            {sym('smartphone',22,'#5b6fa6')}
+          </div>
+          <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>기기</div>
+          <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>이 기기에 저장</div>
+          <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>
+            계정 없이 바로 시작해요. 기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸면 기록을 잃을 수 있어요.
           </div>
         </button>
-        {/* Device only */}
-        <button onClick={()=>{localStorage.setItem('storage_mode','device');localStorage.setItem(FIRST_RUN_KEY,'1');setSession(null);}}
-          style={{textAlign:'left',border:'1.5px solid var(--color-outline-variant)',borderRadius:16,padding:20,background:'var(--color-surface-container)',cursor:'pointer',display:'flex',gap:16,alignItems:'flex-start',fontFamily:'inherit'}}>
-          <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:28,lineHeight:'28px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',color:'var(--color-on-surface-variant)',flexShrink:0,marginTop:2}}>smartphone</span>
-          <div>
-            <div style={{fontSize:16,fontWeight:600,color:'var(--color-on-surface)',marginBottom:4}}>이 기기에만 저장</div>
-            <div style={{fontSize:13,color:'var(--color-on-surface-variant)',lineHeight:'18px'}}>로그인 없이 바로 사용해요. 기기를 바꾸면 기록을 가져올 수 없어요</div>
+        {/* Account card */}
+        <button onClick={()=>setStorageChoice('account')}
+          style={{position:'absolute',top:392,left:16,width:358,height:176,borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',...(storageChoice==='account'?selCard:unselCard)}}>
+          <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
+            {sym('cloud',22,'#5b6fa6')}
+          </div>
+          <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>클라우드</div>
+          <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>계정으로 저장</div>
+          <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface)'}}>
+            이메일 계정으로 로그인하면 이후 기록을 클라우드에 저장해요. 기존 기기 기록은 직접 선택하기 전까지 옮기지 않아요.
           </div>
         </button>
+        {/* 선택 후 계속 button */}
+        <button
+          disabled={!storageChoice}
+          onClick={()=>{
+            if(storageChoice==='device'){
+              localStorage.setItem('storage_mode','device');
+              localStorage.setItem(FIRST_RUN_KEY,'1');
+              setSession(null);
+            } else {
+              setAuthFlow('login');
+            }
+          }}
+          style={{...authPrimaryBtn,top:612,opacity:storageChoice?1:0.38,cursor:storageChoice?'pointer':'default'}}>
+          선택 후 계속
+        </button>
+        <div style={{position:'absolute',top:684,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+          저장 방식을 선택하면 다음 단계로 이동해요.
+        </div>
+        <div style={{position:'absolute',top:744,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+          저장 방식은 프로필에서 확인할 수 있어요.
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const LoginView=()=>(
     <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
@@ -1775,7 +1810,7 @@ export default function App(){
       <div style={{position:'absolute',top:548,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
         <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>계정이 없으신가요?</span>
         <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
-          onClick={()=>{setAuthError('');setAuthFlow('signup');}}>
+          onClick={()=>{setAuthError('');setTermsService(false);setTermsPrivacy(false);setTermsMarketing(false);setAuthFlow('terms');}}>
           회원가입
         </button>
       </div>
@@ -1908,10 +1943,60 @@ export default function App(){
     </div>
   );
 
+  const TermsView=()=>{
+    const allChecked=termsService&&termsPrivacy;
+    const toggleAll=()=>{const v=!allChecked;setTermsService(v);setTermsPrivacy(v);setTermsMarketing(v);};
+    const Row=({checked,onChange,required,label,link}:{checked:boolean;onChange:()=>void;required?:boolean;label:string;link?:string})=>(
+      <div style={{display:'flex',alignItems:'center',gap:12,padding:'4px 0'}}>
+        <button onClick={onChange} style={{width:24,height:24,borderRadius:6,border:`2px solid ${checked?'var(--color-primary)':'#c0b8cc'}`,background:checked?'var(--color-primary)':'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0}}>
+          {checked&&<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+        </button>
+        <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>
+          {required&&<span style={{color:'var(--color-primary)',fontWeight:600,marginRight:4}}>[필수]</span>}
+          {!required&&<span style={{color:'var(--color-on-surface-muted)',fontWeight:400,marginRight:4}}>[선택]</span>}
+          {label}
+        </span>
+        {link&&<button style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'0 4px',flexShrink:0,textDecoration:'underline'}}>전문 보기</button>}
+      </div>
+    );
+    return(
+      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+        <button onClick={()=>setAuthFlow('login')}
+          style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
+          {sym('arrow_back',20,'var(--color-on-surface-variant)')}
+        </button>
+        <div style={{position:'absolute',top:66,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>이용 약관 동의</div>
+        <div style={{position:'absolute',top:116,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>서비스 이용을 위해 약관에 동의해 주세요.</div>
+        {/* 전체 동의 */}
+        <div style={{position:'absolute',top:176,left:16,right:16,backgroundColor:'var(--color-surface-container)',borderRadius:16,padding:'16px 20px',display:'flex',alignItems:'center',gap:12}}>
+          <button onClick={toggleAll} style={{width:24,height:24,borderRadius:6,border:`2px solid ${allChecked?'var(--color-primary)':'#c0b8cc'}`,background:allChecked?'var(--color-primary)':'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0}}>
+            {allChecked&&<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+          </button>
+          <span style={{fontSize:16,fontWeight:600,color:'var(--color-on-surface)'}}>전체 동의</span>
+        </div>
+        {/* 개별 항목 */}
+        <div style={{position:'absolute',top:276,left:24,right:24,display:'flex',flexDirection:'column',gap:16}}>
+          <div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginBottom:4}}/>
+          <Row checked={termsService} onChange={()=>setTermsService(v=>!v)} required label="이용약관 동의" link="terms"/>
+          <Row checked={termsPrivacy} onChange={()=>setTermsPrivacy(v=>!v)} required label="개인정보처리방침 동의" link="privacy"/>
+          <Row checked={termsMarketing} onChange={()=>setTermsMarketing(v=>!v)} label="마케팅 수신 동의"/>
+        </div>
+        {/* 다음 버튼 */}
+        <button
+          disabled={!termsService||!termsPrivacy}
+          style={{...authPrimaryBtn,top:500,opacity:(termsService&&termsPrivacy)?1:0.38,cursor:(termsService&&termsPrivacy)?'pointer':'default'}}
+          onClick={()=>{if(termsService&&termsPrivacy)setAuthFlow('signup');}}>
+          다음
+        </button>
+      </div>
+    );
+  };
+
   const AuthFlowScreen=()=>{
     if(authFlow==='onboarding')return OnboardingView();
     if(authFlow==='storage')return StorageSelectView();
     if(authFlow==='login')return LoginView();
+    if(authFlow==='terms')return TermsView();
     if(authFlow==='signup')return SignupView();
     if(authFlow==='forgot')return ForgotView();
     return null;
