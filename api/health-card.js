@@ -23,22 +23,33 @@ export default async function handler(req, res) {
 {"medications":[],"allergies":[],"conditions":[]}`;
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          system_instruction: {parts: [{text: SYSTEM}]},
-          contents: [{role: 'user', parts: [{text}]}],
-          generationConfig: {responseMimeType: 'application/json'},
-        }),
+    const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
+    let data = null;
+    let lastStatus = 500;
+    for (const model of MODELS) {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            system_instruction: {parts: [{text: SYSTEM}]},
+            contents: [{role: 'user', parts: [{text}]}],
+            generationConfig: {responseMimeType: 'application/json'},
+          }),
+        }
+      );
+      data = await response.json();
+      lastStatus = response.status;
+      if (response.ok) break;
+      const msg = (data?.error?.message || '').toLowerCase();
+      if (response.status === 503 || response.status === 429 || response.status === 404 || msg.includes('high demand') || msg.includes('overloaded')) {
+        continue;
       }
-    );
-    const data = await response.json();
-    if (!response.ok) return res.status(response.status).json({error: data.error?.message || 'Gemini error'});
-    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return res.status(500).json({error: 'Empty response'});
+      return res.status(response.status).json({error: data.error?.message || 'Gemini error'});
+    }
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!raw) return res.status(lastStatus).json({error: data?.error?.message || 'Empty response'});
     return res.status(200).json(JSON.parse(raw));
   } catch (e) {
     return res.status(500).json({error: e.message});
