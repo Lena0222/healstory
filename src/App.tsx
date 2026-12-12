@@ -33,6 +33,11 @@ function formatHeaderDate(iso:string){
 
 const STARTERS=['진료를 다녀왔어요','지난 기록을 정리할래요','검사 예약이 있어요','지난 기록 요약해줘'];
 const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
+const friendlyChatError=(raw:string)=>{
+  if(/high demand|overloaded|503|429|quota|resource/i.test(raw))return '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
+  if(/network|failed to fetch|timeout|abort/i.test(raw))return '인터넷 연결이 잠시 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.';
+  return '잠시 오류가 생겨 정리를 완료하지 못했어요. 다시 시도해 보시겠어요?';
+};
 const CAT_COLORS:Record<string,string>={'일상·증상':'var(--color-category-internal)','여성 건강':'var(--color-category-gynecology)','치과·교정':'var(--color-category-dental)','검사·치료':'var(--color-category-thyroid)'};
 
 const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.ReactNode=>(
@@ -248,6 +253,8 @@ export default function App(){
   const [chatQuestion,setChatQuestion]=useState<string|null>(null);
   const [chatBusy,setChatBusy]=useState(false);
   const [chatError,setChatError]=useState('');
+  const [chatErrorDetail,setChatErrorDetail]=useState('');
+  const [errorDetailOpen,setErrorDetailOpen]=useState(false);
   const [draft,setDraft]=useState<RecordItem|null>(null);
   const [batchDrafts,setBatchDrafts]=useState<RecordItem[]>([]);
   const [chatDate,setChatDate]=useState(today);
@@ -448,7 +455,7 @@ export default function App(){
   const openChat=(date=today)=>{
     setChatDate(date);
     setChatStep('greeting');setChatInput('');setDraft(null);setBatchDrafts([]);setChatPhotos([]);setShowSource(false);
-    setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');
+    setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
     setHcDraft(null);setNewMedSuggestion([]);
     // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
     const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
@@ -463,13 +470,15 @@ export default function App(){
     if(!text.trim()||chatBusy) return;
     const userMsg:ChatMessage={role:'user',content:text.trim()};
     setChatMessages(m=>[...m,userMsg]);
-    setChatInput('');setChatBusy(true);setChatError('');
+    setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
       const extracted=await extractHealthCard(text.trim());
       setHcDraft(extracted);
       setChatStep('preview');
     }catch(e:any){
-      setChatError(e.message||'오류가 발생했어요. 다시 시도해주세요.');
+      const rawErr=e.message||'오류가 발생했어요.';
+      setChatError(friendlyChatError(rawErr));
+      setChatErrorDetail(rawErr);
     }finally{
       setChatBusy(false);
     }
@@ -484,7 +493,7 @@ export default function App(){
     setChatStep('greeting');
     setDraft(null);
     setBatchDrafts([]);
-    setChatInput('');setChatBusy(true);setChatError('');
+    setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
       const ctx={
         records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
@@ -574,7 +583,9 @@ export default function App(){
         }
         return;
       }
-      setChatError(e.message||'오류가 발생했어요. 다시 시도해주세요.');
+      const rawErr=e.message||'오류가 발생했어요.';
+      setChatError(friendlyChatError(rawErr));
+      setChatErrorDetail(rawErr);
     }finally{
       setChatBusy(false);
     }
@@ -1668,8 +1679,30 @@ export default function App(){
 
           {/* 오류 */}
           {chatError&&(
-            <div style={{backgroundColor:'var(--color-error-container)',borderRadius:12,padding:12,fontSize:14,color:'var(--color-on-error-container)'}}>
-              {chatError}
+            <div style={{backgroundColor:'var(--color-error-container)',borderRadius:12,padding:14,display:'flex',flexDirection:'column',gap:10}}>
+              <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-error-container)'}}>
+                {chatError}
+              </div>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}>
+                <button
+                  onClick={()=>{
+                    const lastUser=[...chatMessages].reverse().find(m=>m.role==='user');
+                    if(lastUser){
+                      setChatMessages(m=>m.slice(0,-1));
+                      if(chatMode==='healthcard') void handleHealthCardSend(lastUser.content);
+                      else void handleSend(lastUser.content);
+                    }
+                  }}
+                  style={{height:32,padding:'0 14px',borderRadius:9999,border:'none',backgroundColor:'var(--color-on-error-container)',color:'var(--color-error-container)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                  다시 시도
+                </button>
+                {chatErrorDetail&&(
+                  <button onClick={()=>setErrorDetailOpen(true)}
+                    style={{background:'none',border:'none',padding:'2px 4px',fontSize:12,color:'var(--color-on-error-container)',opacity:0.75,cursor:'pointer',fontFamily:'inherit',textDecoration:'underline'}}>
+                    오류 내용 보기
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </>}
@@ -1859,6 +1892,23 @@ export default function App(){
             style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:2,display:'flex',alignItems:'center',flexShrink:0}}>
             {sym('close',18,'var(--color-on-surface-variant)')}
           </button>
+        </div>
+      )}
+
+      {errorDetailOpen&&(
+        <div onClick={()=>setErrorDetailOpen(false)}
+          style={{position:'fixed',inset:0,zIndex:90,backgroundColor:'rgba(0,0,0,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:24}}>
+          <div onClick={e=>e.stopPropagation()}
+            style={{width:'100%',maxWidth:340,backgroundColor:'var(--color-surface)',borderRadius:16,padding:20,display:'flex',flexDirection:'column',gap:12,boxShadow:'0 8px 32px rgba(0,0,0,0.2)'}}>
+            <div style={{fontSize:16,fontWeight:700,color:'var(--color-on-surface)'}}>상세 오류 내용</div>
+            <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-variant)',backgroundColor:'var(--color-surface-container)',padding:12,borderRadius:10,wordBreak:'break-word',maxHeight:180,overflowY:'auto'}}>
+              {chatErrorDetail}
+            </div>
+            <button onClick={()=>setErrorDetailOpen(false)}
+              style={{height:40,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+              닫기
+            </button>
+          </div>
         </div>
       )}
 
