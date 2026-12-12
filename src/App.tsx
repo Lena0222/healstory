@@ -987,7 +987,7 @@ export default function App(){
                             {r.date?short(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
                           </div>
                         </div>
-                        {symIcon('chevron_right',20,'var(--color-outline-variant)')}
+                        {sym('chevron_right',20,'var(--color-outline-variant)')}
                       </button>
                     </div>
                   ))}
