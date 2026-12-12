@@ -13,6 +13,8 @@ import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 import {uploadPhoto} from './lib/storage';
+import {POLICY_DOCS} from './lib/policies';
+import type {PolicyDocType} from './lib/policies';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -221,6 +223,7 @@ export default function App(){
   const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
   const [guestChatBannerDismissed,setGuestChatBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_chat_banner_dismissed'));
   const [guestHcBannerDismissed,setGuestHcBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_hc_banner_dismissed'));
+  const [policyDoc,setPolicyDoc]=useState<PolicyDocType|null>(null);
   const goToLogin=()=>{
     setChatOpen(false);
     localStorage.removeItem('storage_mode');
@@ -1222,9 +1225,9 @@ export default function App(){
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>고객지원 및 정책</div>
           <div style={{marginBottom:24}}>
             <PRow title="고객센터" onClick={()=>setSupportOpen(true)}/>
-            <PRow title="개인정보처리방침" onClick={()=>{}}/>
-            <PRow title="이용약관" onClick={()=>{}}/>
-            <PRow title="오픈소스 라이선스" onClick={()=>{}}/>
+            <PRow title="개인정보처리방침" onClick={()=>setPolicyDoc('privacy')}/>
+            <PRow title="이용약관" onClick={()=>setPolicyDoc('terms')}/>
+            <PRow title="오픈소스 라이선스" onClick={()=>setPolicyDoc('license')}/>
           </div>
 
           {/* 로그인 / 로그아웃 / 회원탈퇴 */}
@@ -1660,6 +1663,24 @@ export default function App(){
     </div>
   );
 
+  const PolicyOverlay=()=>{
+    if(!policyDoc)return null;
+    const doc=POLICY_DOCS[policyDoc];
+    return(
+      <div style={{position:'fixed',inset:0,zIndex:70,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title={doc.title} onNavigate={()=>setPolicyDoc(null)}/>
+        <div style={{flex:1,overflowY:'auto',padding:'16px 20px 40px',display:'flex',flexDirection:'column',gap:20}}>
+          {doc.sections.map((sec,i)=>(
+            <div key={i} style={{display:'flex',flexDirection:'column',gap:8}}>
+              <h3 style={{margin:0,fontSize:16,fontWeight:700,lineHeight:'24px',color:'var(--color-on-surface)'}}>{sec.heading}</h3>
+              <p style={{margin:0,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{sec.body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   // ── Record Detail Overlay ───────────────────────────────────
   const DetailOverlay=()=>{
     if(!detail)return null;
@@ -2054,7 +2075,7 @@ export default function App(){
           {!required&&<span style={{color:'var(--color-on-surface-muted)',fontWeight:400,marginRight:4}}>[선택]</span>}
           {label}
         </span>
-        {link&&<button style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'0 4px',flexShrink:0,textDecoration:'underline'}}>전문 보기</button>}
+        {link&&<button onClick={()=>setPolicyDoc(link as PolicyDocType)} style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'0 4px',flexShrink:0,textDecoration:'underline'}}>전문 보기</button>}
       </div>
     );
     return(
@@ -2120,6 +2141,7 @@ export default function App(){
     return(
       <div style={{...shell,position:'relative'}}>
         {AuthFlowScreen()}
+        {PolicyOverlay()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
       </div>
     );
@@ -2183,6 +2205,7 @@ export default function App(){
       {commonInfoOpen&&CommonInfoOverlay()}
       {dataManagementOpen&&DataManagementScreen()}
       {supportOpen&&SupportScreen()}
+      {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
       {detail&&DetailOverlay()}
 
