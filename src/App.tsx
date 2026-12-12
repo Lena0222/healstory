@@ -441,8 +441,13 @@ export default function App(){
       setSnackbar('기록을 저장했어요!');
       if(draft.date){
         setCalDate(draft.date);setHomeDate(draft.date);
-        const[y,m]=draft.date.split('-').map(Number);
+        const[y,m,dayNum]=draft.date.split('-').map(Number);
         setMonth(new Date(y,m-1,1));
+        const targetSun=new Date(y,m-1,dayNum);
+        targetSun.setDate(targetSun.getDate()-targetSun.getDay());
+        const curSun=new Date(today+'T12:00:00');
+        curSun.setDate(curSun.getDate()-curSun.getDay());
+        setWeekOffset(Math.round((targetSun.getTime()-curSun.getTime())/(7*86400000)));
       }
     }
   };
@@ -567,16 +572,17 @@ export default function App(){
           {weekDays.map((d,i)=>{
             const dateISO=isoDate(d);
             const isToday=dateISO===today;
+            const isSelected=dateISO===homeDate;
             const isSunday=i===0;
             const isSaturday=i===6;
             const dayRecs=records.filter(r=>r.date===dateISO);
-            const solarColor=isToday?'var(--color-primary)':isSunday?'var(--color-secondary)':isSaturday?'var(--color-category-thyroid)':'var(--color-on-surface)';
-            const solarWeight=isToday?700:500;
+            const solarColor=isSelected?'var(--color-secondary)':isToday?'var(--color-primary)':isSunday?'var(--color-secondary)':isSaturday?'var(--color-category-thyroid)':'var(--color-on-surface)';
+            const solarWeight=(isToday||isSelected)?700:500;
             return(
               <button key={dateISO} onClick={()=>{setHomeDate(dateISO);}}
                 style={{flex:1,display:'flex',flexDirection:'column',alignItems:'stretch',border:'none',padding:0,cursor:'pointer',
-                  backgroundColor:isToday?'var(--color-primary-soft)':'transparent',
-                  borderTop:isToday?'2px solid var(--color-primary)':'none',
+                  backgroundColor:isToday&&!isSelected?'var(--color-primary-soft)':isSelected?'var(--color-secondary-container)':'transparent',
+                  borderTop:isSelected?'2px solid var(--color-secondary)':isToday?'2px solid var(--color-primary)':'2px solid transparent',
                   overflow:'hidden',WebkitTapHighlightColor:'transparent'}}
               >
                 {/* Solar date */}
@@ -617,17 +623,20 @@ export default function App(){
         </div>
 
         {/* Card */}
-        <div style={{paddingLeft:16,paddingRight:16}}>
+        <div style={{paddingLeft:16,paddingRight:16,display:'flex',flexDirection:'column',gap:8}}>
           {homeRecs.length>0?(
-            <Card
-              state="Active"
-              category={homeRecs[0].category||'기록'}
-              date={homeDate===today?'오늘':short(homeDate)}
-              title={homeRecs[0].title}
-              summary={`${homeRecs.length}개의 기록 보기`}
-              style={{width:'100%',maxWidth:'100%'}}
-              onClick={()=>{setDetail(homeRecs[0]);setDetailEdit({...homeRecs[0]});setDetailEditing(false);}}
-            />
+            homeRecs.map(r=>(
+              <Card
+                key={r.id}
+                state="Active"
+                category={r.category||'기록'}
+                date={homeDate===today?'오늘':short(homeDate)}
+                title={r.title}
+                summary={r.hospital||r.body||'자세히 보기'}
+                style={{width:'100%',maxWidth:'100%'}}
+                onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+              />
+            ))
           ):(
             <Card
               state="Empty"
@@ -877,6 +886,39 @@ export default function App(){
                 </span>
                 <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{r.title}</span>
                 {r.hospital&&<span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>{r.hospital}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* 날짜 미확인 & 전체 기록 목록 (다른 달/날짜 없는 기록 찾기용) */}
+        {filtRecs.length>0&&(
+          <div style={{padding:16,display:'flex',flexDirection:'column',gap:8,marginTop:1}}>
+            <span style={{fontSize:18,fontWeight:700,lineHeight:'26px',color:'var(--color-on-surface)'}}>
+              전체 기록 ({filtRecs.length}건)
+            </span>
+            <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
+              날짜가 미확인이거나 다른 달에 있는 기록도 여기서 바로 볼 수 있어요
+            </span>
+            {[...filtRecs].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(r=>(
+              <button key={r.id} onClick={()=>{
+                if(r.date){
+                  setCalDate(r.date);
+                  const[y,m]=r.date.split('-').map(Number);
+                  setMonth(new Date(y,m-1,1));
+                }
+                setDetail(r);setDetailEdit({...r});setDetailEditing(false);
+              }}
+                style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:'14px 16px',
+                  backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
+                  textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:CAT_COLORS[r.category]||'var(--color-primary)'}}>
+                    {r.date?dateLabel(r.date):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
+                  </div>
+                  <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                </div>
+                {symIcon('chevron_right',20,'var(--color-outline-variant)')}
               </button>
             ))}
           </div>
