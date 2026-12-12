@@ -82,7 +82,7 @@ export default async function handler(req, res) {
   }));
 
   try {
-    const MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3-flash-preview'];
+    const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
     let data = null;
     let lastStatus = 500;
     for (const model of MODELS) {
