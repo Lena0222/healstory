@@ -218,11 +218,13 @@ export default function App(){
   const [supportBusy,setSupportBusy]=useState(false);
 
   // 비로그인 안내 배너 (최초 1회 닫기)
+  const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
   const [guestChatBannerDismissed,setGuestChatBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_chat_banner_dismissed'));
   const [guestHcBannerDismissed,setGuestHcBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_hc_banner_dismissed'));
   const goToLogin=()=>{
     setChatOpen(false);
     localStorage.removeItem('storage_mode');
+    setDeviceMode(false);
     setAuthFlow('login');
   };
 
@@ -1232,6 +1234,7 @@ export default function App(){
                 await supabase.auth.signOut();
                 localStorage.removeItem('storage_mode');
                 localStorage.removeItem(FIRST_RUN_KEY);
+                setDeviceMode(false);
                 setAuthFlow('login');
               }}/>
               <PRow title="회원탈퇴" danger onClick={async()=>{
@@ -1837,6 +1840,7 @@ export default function App(){
             if(storageChoice==='device'){
               localStorage.setItem('storage_mode','device');
               localStorage.setItem(FIRST_RUN_KEY,'1');
+              setDeviceMode(true);
               setSession(null);
             } else {
               setAuthFlow('login');
@@ -2112,8 +2116,7 @@ export default function App(){
       </div>
     );
   }
-  const isDeviceMode=localStorage.getItem('storage_mode')==='device';
-  if(!session&&!isDeviceMode){
+  if(!session&&!deviceMode){
     return(
       <div style={{...shell,position:'relative'}}>
         {AuthFlowScreen()}
