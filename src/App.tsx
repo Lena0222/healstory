@@ -780,6 +780,11 @@ export default function App(){
                       const d=new Date(date+'T12:00:00');
                       setMonth(new Date(d.getFullYear(),d.getMonth(),1));
                     }
+                    if(recs.length>0){
+                      setDetail(recs[0]);
+                      setDetailEdit({...recs[0]});
+                      setDetailEditing(false);
+                    }
                   }}
                     style={{flex:1,display:'flex',flexDirection:'column',border:'none',cursor:'pointer',padding:0,
                       opacity:inMonth?1:0.45,
@@ -904,7 +909,8 @@ export default function App(){
   );
 
   const HealthCardScreen=()=>{
-    if(records.length===0){
+    const hasBasicCard=!isEmptyCard(healthCard);
+    if(records.length===0&&!hasBasicCard){
       return(
         <div style={{flex:1,display:'flex',flexDirection:'column'}}>
           <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
@@ -921,120 +927,77 @@ export default function App(){
         </div>
       );
     }
+    const hcGroups:[string,string,string[]][]=[
+      ['medication','현재 복용 중인 약',healthCard.medications],
+      ['warning','알레르기',healthCard.allergies],
+      ['clinical_notes','진단·부작용',healthCard.conditions],
+    ];
     return(
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
-        {/* Specialty nav */}
-        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 16px',display:'flex',gap:8,flexShrink:0,overflowX:'auto',scrollbarWidth:'none' as const}}>
-          {(['ob-gyn','internal'] as const).map(sp=>(
-            <button key={sp} onClick={()=>setHealthcardSpecialty(sp)}
-              style={{height:48,padding:'0 24px',borderRadius:9999,border:'none',cursor:'pointer',flexShrink:0,
-                backgroundColor:healthcardSpecialty===sp?'var(--color-primary-container)':'transparent',
-                color:'var(--color-primary)',fontSize:16,fontWeight:500,fontFamily:'inherit',
-                WebkitTapHighlightColor:'transparent'}}>
-              {sp==='ob-gyn'?'산부인과·유방':'내과'}
-            </button>
-          ))}
-        </div>
-        {/* Scrollable content */}
         <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
           <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
-
-            {/* ── 내과 ───────────────── */}
-            {healthcardSpecialty==='internal'&&<>
-              {/* 검사 결과 */}
-              <div style={hcCard}>
-                <HcHeader glyph="lab_research" section="검사 결과" status="기록됨"/>
-                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>LDL 콜레스테롤</span>
-                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
-                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>146</span>
-                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>mg/dL</span>
-                </div>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 9. 18. · 예시 내과</span>
-                <HcDivider/>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>직접 입력한 수치 · 결과지 미첨부</span>
-                <HcBtn label="검사 기록 보기"/>
-              </div>
-              {/* 최근 증상 */}
-              <div style={hcCard}>
-                <HcHeader glyph="timeline" section="최근 증상" status="기록 2건"/>
-                <HcEventRow e={{dates:'09.09',title:'목 통증 기록',subtitle:'이전 증상 기록'}}/>
-                <HcDivider/>
-                <HcEventRow e={{dates:'10.07',title:'다시 목이 아팠어요',subtitle:'최근 증상 시작 · 본인 기록'}}/>
-                <HcBtn label="변화 기록 보기"/>
-              </div>
-              {visitNote('목이 아팠던 날짜를 비교해서 설명하려고 해요.')}
-              {upcomingCard('10. 15.','내과')}
-              <HcBtn label="병력·복용약·약 반응 확인" onClick={()=>setCommonInfoOpen(true)}/>
-              {hcFooter}
-            </>}
-
-            {/* ── 산부인과·유방 ──────────────────── */}
-            {healthcardSpecialty==='ob-gyn'&&<>
-              {/* 최근 생리 */}
-              <div style={hcCard}>
-                <HcHeader glyph="calendar_month" section="최근 생리" status="기록 완료"/>
-                <div style={{display:'flex',alignItems:'center',gap:16}}>
-                  <div style={{flex:1}}>
-                    <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>시작일</div>
-                    <div style={{fontSize:28,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)'}}>9. 21</div>
-                  </div>
-                  {sym('east',24,'var(--color-on-surface-variant)')}
-                  <div style={{flex:1}}>
-                    <div style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>종료일</div>
-                    <div style={{fontSize:28,fontWeight:700,lineHeight:'36px',color:'var(--color-on-surface)'}}>9. 26</div>
-                  </div>
-                </div>
-                <div style={{display:'flex',gap:4}}>
-                  {Array.from({length:6}).map((_,i)=>(
-                    <div key={i} style={{flex:1,height:6,borderRadius:3,backgroundColor:'var(--color-primary)'}}/>
+            {/* ── 기본 건강카드 (실제 저장 데이터) ───────────── */}
+            <div style={hcCard}>
+              <HcHeader glyph="id_card" section="기본 건강카드" status={hasBasicCard?'등록됨':'미등록'} hi={hasBasicCard}/>
+              {hasBasicCard?(
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  {hcGroups.map(([glyph,label,items],gi)=>(
+                    <div key={label}>
+                      {gi>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:12}}/>}
+                      <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:8}}>
+                        {sym(glyph,18,'var(--color-on-surface-variant)')}
+                        <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface-variant)'}}>{label}</span>
+                      </div>
+                      {items.length>0?(
+                        <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+                          {items.map((it,ii)=>(
+                            <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
+                              {it}
+                            </span>
+                          ))}
+                        </div>
+                      ):(
+                        <span style={{fontSize:14,color:'var(--color-on-surface-muted)'}}>등록된 항목 없음</span>
+                      )}
+                    </div>
                   ))}
                 </div>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026년 · 기록된 생리 기간 6일</span>
-                <HcDivider/>
-                <HcBtn label="생리 기록 보기"/>
-              </div>
-              {/* 최근 몸 변화 */}
-              <div style={hcCard}>
-                <HcHeader glyph="timeline" section="최근 몸 변화" status="기록 2건"/>
-                <HcEventRow e={{dates:'10.03\n–04',title:'소량의 피가 비침',subtitle:'생리 종료 이후 · 본인 기록'}}/>
-                <HcDivider/>
-                <HcEventRow e={{dates:'10.05',title:'분비물 양 증가',subtitle:'평소보다 많았다고 기록'}}/>
-                <HcBtn label="변화 기록 보기"/>
-              </div>
-              {visitNote('생리 후 피가 비친 시점과 분비물 변화를 설명하려고 해요.')}
-              {/* 검사와 다음 진료 */}
-              <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>검사와 다음 진료</span>
-              {/* 자궁경부암 검사 */}
-              <div style={hcCard}>
-                <HcHeader glyph="lab_research" section="검사 결과" status="결과 미등록"/>
-                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>자궁경부암 검사</span>
-                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
-                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>—</span>
-                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>결과 미등록</span>
-                </div>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 6. 18. · 예시 여성의원</span>
-                <HcDivider/>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>결과지를 아직 등록하지 않았어요.</span>
-                <HcBtn label="검사 기록 보기"/>
-              </div>
-              {/* 유방 초음파 */}
-              <div style={hcCard}>
-                <HcHeader glyph="lab_research" section="검사 결과" status="결과 미등록"/>
-                <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>유방 초음파</span>
-                <div style={{display:'flex',alignItems:'baseline',gap:8}}>
-                  <span style={{fontSize:32,fontWeight:700,lineHeight:'40px',color:'var(--color-on-surface)'}}>—</span>
-                  <span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>결과 미등록</span>
-                </div>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>2026. 8. 20. · 예시 여성의원</span>
-                <HcDivider/>
-                <span style={{fontSize:14,fontWeight:400,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>상세 결과·다음 검사일 미확인</span>
-                <HcBtn label="검사 기록 보기"/>
-              </div>
-              {upcomingCard('10. 16.','산부인과')}
-              <HcBtn label="병력·복용약·약 반응 확인" onClick={()=>setCommonInfoOpen(true)}/>
-              {hcFooter}
-            </>}
+              ):(
+                <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+                  아직 등록된 기본 건강카드가 없어요. 복용 중인 약, 알레르기, 진단·부작용을 추가해 보세요.
+                </span>
+              )}
+              <HcDivider/>
+              <HcBtn label={hasBasicCard?'기본 건강 정보 수정하기':'기본 건강 정보 입력하기'} onClick={()=>setCommonInfoOpen(true)}/>
+            </div>
 
+            {/* ── 내 진료 기록 요약 (실제 기록 연동) ─────────── */}
+            <div style={hcCard}>
+              <HcHeader glyph="timeline" section="내 진료 기록" status={`기록 ${records.length}건`} hi={records.length>0}/>
+              {records.length>0?(
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  {[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5).map((r,i)=>(
+                    <div key={r.id}>
+                      {i>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:12}}/>}
+                      <button onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                        style={{width:'100%',display:'flex',alignItems:'center',gap:12,background:'none',border:'none',padding:0,cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                          <div style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>
+                            {r.date?short(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
+                          </div>
+                        </div>
+                        {symIcon('chevron_right',20,'var(--color-outline-variant)')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ):(
+                <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+                  아직 등록된 진료 기록이 없어요. 아래 + 버튼으로 첫 기록을 남겨 보세요.
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </div>
