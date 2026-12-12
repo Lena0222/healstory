@@ -500,11 +500,20 @@ export default function App(){
         healthCard,
       };
       const res=await sendChat(nextMessages,chatMode==='past'?'past':'record',ctx);
-      if(res.intent==='summary'&&res.summary){
+      if(res.summary){
         setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
         return;
       }
-      if(res.intent==='batch'&&res.items&&res.items.length>0){
+      if(res.items&&res.items.length>0){
+        if(res.items.length===1&&!res.extracted){
+          const one=res.items[0];
+          const item:RecordItem={
+            id:crypto.randomUUID(),date:one.date||'',dateNote:one.date_note||'',
+            category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
+            body:one.body||'',original:text.trim(),cost:one.cost||'',planned:one.planned??false,photos:chatPhotos,
+          };
+          setDraft(item);setChatStep('preview');return;
+        }
         const batch:RecordItem[]=res.items.map(it=>({
           id:crypto.randomUUID(),
           date:it.date||'',
@@ -524,7 +533,7 @@ export default function App(){
       }
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
-      if(!res.question&&res.extracted){
+      if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body)){
         // 새 약 중 건강카드에 없는 것만 필터
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
@@ -548,7 +557,23 @@ export default function App(){
         // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
         setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
       } else {
-        setChatMessages(m=>[...m,{role:'assistant',content:'내용을 다시 한 번 구체적으로 말씀해 주시면 정리해 드릴게요!'}]);
+        // 모델이 비어 있는 JSON을 줄 때도 날짜 패턴이 2개 이상이면 일괄 추출 백업
+        const raw=text.trim();
+        const dateMatches=[...raw.matchAll(/(20\d{2}-\d{2}-\d{2})\s+([^\n]*?)(?=(?:\s+20\d{2}-\d{2}-\d{2})|$)/g)];
+        if(dateMatches.length>=2){
+          const fallbackBatch:RecordItem[]=dateMatches.map(m=>{
+            const date=m[1];const rest=m[2].trim();
+            const costMatch=rest.match(/([\d,]+)\s*원/);
+            const cost=costMatch?costMatch[1].replaceAll(',',''):'';
+            const cat:Category=/치과|스케일링|충치|교정/.test(rest)?'치과·교정':/검사|혈액|갑상선|내과|초음파/.test(rest)?'검사·치료':/산부인과|생리|여성/.test(rest)?'여성 건강':'일상·증상';
+            const parts=rest.split(/\s+/);
+            const hospital=parts[0]&&/(치과|병원|의원|내과|이비인후과|피부과|한의원|산부인과|정형외과|안과|소아과)$/.test(parts[0])?parts[0]:'';
+            const title=(hospital?parts.slice(1).join(' '):rest).replace(/([\d,]+)\s*원/,'').trim().slice(0,32)||'진료 기록';
+            return{id:crypto.randomUUID(),date,dateNote:'',category:cat,title,hospital,body:rest,original:raw,cost,planned:/예정/.test(rest),photos:[]};
+          });
+          setBatchDrafts(fallbackBatch);setChatStep('preview');return;
+        }
+        setChatMessages(m=>[...m,{role:'assistant',content:'조금 더 자세히 말씀해 주시면(예: 언제, 어느 병원, 어떤 증상/치료였는지) 바로 정리해 드릴게요!'}]);
       }
     }catch(e:any){
       // Gemini 전체 서버 장애(503/429) 시 날짜형 일괄 입력·요약 로컬 백업
