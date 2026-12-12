@@ -518,7 +518,11 @@ export default function App(){
     d.setDate(weekSunday.getDate()+i);
     return d;
   });
-  const weekMonthLabel=`${weekDays[0].getFullYear()}년 ${weekDays[0].getMonth()+1}월`;
+  const weekMonthLabel=weekDays[0].getMonth()===weekDays[6].getMonth()
+    ?`${weekDays[0].getFullYear()}년 ${weekDays[0].getMonth()+1}월`
+    :weekDays[0].getFullYear()===weekDays[6].getFullYear()
+      ?`${weekDays[0].getFullYear()}년 ${weekDays[0].getMonth()+1}–${weekDays[6].getMonth()+1}월`
+      :`${weekDays[0].getFullYear()}년 ${weekDays[0].getMonth()+1}월–${weekDays[6].getFullYear()}년 ${weekDays[6].getMonth()+1}월`;
 
   const filtRecs=calCat==='전체'?records:records.filter(r=>r.category===calCat);
   const horizon=new Date(now.getFullYear(),now.getMonth()+3,now.getDate());
