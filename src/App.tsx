@@ -537,6 +537,38 @@ export default function App(){
         setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
       }
     }catch(e:any){
+      // Gemini 전체 서버 장애(503/429) 시 날짜형 일괄 입력·요약 로컬 백업
+      const raw=text.trim();
+      const dateMatches=[...raw.matchAll(/(20\d{2}-\d{2}-\d{2})\s+([^\n]*?)(?=(?:\s+20\d{2}-\d{2}-\d{2})|$)/g)];
+      if(dateMatches.length>=2){
+        const fallbackBatch:RecordItem[]=dateMatches.map(m=>{
+          const date=m[1];
+          const rest=m[2].trim();
+          const costMatch=rest.match(/([\d,]+)\s*원/);
+          const cost=costMatch?costMatch[1].replaceAll(',',''):'';
+          const cat:Category=/치과|스케일링|충치|교정/.test(rest)?'치과·교정':/검사|혈액|갑상선|내과|초음파/.test(rest)?'검사·치료':/산부인과|생리|여성/.test(rest)?'여성 건강':'일상·증상';
+          const parts=rest.split(/\s+/);
+          const hospital=parts[0]&&/(치과|병원|의원|내과|이비인후과|피부과|한의원|산부인과|정형외과|안과|소아과)$/.test(parts[0])?parts[0]:'';
+          const title=(hospital?parts.slice(1).join(' '):rest).replace(/([\d,]+)\s*원/,'').trim().slice(0,32)||'진료 기록';
+          return{
+            id:crypto.randomUUID(),date,dateNote:'',category:cat,title,hospital,body:rest,
+            original:raw,cost,planned:/예정/.test(rest),photos:[],
+          };
+        });
+        setBatchDrafts(fallbackBatch);
+        setChatStep('preview');
+        return;
+      }
+      if(/요약|정리|모아/.test(raw)){
+        if(!records.length){
+          setChatMessages(m=>[...m,{role:'assistant',content:'아직 저장된 건강 기록이 없어요.'}]);
+        }else{
+          const lines=[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15)
+            .map(r=>`• ${r.date||'날짜 미확인'} | ${r.title}${r.hospital?` (${r.hospital})`:''}${r.cost?` · ${Number(r.cost).toLocaleString()}원`:''}`);
+          setChatMessages(m=>[...m,{role:'assistant',content:`저장된 기록 ${records.length}건 요약이에요:\n\n${lines.join('\n')}`}]);
+        }
+        return;
+      }
       setChatError(e.message||'오류가 발생했어요. 다시 시도해주세요.');
     }finally{
       setChatBusy(false);
