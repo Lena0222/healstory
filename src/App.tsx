@@ -217,6 +217,15 @@ export default function App(){
   const [supportAgreed,setSupportAgreed]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
 
+  // 비로그인 안내 배너 (최초 1회 닫기)
+  const [guestChatBannerDismissed,setGuestChatBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_chat_banner_dismissed'));
+  const [guestHcBannerDismissed,setGuestHcBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_hc_banner_dismissed'));
+  const goToLogin=()=>{
+    setChatOpen(false);
+    localStorage.removeItem('storage_mode');
+    setAuthFlow('login');
+  };
+
   // Health card
   const [healthCard,setHealthCard]=useState<HealthCard>({medications:[],allergies:[],conditions:[]});
   const [hcLoaded,setHcLoaded]=useState(false);
@@ -968,6 +977,20 @@ export default function App(){
                 첫 건강 기록 남기기
               </button>
               <p style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)',margin:0}}>아직 기록이 없어요.<br/>질환이나 복용약이 없다는 뜻은 아니에요.</p>
+              {!session&&!guestHcBannerDismissed&&(
+                <div style={{display:'flex',alignItems:'center',gap:10,padding:'12px 14px',borderRadius:12,backgroundColor:'var(--color-primary-container)'}}>
+                  <span style={{flex:1,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface)'}}>로그인하면 기록을 안전하게 저장할 수 있어요</span>
+                  <button onClick={goToLogin}
+                    style={{border:'none',background:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:'4px 6px',flexShrink:0}}>
+                    로그인
+                  </button>
+                  <button onClick={()=>{localStorage.setItem('healstory.guest_hc_banner_dismissed','1');setGuestHcBannerDismissed(true);}}
+                    aria-label="닫기"
+                    style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:2,display:'flex',alignItems:'center',flexShrink:0}}>
+                    {sym('close',18,'var(--color-on-surface-variant)')}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1044,6 +1067,21 @@ export default function App(){
                 </span>
               )}
             </div>
+
+            {!session&&!guestHcBannerDismissed&&(
+              <div style={{display:'flex',alignItems:'center',gap:10,padding:'12px 14px',borderRadius:12,backgroundColor:'var(--color-primary-container)'}}>
+                <span style={{flex:1,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface)'}}>로그인하면 기록을 안전하게 저장할 수 있어요</span>
+                <button onClick={goToLogin}
+                  style={{border:'none',background:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:'4px 6px',flexShrink:0}}>
+                  로그인
+                </button>
+                <button onClick={()=>{localStorage.setItem('healstory.guest_hc_banner_dismissed','1');setGuestHcBannerDismissed(true);}}
+                  aria-label="닫기"
+                  style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:2,display:'flex',alignItems:'center',flexShrink:0}}>
+                  {sym('close',18,'var(--color-on-surface-variant)')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1147,6 +1185,13 @@ export default function App(){
               <div style={{fontSize:14,fontWeight:500,color:'#64576e',marginBottom:8}}>내 계정</div>
               <div style={{fontSize:23,fontWeight:700,color:'#25232a',marginBottom:16}}>나의 건강 기록장</div>
               <div style={{fontSize:14,color:'#514a59'}}>{userEmail||'로그인되지 않음'}</div>
+              {!session&&(
+                <button onClick={goToLogin}
+                  style={{marginTop:12,height:36,padding:'0 16px',borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',
+                    color:'white',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                  로그인 / 회원가입
+                </button>
+              )}
             </div>
             <img src="/assets/splash_mascot.png" alt="" style={{width:99,height:92,objectFit:'cover',flexShrink:0,marginLeft:12}}/>
           </div>
@@ -1180,8 +1225,8 @@ export default function App(){
             <PRow title="오픈소스 라이선스" onClick={()=>{}}/>
           </div>
 
-          {/* 로그아웃 / 회원탈퇴 — 로그인 상태일 때만 */}
-          {session&&(
+          {/* 로그인 / 로그아웃 / 회원탈퇴 */}
+          {session?(
             <div>
               <PRow title="로그아웃" onClick={async()=>{
                 await supabase.auth.signOut();
@@ -1197,6 +1242,10 @@ export default function App(){
                 localStorage.clear();
                 setAuthFlow('onboarding');
               }}/>
+            </div>
+          ):(
+            <div>
+              <PRow title="로그인 / 회원가입" onClick={goToLogin}/>
             </div>
           )}
         </div>
@@ -1575,6 +1624,22 @@ export default function App(){
 
         <div ref={chatEndRef}/>
       </div>
+
+      {/* 비로그인 안내 배너 (최초 1회 닫기) */}
+      {!session&&!guestChatBannerDismissed&&(
+        <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 16px',backgroundColor:'var(--color-primary-container)',borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}>
+          <span style={{flex:1,fontSize:13,lineHeight:'18px',color:'var(--color-on-surface)'}}>로그인하면 기록을 저장할 수 있어요</span>
+          <button onClick={goToLogin}
+            style={{border:'none',background:'none',color:'var(--color-primary)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:'4px 6px',flexShrink:0}}>
+            로그인
+          </button>
+          <button onClick={()=>{localStorage.setItem('healstory.guest_chat_banner_dismissed','1');setGuestChatBannerDismissed(true);}}
+            aria-label="닫기"
+            style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:2,display:'flex',alignItems:'center',flexShrink:0}}>
+            {sym('close',18,'var(--color-on-surface-variant)')}
+          </button>
+        </div>
+      )}
 
       {/* Composer */}
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden
