@@ -481,6 +481,9 @@ export default function App(){
     const userMsg:ChatMessage={role:'user',content:text.trim()};
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
+    setChatStep('greeting');
+    setDraft(null);
+    setBatchDrafts([]);
     setChatInput('');setChatBusy(true);setChatError('');
     try{
       const ctx={
@@ -535,6 +538,8 @@ export default function App(){
       } else if(res.question) {
         // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
         setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
+      } else {
+        setChatMessages(m=>[...m,{role:'assistant',content:'내용을 다시 한 번 구체적으로 말씀해 주시면 정리해 드릴게요!'}]);
       }
     }catch(e:any){
       // Gemini 전체 서버 장애(503/429) 시 날짜형 일괄 입력·요약 로컬 백업
