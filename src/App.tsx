@@ -1030,7 +1030,7 @@ export default function App(){
                         <div style={{flex:1,minWidth:0}}>
                           <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                           <div style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>
-                            {r.date?short(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
+                            {r.date?dateLabel(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
                           </div>
                         </div>
                         {sym('chevron_right',20,'var(--color-outline-variant)')}
