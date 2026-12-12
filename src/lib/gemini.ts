@@ -15,7 +15,10 @@ export interface ExtractedRecord {
 }
 
 export interface ChatResponse {
-  extracted: ExtractedRecord;
+  intent?: 'single' | 'batch' | 'summary';
+  summary?: string | null;
+  items?: ExtractedRecord[];
+  extracted: ExtractedRecord | null;
   missing: string[];
   question: string | null;
   new_medications?: string[];
@@ -105,7 +108,21 @@ const HEALTHCARD_SYSTEM = `사용자가 자신의 건강 정보를 자유롭게 
 응답 형식 (JSON만, 설명 없이):
 {"medications":[],"allergies":[],"conditions":[]}`;
 
-export async function sendChat(messages: ChatMessage[], mode?: 'record'|'past'): Promise<ChatResponse> {
+export async function sendChat(
+  messages: ChatMessage[],
+  mode: 'record' | 'past' = 'record',
+  context?: { records?: any[]; healthCard?: HealthCard },
+): Promise<ChatResponse> {
+  if (!API_KEY) {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, mode, context }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gemini 오류가 발생했어요.');
+    return data;
+  }
   const contents = messages.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{text: m.content}],

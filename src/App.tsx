@@ -31,7 +31,8 @@ function formatHeaderDate(iso:string){
   return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
 }
 
-const STARTERS=['진료를 다녀왔어요','지난 기록을 정리할래요','검사 예약이 있어요'];
+const STARTERS=['진료를 다녀왔어요','지난 기록을 정리할래요','검사 예약이 있어요','지난 기록 요약해줘'];
+const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
 const CAT_COLORS:Record<string,string>={'일상·증상':'var(--color-category-internal)','여성 건강':'var(--color-category-gynecology)','치과·교정':'var(--color-category-dental)','검사·치료':'var(--color-category-thyroid)'};
 
 const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.ReactNode=>(
@@ -248,11 +249,13 @@ export default function App(){
   const [chatBusy,setChatBusy]=useState(false);
   const [chatError,setChatError]=useState('');
   const [draft,setDraft]=useState<RecordItem|null>(null);
+  const [batchDrafts,setBatchDrafts]=useState<RecordItem[]>([]);
   const [chatDate,setChatDate]=useState(today);
   const [chatPhotos,setChatPhotos]=useState<RecordItem['photos']>([]);
   const [showSource,setShowSource]=useState(false);
   const chatEndRef=useRef<HTMLDivElement>(null);
   const fileRef=useRef<HTMLInputElement>(null);
+  const csvFileRef=useRef<HTMLInputElement>(null);
   const [isListening,setIsListening]=useState(false);
   const recognitionRef=useRef<any>(null);
 
@@ -339,6 +342,22 @@ export default function App(){
     return true;
   };
 
+  const saveRecordsBulk=(items:RecordItem[])=>{
+    if(!items.length)return false;
+    const prepared=items.map(it=>({...it,id:it.id||crypto.randomUUID()}));
+    const updated=[...records,...prepared];
+    setRecords(updated);
+    if(isCloud){
+      supabase.auth.getUser().then(({data:{user}})=>{
+        if(user) Promise.all(prepared.map(it=>upsertRecord(it,user.id))).catch(()=>setSnackbar('일부 기록 저장 중 오류가 생겼어요.'));
+      });
+    } else {
+      try{saveLocal(updated);}
+      catch{setSnackbar('저장 공간이 부족해요.');return false;}
+    }
+    return true;
+  };
+
   const deleteRec=(id:string)=>{
     const updated=records.filter(r=>r.id!==id);
     setRecords(updated);
@@ -359,7 +378,7 @@ export default function App(){
     setSnackbar('모든 기록을 삭제했어요.');
   };
 
-  // Export
+  // Export / Import CSV
   const exportData=()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,records},null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='healstory-backup.json';a.click();
@@ -367,10 +386,68 @@ export default function App(){
     setSnackbar('백업 파일을 내려받았어요.');
   };
 
+  const exportCsv=()=>{
+    const esc=(v:string)=>`"${String(v||'').replaceAll('"','""')}"`;
+    const header=['date','category','title','hospital','body','cost','planned'].join(',');
+    const rows=records.map(r=>[r.date,r.category,r.title,r.hospital,r.body,r.cost,r.planned?'true':'false'].map(esc).join(','));
+    const csv='\uFEFF'+[header,...rows].join('\n');
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='healstory-records.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    setSnackbar('CSV 파일을 내려받았어요.');
+  };
+
+  const importCsv=async(file:File|null)=>{
+    if(!file)return;
+    const text=(await file.text()).replace(/^\uFEFF/,'');
+    const parseLine=(line:string)=>{
+      const out:string[]=[];let cur='';let q=false;
+      for(let i=0;i<line.length;i++){
+        const ch=line[i];
+        if(ch==='"'){if(q&&line[i+1]==='"'){cur+='"';i++;}else q=!q;}
+        else if(ch===','&&!q){out.push(cur.trim());cur='';}
+        else cur+=ch;
+      }
+      out.push(cur.trim());return out;
+    };
+    const lines=text.split(/\r?\n/).filter(l=>l.trim());
+    if(lines.length<2){setSnackbar('가져올 기록이 없는 CSV 파일이에요.');return;}
+    const cols=parseLine(lines[0]).map(c=>c.toLowerCase());
+    const idx=(...names:string[])=>cols.findIndex(c=>names.includes(c));
+    const iDate=idx('date','날짜'),iCat=idx('category','카테고리'),iTitle=idx('title','제목'),
+      iHosp=idx('hospital','병원'),iBody=idx('body','내용','메모'),iCost=idx('cost','비용','금액'),iPlan=idx('planned','예정');
+    const parsed:RecordItem[]=[];
+    for(const line of lines.slice(1)){
+      const vals=parseLine(line);
+      const title=iTitle>=0?vals[iTitle]:vals[2]||'';
+      if(!title)continue;
+      const cat=(iCat>=0?vals[iCat]:vals[1])||'일상·증상';
+      const validCat=categories.includes(cat as Category)?cat:'일상·증상';
+      const planRaw=(iPlan>=0?vals[iPlan]:vals[6]||'').toLowerCase();
+      parsed.push({
+        id:crypto.randomUUID(),
+        date:iDate>=0?vals[iDate]:vals[0]||'',
+        dateNote:'',
+        category:validCat as Category,
+        title,
+        hospital:iHosp>=0?vals[iHosp]:vals[3]||'',
+        body:iBody>=0?vals[iBody]:vals[4]||'',
+        original:line,
+        cost:iCost>=0?vals[iCost]:vals[5]||'',
+        planned:planRaw==='true'||planRaw==='1'||planRaw==='예'||planRaw==='예정',
+        photos:[],
+      });
+    }
+    if(!parsed.length){setSnackbar('올바른 형식의 기록을 찾지 못했어요.');return;}
+    if(saveRecordsBulk(parsed)){
+      setSnackbar(`${parsed.length}건의 기록을 가져왔어요!`);
+    }
+  };
+
   // Open chat
   const openChat=(date=today)=>{
     setChatDate(date);
-    setChatStep('greeting');setChatInput('');setDraft(null);setChatPhotos([]);setShowSource(false);
+    setChatStep('greeting');setChatInput('');setDraft(null);setBatchDrafts([]);setChatPhotos([]);setShowSource(false);
     setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');
     setHcDraft(null);setNewMedSuggestion([]);
     // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
@@ -406,10 +483,36 @@ export default function App(){
     setChatMessages(nextMessages);
     setChatInput('');setChatBusy(true);setChatError('');
     try{
-      const res=await sendChat(nextMessages,chatMode==='past'?'past':'record');
+      const ctx={
+        records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
+        healthCard,
+      };
+      const res=await sendChat(nextMessages,chatMode==='past'?'past':'record',ctx);
+      if(res.intent==='summary'&&res.summary){
+        setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
+        return;
+      }
+      if(res.intent==='batch'&&res.items&&res.items.length>0){
+        const batch:RecordItem[]=res.items.map(it=>({
+          id:crypto.randomUUID(),
+          date:it.date||'',
+          dateNote:it.date_note||'',
+          category:it.category||'일상·증상',
+          title:it.title||'',
+          hospital:it.hospital||'',
+          body:it.body||'',
+          original:text.trim(),
+          cost:it.cost||'',
+          planned:it.planned??false,
+          photos:[],
+        }));
+        setBatchDrafts(batch);
+        setChatStep('preview');
+        return;
+      }
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
-      if(!res.question){
+      if(!res.question&&res.extracted){
         // 새 약 중 건강카드에 없는 것만 필터
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
@@ -429,7 +532,7 @@ export default function App(){
         };
         setDraft(item);
         setChatStep('preview');
-      } else {
+      } else if(res.question) {
         // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
         setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
       }
@@ -438,7 +541,7 @@ export default function App(){
     }finally{
       setChatBusy(false);
     }
-  },[chatMessages,chatBusy,chatPhotos]);
+  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode]);
 
   // Confirm save
   const handleConfirm=()=>{
@@ -472,7 +575,8 @@ export default function App(){
     const loaded:RecordItem['photos']=[];
     const tempId=draft?.id||crypto.randomUUID();
     for(const f of Array.from(files)){
-      if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>1500000){setSnackbar('JPG·PNG·WebP, 1.5MB 이하 사진만 첨부할 수 있어요.');continue;}
+      const okType=['image/jpeg','image/png','image/webp','application/pdf'].includes(f.type)||/\.(pdf|jpe?g|png|webp)$/i.test(f.name);
+      if(!okType||f.size>5000000){setSnackbar('PDF·JPG·JPEG·PNG·WebP, 5MB 이하 파일만 첨부할 수 있어요.');continue;}
       if(isCloud){
         try{
           const url=await uploadPhoto(f,tempId);
@@ -1293,6 +1397,28 @@ export default function App(){
             </div>
           </div>
 
+          {/* CSV 일괄 가져오기 · 내보내기 */}
+          <div style={{display:'flex',flexDirection:'column',gap:12}}>
+            <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>일괄 가져오기 · 내보내기</span>
+            <input ref={csvFileRef} type="file" accept=".csv,text/csv" hidden
+              onChange={e=>{void importCsv(e.target.files?.[0]||null);e.target.value='';}}/>
+            <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
+              <ListItem
+                title="CSV 파일로 기록 가져오기"
+                subtitle="date,category,title,hospital,body,cost,planned 형식"
+                trailing="Arrow"
+                onClick={()=>csvFileRef.current?.click()}
+              />
+              <div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>
+              <ListItem
+                title="현재 기록 CSV로 내보내기"
+                subtitle="엑셀에서 바로 열 수 있는 CSV 파일"
+                trailing="Arrow"
+                onClick={exportCsv}
+              />
+            </div>
+          </div>
+
           {/* Delete data */}
           <div style={{display:'flex',flexDirection:'column',gap:12}}>
             <span style={{fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>기록 삭제</span>
@@ -1615,12 +1741,64 @@ export default function App(){
           )}
         </>}
 
+        {/* 일괄 등록 미리보기 (여러 건 추출 시) */}
+        {(chatStep==='preview')&&batchDrafts.length>0&&(
+          <div style={{display:'flex',flexDirection:'column',gap:12,backgroundColor:'var(--color-surface)',borderRadius:16,padding:16,border:'1px solid var(--color-outline-variant)'}}>
+            <div style={{fontSize:16,fontWeight:700,color:'var(--color-on-surface)'}}>
+              총 {batchDrafts.length}건의 기록을 찾았어요
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              {batchDrafts.map((it,idx)=>(
+                <div key={it.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'10px 12px',borderRadius:12,backgroundColor:'var(--color-surface-container)'}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:13,fontWeight:500,color:CAT_COLORS[it.category]||'var(--color-primary)'}}>
+                      {it.date?dateLabel(it.date):'날짜 미확인'} · {it.category}
+                    </div>
+                    <div style={{fontSize:15,fontWeight:600,color:'var(--color-on-surface)'}}>{it.title}</div>
+                    {(it.hospital||it.cost)&&(
+                      <div style={{fontSize:13,color:'var(--color-on-surface-variant)'}}>
+                        {[it.hospital,it.cost?`${Number(it.cost).toLocaleString()}원`:''].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                  <button onClick={()=>setBatchDrafts(b=>b.filter((_,j)=>j!==idx))} aria-label="제외"
+                    style={{border:'none',background:'none',cursor:'pointer',padding:4,color:'var(--color-on-surface-muted)'}}>
+                    {sym('close',18,'var(--color-on-surface-muted)')}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{display:'flex',gap:8,marginTop:4}}>
+              <button onClick={()=>{setBatchDrafts([]);setChatStep('greeting');}}
+                style={{flex:1,height:44,borderRadius:9999,border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit'}}>
+                취소
+              </button>
+              <button onClick={()=>{
+                if(saveRecordsBulk(batchDrafts)){
+                  setBatchDrafts([]);setChatOpen(false);
+                  setSnackbar(`${batchDrafts.length}건의 기록을 저장했어요!`);
+                }
+              }}
+                style={{flex:2,height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                {batchDrafts.length}건 모두 저장
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Photos */}
         {chatPhotos.length>0&&(
           <div style={{display:'flex',gap:'var(--spacing-xs)',flexWrap:'wrap'}}>
             {chatPhotos.map((p,i)=>(
               <div key={i} style={{position:'relative'}}>
-                <img src={p.url} alt={p.name} style={{width:72,height:72,borderRadius:'var(--radius-sm)',objectFit:'cover'}}/>
+                {isPdf(p)?(
+                  <div style={{height:72,padding:'0 12px',borderRadius:'var(--radius-sm)',backgroundColor:'var(--color-surface-container)',display:'flex',alignItems:'center',gap:6,border:'1px solid var(--color-outline-variant)'}}>
+                    {sym('picture_as_pdf',20,'var(--color-primary)')}
+                    <span style={{fontSize:12,color:'var(--color-on-surface)',maxWidth:110,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.name}</span>
+                  </div>
+                ):(
+                  <img src={p.url} alt={p.name} style={{width:72,height:72,borderRadius:'var(--radius-sm)',objectFit:'cover'}}/>
+                )}
                 <button onClick={()=>setChatPhotos(ph=>ph.filter((_,j)=>j!==i))}
                   style={{position:'absolute',top:-4,right:-4,width:20,height:20,borderRadius:'50%',border:'none',backgroundColor:'var(--color-on-surface)',color:'var(--color-surface)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',fontSize:12}}>✕</button>
               </div>
@@ -1648,8 +1826,8 @@ export default function App(){
       )}
 
       {/* Composer */}
-      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden
-        onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('사진을 읽지 못했어요.'));e.target.value='';}}/>
+      <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple hidden
+        onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('파일을 읽지 못했어요.'));e.target.value='';}}/>
       <ChatComposerFilled
         value={chatInput}
         onChange={setChatInput}
@@ -1732,13 +1910,21 @@ export default function App(){
 
           {detail.photos.length>0&&(
             <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',padding:'var(--spacing-lg)',marginBottom:'var(--spacing-md)'}}>
-              <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',marginBottom:'var(--spacing-sm)'}}>첨부 사진</div>
+              <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',marginBottom:'var(--spacing-sm)'}}>첨부 파일</div>
               <div style={{display:'flex',gap:'var(--spacing-sm)',flexWrap:'wrap'}}>
                 {detail.photos.map((p,i)=>(
-                  <button key={i} onClick={()=>setPhotoSrc(p.url)}
-                    style={{border:'none',padding:0,cursor:'pointer',borderRadius:'var(--radius-sm)',overflow:'hidden'}}>
-                    <img src={p.url} alt={p.name} style={{width:80,height:80,objectFit:'cover',display:'block'}}/>
-                  </button>
+                  isPdf(p)?(
+                    <button key={i} onClick={()=>window.open(p.url,'_blank','noopener,noreferrer')}
+                      style={{display:'flex',alignItems:'center',gap:6,padding:'10px 12px',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-sm)',backgroundColor:'var(--color-surface-container)',cursor:'pointer',fontFamily:'inherit'}}>
+                      {sym('picture_as_pdf',20,'var(--color-primary)')}
+                      <span style={{fontSize:13,color:'var(--color-on-surface)',maxWidth:180,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.name}</span>
+                    </button>
+                  ):(
+                    <button key={i} onClick={()=>setPhotoSrc(p.url)}
+                      style={{border:'none',padding:0,cursor:'pointer',borderRadius:'var(--radius-sm)',overflow:'hidden'}}>
+                      <img src={p.url} alt={p.name} style={{width:80,height:80,objectFit:'cover',display:'block'}}/>
+                    </button>
+                  )
                 ))}
               </div>
             </div>

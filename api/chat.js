@@ -3,7 +3,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { messages, mode } = req.body;
+  const { messages, mode, context } = req.body;
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages required' });
   }
@@ -34,25 +34,36 @@ export default async function handler(req, res) {
 응답 형식 (JSON만):
 {"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[]}`;
 
-  const SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다. 오늘 날짜는 ${todayKST}입니다.
-사용자가 진료 내용을 자유롭게 말하면 아래 필드를 추출해 JSON으로 반환하세요.
+  const contextBlock = context?.records?.length || context?.healthCard
+    ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드: ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
+    : '\n\n[사용자 저장 기록 참고 데이터]\n저장된 기록 없음.';
 
-추출 필드:
+  const SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다. 오늘 날짜는 ${todayKST}입니다.
+사용자의 메시지를 보고 아래 3가지 의도 중 하나로 처리해 JSON으로만 반환하세요.
+
+1) **요약·질문 (intent: "summary")**: 사용자가 저장된 기록을 모아서 요약·정리·조회해 달라고 요청한 경우 (예: "기록 모아서 요약해줘", "치과 기록만 정리해줘", "내 기록 보여줘")
+   → [사용자 저장 기록 참고 데이터]를 바탕으로 보기 좋게 줄바꿈·불릿으로 정리해 summary에 넣고, question은 null로 반환한다. 기록이 없으면 아직 저장된 기록이 없다고 안내한다.
+2) **여러 건 일괄 등록 (intent: "batch")**: 사용자가 날짜나 방문이 다른 **2건 이상의 진료·건강 기록**을 한꺼번에 입력·붙여넣기한 경우
+   → 각 건을 items 배열에 모두 추출해 넣고, question은 null로 반환한다.
+3) **단일 기록 등록 (intent: "single")**: 1건의 진료·증상 기록을 입력하는 경우
+   → extracted에 추출하고, 부족한 필수 정보가 있으면 question에 한 문장 질문한다.
+
+추출 필드(extracted 및 items[] 각 항목 공통):
 - date: YYYY-MM-DD 형식. 모호하면 추정값 제안 (예: "겨울쯤"→해당 연도 12-01). 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로 (예: "2023년 겨울쯤"). 확실하면 null.
 - category: 반드시 아래 6개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
 - title: 한 줄 제목 (예: "혈압약 처방", "정기 검진")
 - hospital: 병원명. 없으면 null.
 - body: 상세 메모. 없으면 null.
-- cost: 비용 문자열. 없으면 null.
+- cost: 숫자 또는 비용 문자열. 없으면 null.
 - planned: 예정 진료이면 true, 다녀온 진료이면 false.
-- missing: 아직 모르는 필드 목록 (예: ["hospital", "date"])
-- question: missing이 있을 때 사용자에게 할 질문 한 문장. 없으면 null.
-- new_medications: 이번 진료에서 새로 처방·언급된 약 이름 목록 (문자열 배열). 없으면 [].
 
 응답 형식 (JSON만, 설명 없이):
 {
-  "extracted": { date, date_note, category, title, hospital, body, cost, planned },
+  "intent": "single" | "batch" | "summary",
+  "summary": null,
+  "items": [],
+  "extracted": { "date": null, "date_note": null, "category": "일상·증상", "title": "", "hospital": null, "body": null, "cost": null, "planned": false },
   "missing": [],
   "question": null,
   "new_medications": []
@@ -63,7 +74,7 @@ export default async function handler(req, res) {
 - 날짜가 모호하면 대략적인 날짜를 추정해 date에 넣고 date_note에 원문을 기록한다.
 - 한 번에 하나씩만 질문한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
-- 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.`;
+- 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.${contextBlock}`;
 
   const contents = messages.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
