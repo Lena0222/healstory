@@ -1063,8 +1063,8 @@ export default function App(){
     upsertHealthCard(updated).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
   };
 
-  const HcEditSection=({field,label,glyph,placeholder}:{field:keyof typeof healthCard;label:string;glyph:string;placeholder:string})=>(
-    <div style={hcCard}>
+  const renderHcEditSection=(field:keyof typeof healthCard,label:string,glyph:string,placeholder:string)=>(
+    <div key={field} style={hcCard}>
       <HcHeader glyph={glyph} section={label} status={healthCard[field].length?`${healthCard[field].length}개`:'없음'}/>
       {healthCard[field].length>0&&(
         <div style={{display:'flex',flexDirection:'column',gap:8}}>
@@ -1106,9 +1106,9 @@ export default function App(){
             어느 진료과를 가더라도 의사에게 알려야 할 정보예요.
             {hcSaving&&' · 저장 중...'}
           </span>
-          <HcEditSection field="medications" label="현재 복용약" glyph="medication" placeholder="약 이름 입력"/>
-          <HcEditSection field="allergies" label="알레르기" glyph="warning" placeholder="알레르기 항목 입력"/>
-          <HcEditSection field="conditions" label="진단·부작용" glyph="clinical_notes" placeholder="진단명 또는 부작용 입력"/>
+          {renderHcEditSection('medications','현재 복용약','medication','약 이름 입력')}
+          {renderHcEditSection('allergies','알레르기','warning','알레르기 항목 입력')}
+          {renderHcEditSection('conditions','진단·부작용','clinical_notes','진단명 또는 부작용 입력')}
           <HcBtn label="건강카드로 돌아가기" onClick={()=>setCommonInfoOpen(false)}/>
         </div>
       </div>
