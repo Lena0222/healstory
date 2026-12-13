@@ -2231,6 +2231,12 @@ export default function App(){
 
   const LoginView=()=>(
     <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+      {/* 뒤로가기 — 기기 저장(게스트) 모드로 복귀 */}
+      <button onClick={backToDeviceMode} aria-label="기기 저장 모드로 돌아가기"
+        style={{position:'absolute',top:12,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:6,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px',zIndex:2}}>
+        {sym('arrow_back',20,'var(--color-on-surface-variant)')}
+        <span>{(cameFromGuest||hasGuestRecords())?'기기 저장으로 돌아가기':''}</span>
+      </button>
       {/* Title */}
       <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>이메일 로그인</div>
       <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>이메일과 비밀번호로 로그인해요</div>
