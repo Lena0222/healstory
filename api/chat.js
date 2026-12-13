@@ -140,11 +140,12 @@ export default async function handler(req, res) {
       return digits || null;
     };
 
-    const fixDates = (obj) => {
+    const fixDates = (obj, allowTodayFill) => {
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
       obj.cost = normalizeCost(obj.cost);
+      const saidToday = /오늘|방금|아까|지금/.test(userText);
+      if (allowTodayFill && !obj.date && saidToday) obj.date = todayKST;
       if (typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date)) {
-        const saidToday = /오늘|방금|아까|지금/.test(userText);
         if (saidToday && obj.date !== todayKST && obj.date.slice(0, 4) !== todayKST.slice(0, 4)) {
           obj.date_note = '오늘';
           obj.date = todayKST;
@@ -153,8 +154,10 @@ export default async function handler(req, res) {
     };
 
     if (parsed && typeof parsed === 'object') {
-      if (parsed.extracted) fixDates(parsed.extracted);
-      if (Array.isArray(parsed.items)) parsed.items.forEach(fixDates);
+      const recordMode = mode !== 'past';
+      if (parsed.extracted) fixDates(parsed.extracted, recordMode);
+      // 일괄(batch) 항목은 건마다 날짜가 다를 수 있어 비어 있는 날짜를 오늘로 채우지 않는다.
+      if (Array.isArray(parsed.items)) parsed.items.forEach(it => fixDates(it, false));
     }
 
     return res.status(200).json(parsed);

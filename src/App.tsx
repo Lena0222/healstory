@@ -40,10 +40,11 @@ function parseCost(v:string|number|null|undefined):number|null{
 }
 const costLabel=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':`${n.toLocaleString()}원`;};
 const costValue=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':String(n);};
-// 대화에 "오늘"이 있는데 다른 연도로 추출되면 오늘 날짜로 바로잡는다(모델의 간헐적 연도 오류 방어).
-function guardRelativeDate(date:string,dateNote:string,userText:string,today:string):{date:string;dateNote:string}{
-  if(!date||date===today)return {date,dateNote};
+// 대화에 "오늘"이 있는데 날짜가 비었거나 다른 연도로 추출되면 오늘 날짜로 바로잡는다(모델의 날짜 오류 방어).
+function guardRelativeDate(date:string,dateNote:string,userText:string,today:string,allowTodayFill=true):{date:string;dateNote:string}{
   const saidToday=/오늘|방금|아까|지금/.test(userText);
+  if(!date)return allowTodayFill&&saidToday?{date:today,dateNote}:{date,dateNote};
+  if(date===today)return {date,dateNote};
   if(saidToday&&date.slice(0,4)!==today.slice(0,4))return {date:today,dateNote:'오늘'};
   return {date,dateNote};
 }
@@ -553,7 +554,7 @@ export default function App(){
       if(res.items&&res.items.length>0){
         if(res.items.length===1&&!res.extracted){
           const one=res.items[0];
-          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today);
+          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,chatMode!=='past');
           const item:RecordItem={
             id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
             category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
@@ -588,7 +589,7 @@ export default function App(){
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
         // 추출 완료 — preview 단계로
-        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today);
+        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,chatMode!=='past');
         const item:RecordItem={
           id:crypto.randomUUID(),
           date:safe.date,
