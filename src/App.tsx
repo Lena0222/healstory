@@ -531,7 +531,8 @@ export default function App(){
   },[chatBusy]);
 
   // Send message → Gemini
-  const handleSend=useCallback(async(text:string)=>{
+  const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
+    const effectiveMode=modeOverride||chatMode;
     if(!text.trim()||chatBusy)return;
     const userMsg:ChatMessage={role:'user',content:text.trim()};
     const nextMessages=[...chatMessages,userMsg];
@@ -545,7 +546,7 @@ export default function App(){
         records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
         healthCard,
       };
-      const res=await sendChat(nextMessages,chatMode==='past'?'past':'record',ctx);
+      const res=await sendChat(nextMessages,effectiveMode==='past'?'past':'record',ctx);
       const userText=nextMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
       if(res.summary){
         setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
@@ -554,7 +555,7 @@ export default function App(){
       if(res.items&&res.items.length>0){
         if(res.items.length===1&&!res.extracted){
           const one=res.items[0];
-          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,chatMode!=='past');
+          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
           const item:RecordItem={
             id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
             category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
@@ -589,7 +590,7 @@ export default function App(){
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
         // 추출 완료 — preview 단계로
-        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,chatMode!=='past');
+        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
         const item:RecordItem={
           id:crypto.randomUUID(),
           date:safe.date,
@@ -1718,7 +1719,7 @@ export default function App(){
               <button key={chip} onClick={()=>{
                 if(chip==='지난 기록을 정리할래요'){
                   setChatMode('past');
-                  handleSend('지난 기록을 정리하고 싶어요. 질문해줘.');
+                  handleSend('지난 기록을 정리하고 싶어요. 질문해줘.','past');
                 } else {
                   handleSend(chip);
                 }
