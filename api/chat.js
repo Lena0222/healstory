@@ -22,6 +22,7 @@ export default async function handler(req, res) {
 - 기억 유도 순서: 가장 먼저 떠오르는 병원·증상 → 대략적인 연도·계절 → 치료 내용
 - 날짜는 "결혼 전이면 2022년쯤"처럼 연도·계절 수준도 충분하다고 안내한다.
 - 연도 없이 월/일만 말하면 오늘(${todayKST}) 기준으로 가장 가까운 과거 또는 현재 연도로 추출한다.
+- 사용자가 "오늘"이라고 했으면 date는 반드시 ${todayKST}이다. cost는 원 단위 정수만("원"·콤마 없이) 쓴다.
 - 충분한 정보가 모이면 아래 JSON을 반환한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 
@@ -55,8 +56,10 @@ export default async function handler(req, res) {
 - title: 한 줄 제목 (예: "혈압약 처방", "정기 검진")
 - hospital: 병원명. 없으면 null.
 - body: 상세 메모. 없으면 null.
-- cost: 숫자 또는 비용 문자열. 없으면 null.
+- cost: 원 단위 정수만. "원"·콤마·문자 없이 숫자만 쓴다 (예: 15000). 없으면 null.
 - planned: 예정 진료이면 true, 다녀온 진료이면 false.
+- date는 사용자가 말한 날짜만 쓴다. 연도를 말하지 않았으면 반드시 오늘(${todayKST})이 속한 ${todayKST.slice(0, 4)}년을 기준으로 계산한다. 다른 연도를 임의로 넣지 않는다.
+- 사용자가 "오늘"이라고 했으면 date는 반드시 ${todayKST}이다.
 
 응답 형식 (JSON만, 설명 없이):
 {
@@ -71,6 +74,9 @@ export default async function handler(req, res) {
 
 규칙:
 - 오늘 날짜는 ${todayKST}입니다. 사용자가 연도를 빼고 "12월 4일", "어제", "지난주"처럼 말하면 오늘(${todayKST}) 기준으로 가장 가까운 과거 또는 현재 연도(예: ${todayKST.slice(0, 4)}년)의 YYYY-MM-DD로 추출한다.
+- 사용자가 "오늘", "방금", "아까"라고 했으면 date는 반드시 ${todayKST}이다. 절대 다른 연도로 바꾸지 않는다.
+- 연도를 말하지 않은 날짜에 ${todayKST.slice(0, 4)}년이 아닌 연도(예: 2025년, 2024년)를 넣지 않는다. 과거 연도는 사용자가 직접 말했을 때만 쓴다.
+- cost는 원 단위 정수만("원"·콤마 없이, 예: 15000) 쓴다. "만오천원"·"1.5만" 은 15000으로 바꾼다.
 - 오타, 맞춤법 오류, 띄어쓰기 생략, 구어체(예: "어재 치과 갓다왓는데 만팔천원나옴", "내과감기약")가 있어도 문맥으로 병원·증상·치료·비용을 유연하게 해석해 추출한다.
 - 여러 건이 섞여 있으면(날짜나 병원이 2개 이상) 반드시 intent를 "batch"로 하고 items 배열에 빠짐없이 모두 넣는다. (items가 비어 있으면 안 됨)
 - 단 1건의 기록이면 intent를 "single"로 하고 extracted에 넣는다.
@@ -117,6 +123,40 @@ export default async function handler(req, res) {
 
     const text = data.candidates[0].content.parts[0].text;
     const parsed = JSON.parse(text);
+
+    // ── 응답 방어: 비용 문자열 → 숫자, "오늘"인데 다른 연도로 추출된 날짜 → 오늘 ──
+    const userText = (messages || [])
+      .filter(m => m.role !== 'assistant')
+      .map(m => String(m.content || ''))
+      .join(' ');
+
+    const normalizeCost = (v) => {
+      if (v === null || v === undefined || v === '') return null;
+      if (typeof v === 'number') return Number.isFinite(v) ? String(Math.round(v)) : null;
+      const s = String(v).trim();
+      const man = s.match(/^(\d+(?:\.\d+)?)\s*만\s*원?$/);
+      if (man) return String(Math.round(Number(man[1]) * 10000));
+      const digits = s.replace(/[^0-9]/g, '');
+      return digits || null;
+    };
+
+    const fixDates = (obj) => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+      obj.cost = normalizeCost(obj.cost);
+      if (typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date)) {
+        const saidToday = /오늘|방금|아까|지금/.test(userText);
+        if (saidToday && obj.date !== todayKST && obj.date.slice(0, 4) !== todayKST.slice(0, 4)) {
+          obj.date_note = '오늘';
+          obj.date = todayKST;
+        }
+      }
+    };
+
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.extracted) fixDates(parsed.extracted);
+      if (Array.isArray(parsed.items)) parsed.items.forEach(fixDates);
+    }
+
     return res.status(200).json(parsed);
   } catch (e) {
     return res.status(500).json({ error: e.message });

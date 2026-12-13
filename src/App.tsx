@@ -8,7 +8,7 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
-import {fetchHealthCard,upsertHealthCard,isEmptyCard} from './lib/healthCards';
+import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
@@ -26,6 +26,27 @@ function isoDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).pad
 function dow(s:string){return ['일','월','화','수','목','금','토'][new Date(s+'T12:00:00').getDay()];}
 function short(s:string){if(!s)return '날짜 미확인';const[,m,d]=s.split('-').map(Number);return `${m}월 ${d}일`;}
 function storageKB(){try{const v=localStorage.getItem(key)||'';return Math.round(new Blob([v]).size/1024);}catch{return 0;}}
+// "15,000원" · "1만5천원" 같은 문자열도 숫자만 안전하게 뽑아낸다. 숫자가 없으면 빈 값.
+function parseCost(v:string|number|null|undefined):number|null{
+  if(v===null||v===undefined)return null;
+  if(typeof v==='number')return Number.isFinite(v)?Math.round(v):null;
+  let s=String(v).trim();
+  if(!s)return null;
+  const man=s.match(/^(\d+(?:\.\d+)?)\s*만\s*원?$/);
+  if(man)return Math.round(Number(man[1])*10000);
+  const digits=s.replace(/[^0-9]/g,'');
+  if(!digits)return null;
+  return Number(digits);
+}
+const costLabel=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':`${n.toLocaleString()}원`;};
+const costValue=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':String(n);};
+// 대화에 "오늘"이 있는데 다른 연도로 추출되면 오늘 날짜로 바로잡는다(모델의 간헐적 연도 오류 방어).
+function guardRelativeDate(date:string,dateNote:string,userText:string,today:string):{date:string;dateNote:string}{
+  if(!date||date===today)return {date,dateNote};
+  const saidToday=/오늘|방금|아까|지금/.test(userText);
+  if(saidToday&&date.slice(0,4)!==today.slice(0,4))return {date:today,dateNote:'오늘'};
+  return {date,dateNote};
+}
 function formatHeaderDate(iso:string){
   const d=new Date(iso+'T12:00:00');
   return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
@@ -230,10 +251,23 @@ export default function App(){
   const [guestChatBannerDismissed,setGuestChatBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_chat_banner_dismissed'));
   const [guestHcBannerDismissed,setGuestHcBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_hc_banner_dismissed'));
   const [policyDoc,setPolicyDoc]=useState<PolicyDocType|null>(null);
+  // 로그인 화면에서 기기(게스트) 모드로 돌아갈 수 있는지 — 저장 모드가 기기였거나, 기기에 기록이 남아 있으면 항상 허용
+  const [cameFromGuest,setCameFromGuest]=useState(false);
+  const hasGuestRecords=():boolean=>{try{const s=localStorage.getItem(key);return !!s&&Array.isArray(JSON.parse(s))&&JSON.parse(s).length>0;}catch{return false;}};
   const goToLogin=()=>{
     setChatOpen(false);
-    localStorage.removeItem('storage_mode');
+    // 저장 모드(storage_mode)는 지우지 않는다. 로그인이 실제로 성공했을 때만 정리한다.
+    setCameFromGuest(localStorage.getItem('storage_mode')==='device'||hasGuestRecords());
     setDeviceMode(false);
+    setAuthFlow('login');
+  };
+  // 로그인 화면에서 기기 저장(게스트) 모드로 복귀 — 기존 기기 기록을 그대로 이어서 쓴다.
+  const backToDeviceMode=()=>{
+    localStorage.setItem('storage_mode','device');
+    localStorage.setItem(FIRST_RUN_KEY,'1');
+    setSession(null);
+    setDeviceMode(true);
+    setCameFromGuest(false);
     setAuthFlow('login');
   };
 
@@ -274,6 +308,7 @@ export default function App(){
   // UI state
   const [snackbar,setSnackbar]=useState('');
   const [deleteDialog,setDeleteDialog]=useState(false);
+  const [recordDeleteConfirm,setRecordDeleteConfirm]=useState<RecordItem|null>(null);
   const [bottomSheet,setBottomSheet]=useState(false);
   const [photoSrc,setPhotoSrc]=useState<string|null>(null);
 
@@ -291,6 +326,10 @@ export default function App(){
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
       setSession(s);
       if(event==='SIGNED_IN'&&s?.user){
+        // 로그인 성공 시점에만 기기 모드 표시를 정리한다(그 전에는 게스트 기록 접근을 유지).
+        localStorage.removeItem('storage_mode');
+        setDeviceMode(false);
+        setCameFromGuest(false);
         const createdAt=new Date(s.user.created_at).getTime();
         const isNew=Date.now()-createdAt<60000;
         if(isNew){
@@ -319,9 +358,15 @@ export default function App(){
   // Mark first run done when session becomes valid
   useEffect(()=>{if(session)localStorage.setItem(FIRST_RUN_KEY,'1');},[session]);
 
-  // Load health card
+  // Load health card — 기기(게스트) 모드에서도 localStorage에서 불러온다
   useEffect(()=>{
-    if(!session||localStorage.getItem('storage_mode')==='device') return;
+    if(session===undefined) return;
+    const isDevice=localStorage.getItem('storage_mode')==='device';
+    if(isDevice||!session){
+      setHealthCard(loadLocalHealthCard());
+      setHcLoaded(true);
+      return;
+    }
     fetchHealthCard().then(card=>{setHealthCard(card);setHcLoaded(true);}).catch(()=>setHcLoaded(true));
   },[session]);
 
@@ -500,6 +545,7 @@ export default function App(){
         healthCard,
       };
       const res=await sendChat(nextMessages,chatMode==='past'?'past':'record',ctx);
+      const userText=nextMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
       if(res.summary){
         setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
         return;
@@ -507,26 +553,30 @@ export default function App(){
       if(res.items&&res.items.length>0){
         if(res.items.length===1&&!res.extracted){
           const one=res.items[0];
+          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today);
           const item:RecordItem={
-            id:crypto.randomUUID(),date:one.date||'',dateNote:one.date_note||'',
+            id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
             category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
-            body:one.body||'',original:text.trim(),cost:one.cost||'',planned:one.planned??false,photos:chatPhotos,
+            body:one.body||'',original:text.trim(),cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
           };
           setDraft(item);setChatStep('preview');return;
         }
-        const batch:RecordItem[]=res.items.map(it=>({
-          id:crypto.randomUUID(),
-          date:it.date||'',
-          dateNote:it.date_note||'',
-          category:it.category||'일상·증상',
-          title:it.title||'',
-          hospital:it.hospital||'',
-          body:it.body||'',
-          original:text.trim(),
-          cost:it.cost||'',
-          planned:it.planned??false,
-          photos:[],
-        }));
+        const batch:RecordItem[]=res.items.map(it=>{
+          const safe=guardRelativeDate(it.date||'',it.date_note||'',userText,today);
+          return {
+            id:crypto.randomUUID(),
+            date:safe.date,
+            dateNote:safe.dateNote,
+            category:it.category||'일상·증상',
+            title:it.title||'',
+            hospital:it.hospital||'',
+            body:it.body||'',
+            original:text.trim(),
+            cost:costValue(it.cost),
+            planned:it.planned??false,
+            photos:[],
+          };
+        });
         setBatchDrafts(batch);
         setChatStep('preview');
         return;
@@ -538,16 +588,17 @@ export default function App(){
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
         // 추출 완료 — preview 단계로
+        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today);
         const item:RecordItem={
           id:crypto.randomUUID(),
-          date:res.extracted.date||'',
-          dateNote:res.extracted.date_note||'',
+          date:safe.date,
+          dateNote:safe.dateNote,
           category:res.extracted.category||'일상·증상',
           title:res.extracted.title||'',
           hospital:res.extracted.hospital||'',
           body:res.extracted.body||'',
           original:text.trim(),
-          cost:res.extracted.cost||'',
+          cost:costValue(res.extracted.cost),
           planned:res.extracted.planned??false,
           photos:chatPhotos,
         };
@@ -603,7 +654,7 @@ export default function App(){
           setChatMessages(m=>[...m,{role:'assistant',content:'아직 저장된 건강 기록이 없어요.'}]);
         }else{
           const lines=[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15)
-            .map(r=>`• ${r.date||'날짜 미확인'} | ${r.title}${r.hospital?` (${r.hospital})`:''}${r.cost?` · ${Number(r.cost).toLocaleString()}원`:''}`);
+            .map(r=>`• ${r.date||'날짜 미확인'} | ${r.title}${r.hospital?` (${r.hospital})`:''}${costLabel(r.cost)?` · ${costLabel(r.cost)}`:''}`);
           setChatMessages(m=>[...m,{role:'assistant',content:`저장된 기록 ${records.length}건 요약이에요:\n\n${lines.join('\n')}`}]);
         }
         return;
@@ -1769,7 +1820,7 @@ export default function App(){
             fields={[
               {label:'날짜',value:draft.date?dateLabel(draft.date):'날짜 미확인'},
               {label:'병원',value:draft.hospital||'미등록'},
-              ...(draft.cost?[{label:'비용',value:Number(draft.cost).toLocaleString()+'원'}]:[]),
+              ...(costLabel(draft.cost)?[{label:'비용',value:costLabel(draft.cost)}]:[]),
             ]}
             note={draft.dateNote||'날짜와 내용이 맞으면 저장해 주세요.'}
           />
@@ -1852,7 +1903,7 @@ export default function App(){
                     <div style={{fontSize:15,fontWeight:600,color:'var(--color-on-surface)'}}>{it.title}</div>
                     {(it.hospital||it.cost)&&(
                       <div style={{fontSize:13,color:'var(--color-on-surface-variant)'}}>
-                        {[it.hospital,it.cost?`${Number(it.cost).toLocaleString()}원`:''].filter(Boolean).join(' · ')}
+                        {[it.hospital,costLabel(it.cost)].filter(Boolean).join(' · ')}
                       </div>
                     )}
                   </div>
@@ -1865,7 +1916,7 @@ export default function App(){
             </div>
             <div style={{display:'flex',gap:8,marginTop:4}}>
               <button onClick={()=>{setBatchDrafts([]);setChatStep('greeting');}}
-                style={{flex:1,height:44,borderRadius:9999,border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit'}}>
+                style={{flex:1,height:44,borderRadius:9999,border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:14,fontWeight:500,whiteSpace:'nowrap',cursor:'pointer',fontFamily:'inherit'}}>
                 취소
               </button>
               <button onClick={()=>{
@@ -1874,7 +1925,7 @@ export default function App(){
                   setSnackbar(`${batchDrafts.length}건의 기록을 저장했어요!`);
                 }
               }}
-                style={{flex:2,height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                style={{flex:2,height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:14,fontWeight:600,whiteSpace:'nowrap',cursor:'pointer',fontFamily:'inherit'}}>
                 {batchDrafts.length}건 모두 저장
               </button>
             </div>
@@ -2014,7 +2065,7 @@ export default function App(){
               <>
                 <RecordField label="날짜" value={detail.date?dateLabel(detail.date):'날짜 미확인'}/>
                 {detail.hospital&&<RecordField label="병원" value={detail.hospital}/>}
-                {detail.cost&&<RecordField label="비용" value={Number(detail.cost).toLocaleString()+'원'}/>}
+                {costLabel(detail.cost)&&<RecordField label="비용" value={costLabel(detail.cost)}/>}
                 <RecordField label="내용" value={detail.body}/>
               </>
             )}
@@ -2048,7 +2099,7 @@ export default function App(){
                 style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
                 수정하기
               </button>
-              <button onClick={()=>{deleteRec(detail.id);setDetail(null);setSnackbar('기록을 삭제했어요.');}}
+              <button onClick={()=>setRecordDeleteConfirm(detail)}
                 style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1.5px solid var(--color-error)',background:'none',color:'var(--color-error)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
                 이 기록 삭제하기
               </button>
@@ -2229,6 +2280,13 @@ export default function App(){
         <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
           onClick={()=>{setAuthError('');setTermsService(false);setTermsPrivacy(false);setTermsMarketing(false);setAuthFlow('terms');}}>
           회원가입
+        </button>
+      </div>
+      {/* 로그인 없이 기기 저장으로 계속 */}
+      <div style={{position:'absolute',top:596,left:24,right:24,display:'flex',justifyContent:'center'}}>
+        <button onClick={backToDeviceMode}
+          style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'8px 4px',textDecoration:'underline',textUnderlineOffset:3}}>
+          로그인 없이 기기 저장으로 계속하기
         </button>
       </div>
     </div>
@@ -2524,6 +2582,24 @@ export default function App(){
         confirmLabel="모두 삭제"
         onCancel={()=>setDeleteDialog(false)}
         onConfirm={deleteAll}
+      />
+
+      {/* 기록 1건 삭제 확인 */}
+      <Dialog
+        visible={!!recordDeleteConfirm}
+        type="Destructive"
+        title="이 기록을 삭제할까요?"
+        body="내용과 첨부 사진이 함께 삭제됩니다. 삭제한 기록은 되돌릴 수 없어요."
+        confirmLabel="삭제"
+        onCancel={()=>setRecordDeleteConfirm(null)}
+        onConfirm={()=>{
+          const target=recordDeleteConfirm;
+          if(!target)return;
+          deleteRec(target.id);
+          if(detail&&detail.id===target.id)setDetail(null);
+          setRecordDeleteConfirm(null);
+          setSnackbar('기록을 삭제했어요.');
+        }}
       />
 
       {/* Snackbar */}
