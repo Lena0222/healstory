@@ -561,7 +561,7 @@ export default function App(){
             category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
             body:one.body||'',original:text.trim(),cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
           };
-          setDraft(item);setChatStep('preview');return;
+          setDraft(item);setChatMode('record');setChatStep('preview');return;
         }
         const batch:RecordItem[]=res.items.map(it=>{
           const safe=guardRelativeDate(it.date||'',it.date_note||'',userText,today);
@@ -580,6 +580,7 @@ export default function App(){
           };
         });
         setBatchDrafts(batch);
+        setChatMode('record');
         setChatStep('preview');
         return;
       }
@@ -605,6 +606,8 @@ export default function App(){
           photos:chatPhotos,
         };
         setDraft(item);
+        // 과거 기록(past) 대화에서도 추출이 끝나면 일반 기록 미리보기로 전환한다.
+        setChatMode('record');
         setChatStep('preview');
       } else if(res.question) {
         // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
