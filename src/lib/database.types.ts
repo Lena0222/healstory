@@ -53,6 +53,42 @@ export interface Database {
           updated_at?: string;
         };
       };
+      profiles: {
+        Row: {
+          id: string;
+          email: string | null;
+          username: string | null;
+          nickname: string | null;
+          terms_agreed_at: string | null;
+          sensitive_agreed_at: string | null;
+          ai_transfer_agreed: boolean;
+          marketing_agreed: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          email?: string | null;
+          username?: string | null;
+          nickname?: string | null;
+          terms_agreed_at?: string | null;
+          sensitive_agreed_at?: string | null;
+          ai_transfer_agreed?: boolean;
+          marketing_agreed?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          email?: string | null;
+          username?: string | null;
+          nickname?: string | null;
+          terms_agreed_at?: string | null;
+          sensitive_agreed_at?: string | null;
+          ai_transfer_agreed?: boolean;
+          marketing_agreed?: boolean;
+          updated_at?: string;
+        };
+      };
       health_cards: {
         Row: {
           id: string;
@@ -79,6 +115,16 @@ export interface Database {
           family_history?: Json;
           updated_at?: string;
         };
+      };
+    };
+    Functions: {
+      check_username_available: {
+        Args: { target_username: string };
+        Returns: boolean;
+      };
+      find_username_by_email: {
+        Args: { target_email: string };
+        Returns: string | null;
       };
     };
   };

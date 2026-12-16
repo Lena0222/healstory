@@ -15,6 +15,12 @@ import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 import {uploadPhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
 import type {PolicyDocType} from './lib/policies';
+import {resolveUserProfile,saveProfile,profileFromUser,buildProfile,consentMetadata,
+  checkUsernameAvailable,findUsernameByEmail,maskUsername,
+  validateNickname,validateUsername,validateEmail,validatePassword,
+  isGoogleUser,isProfileComplete,
+} from './lib/profiles';
+import type {UserProfile,ConsentInput} from './lib/profiles';
 
 // ── Types ──────────────────────────────────────────────────────
 type Screen='home'|'calendar'|'healthcard'|'profile';
@@ -210,9 +216,27 @@ export default function App(){
   const [resendCooldown,setResendCooldown]=useState(0);
   const [storageChoice,setStorageChoice]=useState<'device'|'account'|null>(null);
   const [newUserOnboarding,setNewUserOnboarding]=useState(false);
-  const [termsService,setTermsService]=useState(false);
-  const [termsPrivacy,setTermsPrivacy]=useState(false);
-  const [termsMarketing,setTermsMarketing]=useState(false);
+  // 약관 동의 (필수 4 · 선택 2)
+  const [consentAge14,setConsentAge14]=useState(false);
+  const [consentService,setConsentService]=useState(false);
+  const [consentPrivacy,setConsentPrivacy]=useState(false);
+  const [consentSensitive,setConsentSensitive]=useState(false);
+  const [consentAiTransfer,setConsentAiTransfer]=useState(false);
+  const [consentMarketing,setConsentMarketing]=useState(false);
+  const [termsAgreedAt,setTermsAgreedAt]=useState('');
+  // 가입 정보 (닉네임 · 아이디 · 비밀번호 재입력)
+  const [signupNickname,setSignupNickname]=useState('');
+  const [signupUsername,setSignupUsername]=useState('');
+  const [usernameCheck,setUsernameCheck]=useState<'idle'|'checking'|'available'|'taken'|'unknown'|'error'>('idle');
+  const [usernameCheckMsg,setUsernameCheckMsg]=useState('');
+  // 아이디 찾기 / 비밀번호 찾기
+  const [forgotTab,setForgotTab]=useState<'id'|'password'>('id');
+  const [forgotResult,setForgotResult]=useState<{kind:'found'|'not_found'|'unavailable'|'sent';message:string}|null>(null);
+  // 프로필 (profiles 테이블 + user_metadata + localStorage)
+  const [profile,setProfile]=useState<UserProfile|null>(null);
+  const [profileComplete,setProfileComplete]=useState(false);
+  const [profileChecked,setProfileChecked]=useState(false);
+  const [googleStep,setGoogleStep]=useState<'terms'|'profile'>('terms');
 
   // Navigation
   const [screen,setScreen]=useState<Screen>('home');
@@ -344,6 +368,42 @@ export default function App(){
     });
     return()=>subscription.unsubscribe();
   },[]);
+
+  // 프로필(닉네임·아이디·약관 동의) 불러오기 — profiles 테이블이 없어도 metadata/캐시로 판정한다.
+  useEffect(()=>{
+    let cancelled=false;
+    const user=session?.user;
+    if(!user){
+      setProfile(null);setProfileComplete(false);setProfileChecked(true);setGoogleStep('terms');
+      return;
+    }
+    setProfileChecked(false);
+    resolveUserProfile(user).then(res=>{
+      if(cancelled)return;
+      setProfile(res.profile);
+      setProfileComplete(res.complete);
+      setProfileChecked(true);
+      if(!res.complete)setGoogleStep('terms');
+    }).catch(()=>{
+      if(cancelled)return;
+      const p=profileFromUser(user);
+      setProfile(p);
+      setProfileComplete(isProfileComplete(p));
+      setProfileChecked(true);
+    });
+    return ()=>{cancelled=true;};
+  },[session?.user?.id]);
+
+  // 구글 OAuth 첫 가입 시 Google 계정 이름·이메일로 닉네임/아이디 후보를 미리 채워 둔다.
+  useEffect(()=>{
+    const user=session?.user;
+    if(!user||!isGoogleUser(user))return;
+    const meta:any=user.user_metadata||{};
+    const name=String(meta.full_name||meta.name||'').trim().slice(0,20);
+    if(name)setSignupNickname(prev=>prev||name);
+    const local=String(user.email||'').split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20);
+    if(/^[a-z0-9_]{4,20}$/.test(local))setSignupUsername(prev=>prev||local);
+  },[session?.user?.id]);
 
   // Load
   useEffect(()=>{
@@ -1450,19 +1510,31 @@ export default function App(){
 
   const ProfileScreen=()=>{
     const userEmail=session?.user?.email||'';
+    const userMeta:any=session?.user?.user_metadata||{};
     const isCloud=!!session&&localStorage.getItem('storage_mode')!=='device';
     const newRecordStorage=isCloud?'클라우드 저장':'이 기기에 저장';
     const oldRecordStorage=isCloud?'이 기기에 저장':'-';
+    const displayNickname=profile?.nickname||userMeta.nickname||userMeta.full_name||userMeta.name||'';
+    const displayUsername=profile?.username||userMeta.username||'';
     return(
       <div style={{...scrollArea,backgroundColor:'#ffffff'}}>
         <div style={{display:'flex',flexDirection:'column',gap:0,padding:'0 16px 32px'}}>
 
           {/* 프로필 요약 카드 */}
           <div style={{backgroundColor:'#f3eff8',borderRadius:20,padding:'20px 20px 20px 20px',display:'flex',alignItems:'flex-start',justifyContent:'space-between',marginTop:16,marginBottom:16,position:'relative',overflow:'hidden'}}>
-            <div>
+            <div style={{minWidth:0,flex:1}}>
               <div style={{fontSize:14,fontWeight:500,color:'#64576e',marginBottom:8}}>내 계정</div>
-              <div style={{fontSize:23,fontWeight:700,color:'#25232a',marginBottom:16}}>나의 건강 기록장</div>
-              <div style={{fontSize:14,color:'#514a59'}}>{userEmail||'로그인되지 않음'}</div>
+              <div style={{fontSize:23,fontWeight:700,color:'#25232a',marginBottom:session?10:16,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                {session?(displayNickname?`${displayNickname} 님`:'나의 건강 기록장'):'나의 건강 기록장'}
+              </div>
+              {session?(
+                <div style={{display:'flex',flexDirection:'column',gap:4}}>
+                  <div style={{fontSize:14,color:'#514a59'}}>아이디 <span style={{fontWeight:600,color:'#25232a',wordBreak:'break-all'}}>{displayUsername||'미설정'}</span></div>
+                  <div style={{fontSize:14,color:'#514a59',wordBreak:'break-all'}}>이메일 {userEmail||'-'}</div>
+                </div>
+              ):(
+                <div style={{fontSize:14,color:'#514a59'}}>로그인되지 않음</div>
+              )}
               {!session&&(
                 <button onClick={goToLogin}
                   style={{marginTop:12,height:36,padding:'0 16px',borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',
@@ -1511,6 +1583,8 @@ export default function App(){
                 localStorage.removeItem('storage_mode');
                 localStorage.removeItem(FIRST_RUN_KEY);
                 setDeviceMode(false);
+                setProfile(null);setProfileComplete(false);setProfileChecked(true);
+                resetSignupForm();
                 setAuthFlow('login');
               }}/>
               <PRow title="회원탈퇴" danger onClick={async()=>{
@@ -2305,7 +2379,7 @@ export default function App(){
       {/* Find password link */}
       <div style={{position:'absolute',top:332,left:24,right:24,display:'flex',justifyContent:'center'}}>
         <button style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'4px 0'}}
-          onClick={()=>{setAuthError('');setAuthEmail('');setAuthFlow('forgot');}}>
+          onClick={()=>{setAuthError('');setAuthEmail('');setForgotTab('id');setForgotResult(null);setAuthFlow('forgot');}}>
           아이디 찾기 · 비밀번호 찾기
         </button>
       </div>
@@ -2338,7 +2412,7 @@ export default function App(){
       <div style={{position:'absolute',top:548,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
         <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>계정이 없으신가요?</span>
         <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
-          onClick={()=>{setAuthError('');setTermsService(false);setTermsPrivacy(false);setTermsMarketing(false);setAuthFlow('terms');}}>
+          onClick={()=>{resetSignupForm();setAuthFlow('terms');}}>
           회원가입
         </button>
       </div>
@@ -2352,177 +2426,428 @@ export default function App(){
     </div>
   );
 
-  const ForgotView=()=>signupDone?(
-    <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'0 24px',gap:20,textAlign:'center'}}>
-      {sym('mark_email_read',56,'var(--color-primary)')}
-      <div style={{fontSize:22,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.3}}>재설정 메일을 보냈어요</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'22px'}}>
-        {authEmail}로 비밀번호 재설정 링크를 보냈어요.<br/>메일함을 확인해 주세요.
-      </div>
-      <button style={authGhostBtn} onClick={()=>{setSignupDone(false);setAuthFlow('login');}}>
-        로그인으로 돌아가기
-      </button>
-    </div>
-  ):(
-    <div style={{flex:1,display:'flex',flexDirection:'column',padding:'0 24px 40px'}}>
-      <button onClick={()=>setAuthFlow('login')} style={{background:'none',border:'none',cursor:'pointer',padding:'16px 0 8px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
-      </button>
-      <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,marginBottom:8,marginTop:16}}>비밀번호를 잊으셨나요?</div>
-      <div style={{fontSize:14,color:'var(--color-on-surface-variant)',marginBottom:36,lineHeight:'21px'}}>가입한 이메일을 입력하면<br/>재설정 링크를 보내드려요.</div>
-      <div style={{display:'flex',flexDirection:'column',gap:12,flex:1}}>
-        <input style={authInput} type="email" placeholder="이메일" value={authEmail}
-          onChange={e=>{setAuthEmail(e.target.value);setAuthError('');}} autoComplete="email"/>
-        {authError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
-      </div>
-      <button style={{...authPrimaryBtn,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
-        if(!authEmail){setAuthError('이메일을 입력해주세요.');return;}
-        setAuthBusy(true);setAuthError('');
-        const {error}=await supabase.auth.resetPasswordForEmail(authEmail);
-        setAuthBusy(false);
-        if(error)setAuthError(error.message);
-        else setSignupDone(true);
-      }}>
-        {authBusy?'전송 중…':'재설정 링크 보내기'}
-      </button>
-    </div>
-  );
-
   const startResendCooldown=()=>{
     setResendCooldown(60);
     const tick=setInterval(()=>setResendCooldown(n=>{if(n<=1){clearInterval(tick);return 0;}return n-1;}),1000);
   };
 
-  const SignupView=()=>signupDone?(
-    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-      <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}}
-        style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')}
-      </button>
-      <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>인증 코드를 입력해주세요</div>
-      <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>
-        <b>{authEmail}</b>로 6자리 코드를 보냈어요. 10분 안에 입력해주세요.
+  const resetSignupForm=()=>{
+    setAuthError('');setOtpInput('');setOtpError('');setSignupDone(false);
+    setSignupNickname('');setSignupUsername('');
+    setUsernameCheck('idle');setUsernameCheckMsg('');
+    setTermsAgreedAt('');
+    setConsentAge14(false);setConsentService(false);setConsentPrivacy(false);
+    setConsentSensitive(false);setConsentAiTransfer(false);setConsentMarketing(false);
+    setAuthPassword('');setAuthConfirm('');
+  };
+
+  const currentConsent=():ConsentInput=>({
+    age14:consentAge14,service:consentService,privacy:consentPrivacy,sensitive:consentSensitive,
+    aiTransfer:consentAiTransfer,marketing:consentMarketing,
+    termsAgreedAt:termsAgreedAt||new Date().toISOString(),
+    sensitiveAgreedAt:termsAgreedAt||new Date().toISOString(),
+  });
+
+  const handleUsernameCheck=async()=>{
+    const err=validateUsername(signupUsername);
+    if(err){setUsernameCheck('error');setUsernameCheckMsg(err);return;}
+    setUsernameCheck('checking');setUsernameCheckMsg('');
+    const res=await checkUsernameAvailable(signupUsername);
+    if(res.available===true){setUsernameCheck('available');setUsernameCheckMsg('사용할 수 있는 아이디예요.');}
+    else if(res.available===false){setUsernameCheck('taken');setUsernameCheckMsg('이미 사용 중인 아이디예요.');}
+    else{setUsernameCheck('unknown');setUsernameCheckMsg('중복 확인 기능을 준비 중이에요. 가입할 때 중복 여부를 다시 확인해요.');}
+  };
+
+  const ensureUsernameOk=async():Promise<boolean>=>{
+    const uErr=validateUsername(signupUsername);
+    if(uErr){setAuthError(uErr);return false;}
+    if(usernameCheck==='taken'){setAuthError('이미 사용 중인 아이디예요. 다른 아이디를 입력해주세요.');return false;}
+    if(usernameCheck==='available'||usernameCheck==='unknown')return true;
+    setUsernameCheck('checking');
+    const res=await checkUsernameAvailable(signupUsername);
+    if(res.available===true){setUsernameCheck('available');setUsernameCheckMsg('사용할 수 있는 아이디예요.');return true;}
+    if(res.available===false){
+      setUsernameCheck('taken');setUsernameCheckMsg('이미 사용 중인 아이디예요.');
+      setAuthError('이미 사용 중인 아이디예요. 다른 아이디를 입력해주세요.');
+      return false;
+    }
+    setUsernameCheck('unknown');setUsernameCheckMsg('중복 확인 기능을 준비 중이에요. 가입할 때 중복 여부를 다시 확인해요.');
+    return true;
+  };
+
+  const submitEmailSignup=async()=>{
+    const nickErr=validateNickname(signupNickname); if(nickErr){setAuthError(nickErr);return;}
+    const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
+    const pErr=validatePassword(authPassword,authConfirm); if(pErr){setAuthError(pErr);return;}
+    if(!termsAgreedAt){setAuthError('약관 동의를 먼저 완료해주세요.');return;}
+    setAuthBusy(true);setAuthError('');
+    const ok=await ensureUsernameOk();
+    if(!ok){setAuthBusy(false);return;}
+    const consent=currentConsent();
+    const {data,error}=await supabase.auth.signUp({
+      email:authEmail.trim(),password:authPassword,
+      options:{data:{nickname:signupNickname.trim(),username:signupUsername.trim().toLowerCase(),...consentMetadata(consent)}},
+    });
+    if(error){
+      setAuthBusy(false);
+      setAuthError(/already registered|already been registered/i.test(error.message)?'이미 가입된 이메일이에요. 로그인해 주세요.':error.message);
+      return;
+    }
+    if(data.session?.user){
+      // 이메일 인증이 생략되는 설정이면 세션이 바로 생긴다.
+      const p=buildProfile(data.session.user,signupNickname,signupUsername,consent);
+      const saved=await saveProfile(p);
+      setProfile(p);setProfileComplete(true);setProfileChecked(true);
+      setAuthBusy(false);
+      if(saved.uniqueConflict)setSnackbar('아이디가 이미 사용 중이에요. 다시 가입해 주세요.');
+      return;
+    }
+    setAuthBusy(false);
+    startResendCooldown();
+    setOtpInput('');setOtpError('');
+    setSignupDone(true);
+  };
+
+  const verifySignupOtp=async()=>{
+    setAuthBusy(true);setOtpError('');
+    const {data,error}=await supabase.auth.verifyOtp({email:authEmail.trim(),token:otpInput,type:'signup'});
+    if(error){
+      setAuthBusy(false);
+      setOtpError(error.message==='Token has expired or is invalid'?'코드가 올바르지 않거나 만료됐어요. 다시 받아주세요.':error.message);
+      return;
+    }
+    const verifiedUser=data.session?.user||data.user;
+    if(verifiedUser){
+      const p=profileFromUser(verifiedUser);
+      if(p){
+        const saved=await saveProfile(p);
+        setProfile(p);setProfileComplete(isProfileComplete(p));setProfileChecked(true);
+        if(saved.uniqueConflict)setSnackbar('아이디가 이미 사용 중이에요. MY 탭에서 확인해 주세요.');
+      }
+    }
+    setAuthBusy(false);
+    setSignupDone(false);setOtpInput('');setOtpError('');
+  };
+
+  const submitGoogleSignup=async()=>{
+    const user=session?.user;
+    if(!user)return;
+    const nickErr=validateNickname(signupNickname); if(nickErr){setAuthError(nickErr);return;}
+    const pErr=validatePassword(authPassword,authConfirm); if(pErr){setAuthError(pErr);return;}
+    if(!termsAgreedAt){setAuthError('약관 동의를 먼저 완료해주세요.');setGoogleStep('terms');return;}
+    setAuthBusy(true);setAuthError('');
+    const ok=await ensureUsernameOk();
+    if(!ok){setAuthBusy(false);return;}
+    const consent=currentConsent();
+    const {data,error}=await supabase.auth.updateUser({
+      password:authPassword,
+      data:{nickname:signupNickname.trim(),username:signupUsername.trim().toLowerCase(),...consentMetadata(consent)},
+    });
+    if(error){
+      setAuthBusy(false);
+      setAuthError(/password|weak|same/i.test(error.message)?'비밀번호를 설정하지 못했어요. 8자 이상의 다른 비밀번호로 다시 시도해 주세요.':error.message);
+      return;
+    }
+    const updatedUser=data.user||user;
+    const p=buildProfile(updatedUser,signupNickname,signupUsername,consent);
+    const saved=await saveProfile(p);
+    setProfile(p);setProfileComplete(true);setProfileChecked(true);
+    setAuthBusy(false);setAuthPassword('');setAuthConfirm('');
+    if(saved.uniqueConflict){setSnackbar('아이디가 이미 사용 중이에요. 다른 아이디로 다시 시도해 주세요.');setProfileComplete(false);}
+    else setSnackbar('가입을 완료했어요!');
+  };
+
+  const ForgotView=()=>{
+    const switchTab=(tab:'id'|'password')=>{setForgotTab(tab);setAuthError('');setForgotResult(null);};
+    const backToLogin=()=>{setAuthError('');setForgotResult(null);setAuthFlow('login');};
+    const submitFindId=async()=>{
+      const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
+      setAuthBusy(true);setAuthError('');setForgotResult(null);
+      const res=await findUsernameByEmail(authEmail);
+      setAuthBusy(false);
+      if(res.username){
+        setForgotResult({kind:'found',message:`가입한 아이디는 ${maskUsername(res.username)} 입니다.\n개인정보 보호를 위해 일부를 가렸어요.`});
+      }else if(res.source==='rpc'){
+        setForgotResult({kind:'not_found',message:'이 이메일로 가입된 아이디를 찾을 수 없어요.'});
+      }else{
+        setForgotResult({kind:'unavailable',message:'아이디 찾기 기능을 준비 중이에요. 비밀번호 찾기로 재설정하거나 고객센터로 문의해 주세요.'});
+      }
+    };
+    const submitReset=async()=>{
+      const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
+      setAuthBusy(true);setAuthError('');setForgotResult(null);
+      const {error}=await supabase.auth.resetPasswordForEmail(authEmail.trim(),{redirectTo:'https://health-record-app-three.vercel.app'});
+      setAuthBusy(false);
+      if(error)setAuthError(error.message);
+      else setForgotResult({kind:'sent',message:`${authEmail.trim()}로 비밀번호 재설정 링크를 보냈어요.\n메일함을 확인해 주세요.`});
+    };
+    return(
+      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+        <div style={{padding:'12px 16px 0',flexShrink:0}}>
+          <button onClick={backToLogin} style={{background:'none',border:'none',cursor:'pointer',padding:'8px 4px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
+            {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
+          </button>
+        </div>
+        <div style={{padding:'8px 24px 0',flexShrink:0}}>
+          <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',letterSpacing:-0.5,lineHeight:'32px'}}>아이디·비밀번호를 잊으셨나요?</div>
+        </div>
+        {/* 탭: 아이디 찾기 / 비밀번호 찾기 */}
+        <div style={{display:'flex',padding:'16px 24px 0',flexShrink:0}}>
+          {(['id','password'] as const).map(tab=>(
+            <button key={tab} onClick={()=>switchTab(tab)}
+              style={{flex:1,height:44,background:'none',border:'none',borderBottom:`2px solid ${forgotTab===tab?'var(--color-primary)':'var(--color-outline-variant)'}`,color:forgotTab===tab?'var(--color-primary)':'var(--color-on-surface-muted)',fontSize:15,fontWeight:forgotTab===tab?700:500,cursor:'pointer',fontFamily:'inherit'}}>
+              {tab==='id'?'아이디 찾기':'비밀번호 찾기'}
+            </button>
+          ))}
+        </div>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'20px 24px 24px',display:'flex',flexDirection:'column',gap:12}}>
+          <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>
+            {forgotTab==='id'
+              ?'가입한 이메일을 입력하면 가입한 아이디를 알려드려요.'
+              :'가입한 이메일을 입력하면 비밀번호 재설정 링크를 보내드려요.'}
+          </div>
+          <input style={authInput} type="email" placeholder="이메일" value={authEmail}
+            onChange={e=>{setAuthEmail(e.target.value);setAuthError('');setForgotResult(null);}} autoComplete="email"/>
+          {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+          {forgotResult&&(
+            <div style={{backgroundColor:(forgotResult.kind==='found'||forgotResult.kind==='sent')?'var(--color-surface-container)':'transparent',borderRadius:12,padding:(forgotResult.kind==='found'||forgotResult.kind==='sent')?16:0,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface)',whiteSpace:'pre-line'}}>
+              {forgotResult.message}
+            </div>
+          )}
+          {(forgotResult?.kind==='found'||forgotResult?.kind==='sent')&&(
+            <button style={{height:44,borderRadius:100,border:'1px solid #909090',backgroundColor:'transparent',color:'var(--color-on-surface)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}} onClick={backToLogin}>
+              로그인으로 돌아가기
+            </button>
+          )}
+        </div>
+        <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+          <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
+            disabled={authBusy} onClick={forgotTab==='id'?submitFindId:submitReset}>
+            {authBusy?'확인 중…':(forgotTab==='id'?'아이디 찾기':'재설정 링크 보내기')}
+          </button>
+        </div>
       </div>
-      {/* OTP input */}
-      <div style={{position:'absolute',top:200,left:24,right:24}}>
+    );
+  };
+
+  const UsernameField=()=>(
+    <div>
+      <div style={{display:'flex',gap:8,alignItems:'center'}}>
+        <div style={{flex:1,minWidth:0}}>
+          <FloatInput label="아이디" hint="아이디 (영문 소문자·숫자·_ 4~20자)" type="text" value={signupUsername}
+            onChange={v=>{setSignupUsername(v);setUsernameCheck('idle');setUsernameCheckMsg('');setAuthError('');}} autoComplete="username"/>
+        </div>
+        <button onClick={handleUsernameCheck} disabled={usernameCheck==='checking'}
+          style={{height:56,padding:'0 12px',borderRadius:8,border:'1.5px solid var(--color-primary)',backgroundColor:'transparent',color:'var(--color-primary)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',flexShrink:0,opacity:usernameCheck==='checking'?0.6:1}}>
+          {usernameCheck==='checking'?'확인 중…':'중복 확인'}
+        </button>
+      </div>
+      {usernameCheckMsg&&(
+        <div style={{fontSize:12,lineHeight:'18px',marginTop:4,paddingLeft:4,color:usernameCheck==='available'?'var(--color-primary)':usernameCheck==='taken'||usernameCheck==='error'?'var(--color-error)':'var(--color-on-surface-muted)'}}>
+          {usernameCheckMsg}
+        </div>
+      )}
+    </div>
+  );
+
+  const SignupView=()=>signupDone?(
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{padding:'12px 16px 0',flexShrink:0}}>
+        <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}} aria-label="뒤로"
+          style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px 4px'}}>
+          {sym('arrow_back',20,'var(--color-on-surface-variant)')}
+        </button>
+      </div>
+      <div style={{padding:'8px 24px 0',flexShrink:0}}>
+        <div style={{fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>인증 코드를 입력해주세요</div>
+        <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:4}}>
+          <b>{authEmail}</b>로 6자리 코드를 보냈어요. 10분 안에 입력해주세요.
+        </div>
+      </div>
+      <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'24px 24px 24px'}}>
         <input
           style={{width:'100%',height:56,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',fontSize:28,fontWeight:700,letterSpacing:12,textAlign:'center',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'}}
           type="text" inputMode="numeric" maxLength={6} placeholder="000000"
           value={otpInput} onChange={e=>{setOtpInput(e.target.value.replace(/\D/g,''));setOtpError('');}}/>
+        {otpError&&<div style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px',marginTop:12}}>{otpError}</div>}
+        <button style={{marginTop:12,background:'none',border:'none',color:resendCooldown?'var(--color-on-surface-muted)':'var(--color-primary)',fontSize:14,cursor:resendCooldown?'default':'pointer',fontFamily:'inherit',padding:'4px 0'}}
+          disabled={!!resendCooldown} onClick={async()=>{
+            const {error}=await supabase.auth.resend({type:'signup',email:authEmail.trim()});
+            if(!error)startResendCooldown();
+          }}>
+          {resendCooldown?`재전송 가능까지 ${resendCooldown}초`:'인증 코드 다시 받기'}
+        </button>
       </div>
-      {otpError&&<div style={{position:'absolute',top:268,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{otpError}</div>}
-      <button style={{position:'absolute',top:296,left:24,background:'none',border:'none',color:resendCooldown?'var(--color-on-surface-muted)':'var(--color-primary)',fontSize:14,cursor:resendCooldown?'default':'pointer',fontFamily:'inherit',padding:'4px 0'}}
-        disabled={!!resendCooldown} onClick={async()=>{
-          const {error}=await supabase.auth.resend({type:'signup',email:authEmail});
-          if(!error)startResendCooldown();
-        }}>
-        {resendCooldown?`재전송 가능까지 ${resendCooldown}초`:'인증 코드 다시 받기'}
-      </button>
-      <button style={{...authPrimaryBtn,top:500,opacity:(authBusy||otpInput.length!==6)?0.6:1}}
-        disabled={authBusy||otpInput.length!==6}
-        onClick={async()=>{
-          setAuthBusy(true);setOtpError('');
-          const {error}=await supabase.auth.verifyOtp({email:authEmail,token:otpInput,type:'signup'});
-          setAuthBusy(false);
-          if(error)setOtpError(error.message==='Token has expired or is invalid'?'코드가 올바르지 않거나 만료됐어요. 다시 받아주세요.':error.message);
-        }}>
-        {authBusy?'확인 중…':'인증 완료'}
-      </button>
+      <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+        <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:(authBusy||otpInput.length!==6)?0.6:1}}
+          disabled={authBusy||otpInput.length!==6} onClick={verifySignupOtp}>
+          {authBusy?'확인 중…':'인증 완료'}
+        </button>
+      </div>
     </div>
   ):(
-    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-      <button onClick={()=>setAuthFlow('login')}
-        style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
-        {sym('arrow_back',20,'var(--color-on-surface-variant)')}
-      </button>
-      <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>회원가입</div>
-      <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>이메일로 계정을 만들어요</div>
-      {/* 이메일 */}
-      <div style={{position:'absolute',top:172,left:24,right:24}}>
-        <FloatInput label="이메일" type="email" value={authEmail} onChange={v=>{setAuthEmail(v);setAuthError('');}} autoComplete="email"/>
-      </div>
-      {/* 비밀번호 */}
-      <div style={{position:'absolute',top:260,left:24,right:24}}>
-        <FloatInput label="비밀번호" hint="비밀번호 (8자 이상)" type="password" value={authPassword} onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
-      </div>
-      {/* 비밀번호 확인 */}
-      <div style={{position:'absolute',top:348,left:24,right:24}}>
-        <FloatInput label="비밀번호 확인" type="password" value={authConfirm} onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
-      </div>
-      {/* Note */}
-      <div style={{position:'absolute',top:440,left:24,right:24,fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-muted)'}}>
-        이름·전화번호·생년월일은 가입에 필요하지 않아요.
-      </div>
-      {authError&&<div style={{position:'absolute',top:472,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
-      {/* 다음 버튼 */}
-      <button style={{...authPrimaryBtn,top:500,opacity:authBusy?0.6:1}} disabled={authBusy} onClick={async()=>{
-        if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
-        if(authPassword.length<8){setAuthError('비밀번호는 8자 이상이어야 해요.');return;}
-        if(authPassword!==authConfirm){setAuthError('비밀번호가 일치하지 않아요.');return;}
-        setAuthBusy(true);setAuthError('');
-        const {error}=await supabase.auth.signUp({email:authEmail,password:authPassword});
-        setAuthBusy(false);
-        if(error)setAuthError(error.message);
-        else{startResendCooldown();setSignupDone(true);}
-      }}>
-        {authBusy?'가입 중…':'다음'}
-      </button>
-      {/* 이미 계정이 있나요? */}
-      <div style={{position:'absolute',top:568,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
-        <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>이미 계정이 있나요?</span>
-        <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
-          onClick={()=>{setAuthError('');setAuthFlow('login');}}>
-          로그인
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{padding:'12px 16px 0',flexShrink:0}}>
+        <button onClick={()=>{setAuthError('');setAuthFlow('terms');}} aria-label="뒤로"
+          style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px 4px'}}>
+          {sym('arrow_back',20,'var(--color-on-surface-variant)')}
         </button>
+      </div>
+      <div style={{padding:'8px 24px 0',flexShrink:0}}>
+        <div style={{fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>회원가입</div>
+        <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:2}}>약관 동의를 마쳤어요. 계정 정보를 입력해 주세요.</div>
+      </div>
+      <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'16px 24px 24px',display:'flex',flexDirection:'column',gap:14}}>
+        {/* 닉네임 */}
+        <FloatInput label="닉네임" hint="닉네임 (2~20자)" type="text" value={signupNickname}
+          onChange={v=>{setSignupNickname(v);setAuthError('');}} autoComplete="nickname"/>
+        {/* 아이디 + 중복 확인 */}
+        {UsernameField()}
+        {/* 이메일 */}
+        <FloatInput label="이메일" type="email" value={authEmail}
+          onChange={v=>{setAuthEmail(v);setAuthError('');}} autoComplete="email"/>
+        {/* 비밀번호 */}
+        <FloatInput label="비밀번호" hint="비밀번호 (8자 이상)" type="password" value={authPassword}
+          onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
+        {/* 비밀번호 재입력 */}
+        <FloatInput label="비밀번호 재입력" type="password" value={authConfirm}
+          onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
+        <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-muted)'}}>
+          이름·전화번호·생년월일은 가입에 필요하지 않아요.
+        </div>
+        {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      </div>
+      <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+        <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
+          disabled={authBusy} onClick={submitEmailSignup}>
+          {authBusy?'가입 중…':'다음'}
+        </button>
+        <div style={{display:'flex',justifyContent:'center',gap:4,marginTop:12}}>
+          <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>이미 계정이 있나요?</span>
+          <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
+            onClick={()=>{setAuthError('');setAuthFlow('login');}}>
+            로그인
+          </button>
+        </div>
       </div>
     </div>
   );
 
-  const TermsView=()=>{
-    const allChecked=termsService&&termsPrivacy;
-    const toggleAll=()=>{const v=!allChecked;setTermsService(v);setTermsPrivacy(v);setTermsMarketing(v);};
-    const Row=({checked,onChange,required,label,link}:{checked:boolean;onChange:()=>void;required?:boolean;label:string;link?:string})=>(
-      <div style={{display:'flex',alignItems:'center',gap:12,padding:'4px 0'}}>
-        <button onClick={onChange} style={{width:24,height:24,borderRadius:6,border:`2px solid ${checked?'var(--color-primary)':'#c0b8cc'}`,background:checked?'var(--color-primary)':'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0}}>
-          {checked&&<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
-        </button>
-        <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>
-          {required&&<span style={{color:'var(--color-primary)',fontWeight:600,marginRight:4}}>[필수]</span>}
-          {!required&&<span style={{color:'var(--color-on-surface-muted)',fontWeight:400,marginRight:4}}>[선택]</span>}
-          {label}
-        </span>
-        {link&&<button onClick={()=>setPolicyDoc(link as PolicyDocType)} style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'0 4px',flexShrink:0,textDecoration:'underline'}}>전문 보기</button>}
+  // 구글 OAuth 첫 가입 → 약관 동의 후 추가 정보(닉네임·아이디·비밀번호·재입력) 입력
+  const GoogleSignupView=()=>{
+    const email=session?.user?.email||'';
+    return(
+      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+        <div style={{padding:'12px 16px 0',flexShrink:0,display:'flex',justifyContent:'flex-end'}}>
+          <button onClick={async()=>{await supabase.auth.signOut();setAuthError('');setAuthFlow('login');}}
+            style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'8px 4px',textDecoration:'underline'}}>
+            다른 계정으로 로그인
+          </button>
+        </div>
+        <div style={{padding:'8px 24px 0',flexShrink:0}}>
+          <div style={{fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>가입 정보 입력</div>
+          <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:4}}>
+            <b>{email}</b> 구글 계정으로 가입해요.<br/>닉네임과 아이디, 비밀번호를 설정하면 이메일로도 로그인할 수 있어요.
+          </div>
+        </div>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'16px 24px 24px',display:'flex',flexDirection:'column',gap:14}}>
+          <FloatInput label="닉네임" hint="닉네임 (2~20자)" type="text" value={signupNickname}
+            onChange={v=>{setSignupNickname(v);setAuthError('');}} autoComplete="nickname"/>
+          {UsernameField()}
+          <FloatInput label="비밀번호" hint="비밀번호 (8자 이상)" type="password" value={authPassword}
+            onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
+          <FloatInput label="비밀번호 재입력" type="password" value={authConfirm}
+            onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
+          {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+        </div>
+        <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+          <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
+            disabled={authBusy} onClick={submitGoogleSignup}>
+            {authBusy?'저장 중…':'가입 완료'}
+          </button>
+        </div>
       </div>
     );
+  };
+
+  const TermsView=(forGoogle=false)=>{
+    const requiredOk=consentAge14&&consentService&&consentPrivacy&&consentSensitive;
+    const allChecked=requiredOk&&consentAiTransfer&&consentMarketing;
+    const toggleAll=()=>{
+      const v=!allChecked;
+      setConsentAge14(v);setConsentService(v);setConsentPrivacy(v);setConsentSensitive(v);setConsentAiTransfer(v);setConsentMarketing(v);
+    };
+    const items:{key:string;required:boolean;label:string;checked:boolean;onChange:()=>void;doc?:PolicyDocType;note?:string}[]=[
+      {key:'age14',required:true,label:'만 14세 이상입니다',checked:consentAge14,onChange:()=>setConsentAge14(v=>!v)},
+      {key:'service',required:true,label:'서비스 이용약관 동의',checked:consentService,onChange:()=>setConsentService(v=>!v),doc:'terms'},
+      {key:'privacy',required:true,label:'개인정보 수집·이용 동의',checked:consentPrivacy,onChange:()=>setConsentPrivacy(v=>!v),doc:'privacy'},
+      {key:'sensitive',required:true,label:'민감정보(건강정보) 수집·이용 동의',checked:consentSensitive,onChange:()=>setConsentSensitive(v=>!v),doc:'sensitive'},
+      {key:'ai',required:false,label:'AI 기록 정리·음성 입력 국외 이전 동의',checked:consentAiTransfer,onChange:()=>setConsentAiTransfer(v=>!v),doc:'ai_transfer',note:'미동의 시 AI 정리 없이 직접 입력만 사용할 수 있어요.'},
+      {key:'marketing',required:false,label:'서비스 소식·업데이트 알림(마케팅) 수신 동의',checked:consentMarketing,onChange:()=>setConsentMarketing(v=>!v)},
+    ];
+    const goNext=()=>{
+      if(!requiredOk)return;
+      setTermsAgreedAt(new Date().toISOString());
+      if(forGoogle)setGoogleStep('profile');
+      else setAuthFlow('signup');
+    };
+    const Checkbox=({checked,label,onTap}:{checked:boolean;label:string;onTap:()=>void})=>(
+      <button onClick={onTap} aria-label={label} aria-pressed={checked}
+        style={{width:24,height:24,borderRadius:6,border:`2px solid ${checked?'var(--color-primary)':'#c0b8cc'}`,background:checked?'var(--color-primary)':'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0,marginTop:1}}>
+        {checked&&<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+      </button>
+    );
     return(
-      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-        <button onClick={()=>setAuthFlow('login')}
-          style={{position:'absolute',top:16,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px'}}>
-          {sym('arrow_back',20,'var(--color-on-surface-variant)')}
-        </button>
-        <div style={{position:'absolute',top:66,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>이용 약관 동의</div>
-        <div style={{position:'absolute',top:116,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>서비스 이용을 위해 약관에 동의해 주세요.</div>
-        {/* 전체 동의 */}
-        <div style={{position:'absolute',top:176,left:16,right:16,backgroundColor:'var(--color-surface-container)',borderRadius:16,padding:'16px 20px',display:'flex',alignItems:'center',gap:12}}>
-          <button onClick={toggleAll} style={{width:24,height:24,borderRadius:6,border:`2px solid ${allChecked?'var(--color-primary)':'#c0b8cc'}`,background:allChecked?'var(--color-primary)':'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0}}>
-            {allChecked&&<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+        <div style={{padding:'12px 16px 0',flexShrink:0}}>
+          {forGoogle
+            ?<div style={{height:36}}/>
+            :<button onClick={()=>setAuthFlow('login')} aria-label="뒤로"
+              style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px 4px'}}>
+              {sym('arrow_back',20,'var(--color-on-surface-variant)')}
+            </button>}
+        </div>
+        <div style={{padding:'8px 24px 0',flexShrink:0}}>
+          <div style={{fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>이용 약관 동의</div>
+          <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:2}}>서비스 이용을 위해 약관에 동의해 주세요.</div>
+        </div>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'16px 16px 24px'}}>
+          {/* 전체 동의 */}
+          <div style={{backgroundColor:'var(--color-surface-container)',borderRadius:16,padding:'16px 20px',display:'flex',alignItems:'center',gap:12}}>
+            <Checkbox checked={allChecked} label="전체 동의" onTap={toggleAll}/>
+            <span style={{fontSize:16,fontWeight:600,color:'var(--color-on-surface)'}}>전체 동의</span>
+          </div>
+          <div style={{height:1,backgroundColor:'var(--color-outline-variant)',margin:'16px 8px'}}/>
+          {/* 개별 항목: 필수 4 · 선택 2 */}
+          <div style={{display:'flex',flexDirection:'column',gap:2}}>
+            {items.map(it=>(
+              <div key={it.key} style={{display:'flex',alignItems:'flex-start',gap:12,padding:'10px 8px'}}>
+                <Checkbox checked={it.checked} label={it.label} onTap={it.onChange}/>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>
+                    {it.required
+                      ?<span style={{color:'var(--color-primary)',fontWeight:600,marginRight:4}}>[필수]</span>
+                      :<span style={{color:'var(--color-on-surface-muted)',fontWeight:400,marginRight:4}}>[선택]</span>}
+                    {it.label}
+                  </div>
+                  {it.note&&<div style={{fontSize:12,lineHeight:'18px',color:'var(--color-on-surface-muted)',marginTop:2}}>{it.note}</div>}
+                </div>
+                {it.doc&&(
+                  <button onClick={()=>setPolicyDoc(it.doc as PolicyDocType)}
+                    style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'2px 4px',flexShrink:0,textDecoration:'underline',whiteSpace:'nowrap'}}>
+                    전문 보기
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+          <button disabled={!requiredOk} onClick={goNext}
+            style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:requiredOk?'pointer':'default',fontFamily:'inherit',opacity:requiredOk?1:0.38}}>
+            다음
           </button>
-          <span style={{fontSize:16,fontWeight:600,color:'var(--color-on-surface)'}}>전체 동의</span>
         </div>
-        {/* 개별 항목 */}
-        <div style={{position:'absolute',top:276,left:24,right:24,display:'flex',flexDirection:'column',gap:16}}>
-          <div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginBottom:4}}/>
-          <Row checked={termsService} onChange={()=>setTermsService(v=>!v)} required label="이용약관 동의" link="terms"/>
-          <Row checked={termsPrivacy} onChange={()=>setTermsPrivacy(v=>!v)} required label="개인정보처리방침 동의" link="privacy"/>
-          <Row checked={termsMarketing} onChange={()=>setTermsMarketing(v=>!v)} label="마케팅 수신 동의"/>
-        </div>
-        {/* 다음 버튼 */}
-        <button
-          disabled={!termsService||!termsPrivacy}
-          style={{...authPrimaryBtn,top:500,opacity:(termsService&&termsPrivacy)?1:0.38,cursor:(termsService&&termsPrivacy)?'pointer':'default'}}
-          onClick={()=>{if(termsService&&termsPrivacy)setAuthFlow('signup');}}>
-          다음
-        </button>
       </div>
     );
   };
@@ -2557,6 +2882,25 @@ export default function App(){
     return(
       <div style={{...shell,position:'relative'}}>
         {AuthFlowScreen()}
+        {PolicyOverlay()}
+        {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
+      </div>
+    );
+  }
+
+  // 구글 OAuth 첫 가입 → 약관 동의 + 추가 정보 입력을 마쳐야 메인으로 들어간다.
+  const googleSession=!!session?.user&&isGoogleUser(session.user);
+  if(googleSession&&!profileChecked){
+    return(
+      <div style={{...shell,alignItems:'center',justifyContent:'center',gap:16}}>
+        <div style={{fontSize:15,color:'var(--color-on-surface-variant)',fontFamily:'var(--font-sans)'}}>가입 정보를 확인하고 있어요…</div>
+      </div>
+    );
+  }
+  if(googleSession&&!profileComplete){
+    return(
+      <div style={{...shell,position:'relative'}}>
+        {googleStep==='profile'?GoogleSignupView():TermsView(true)}
         {PolicyOverlay()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
       </div>
