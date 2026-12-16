@@ -35,6 +35,7 @@
   "devDependencies": {
     "@types/react": "~19.2.2",
     "@types/react-dom": "~19.2.0",
+    "jsdom": "^29.1.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -46,7 +47,8 @@
     "export:android": "expo export --platform android --output-dir dist-android",
     "test:logic": "node tests/model.cjs",
     "test:healthcard": "node tests/healthCard.cjs && node tests/healthCardApi.cjs && node tests/healthCardsApi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard"
+    "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui"
   },
   "private": true
 }
