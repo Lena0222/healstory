@@ -2559,7 +2559,7 @@ export default function App(){
 
   const ForgotView=()=>{
     const switchTab=(tab:'id'|'password')=>{setForgotTab(tab);setAuthError('');setForgotResult(null);};
-    const backToLogin=()=>{setAuthError('');setForgotResult(null);setAuthFlow('login');};
+    const backToLogin=()=>{setAuthError('');setForgotResult(null);setAuthPassword('');setAuthConfirm('');setAuthFlow('login');};
     const submitFindId=async()=>{
       const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
       setAuthBusy(true);setAuthError('');setForgotResult(null);
@@ -2725,7 +2725,7 @@ export default function App(){
         <div style={{display:'flex',justifyContent:'center',gap:4,marginTop:12}}>
           <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>이미 계정이 있나요?</span>
           <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
-            onClick={()=>{setAuthError('');setAuthFlow('login');}}>
+            onClick={()=>{setAuthError('');setAuthPassword('');setAuthConfirm('');setAuthFlow('login');}}>
             로그인
           </button>
         </div>
