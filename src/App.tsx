@@ -8,7 +8,7 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
-import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard} from './lib/healthCards';
+import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
@@ -234,8 +234,9 @@ export default function App(){
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
   const [commonInfoOpen,setCommonInfoOpen]=useState(false);
-  const [hcEditInput,setHcEditInput]=useState<Record<string,string>>({medications:'',allergies:'',conditions:''});
+  const [hcEditInput,setHcEditInput]=useState<Record<string,string>>({medications:'',allergies:'',conditions:'',familyHistory:''});
   const [hcSaving,setHcSaving]=useState(false);
+  const [hcAllergyType,setHcAllergyType]=useState('');
 
   // Profile sub-screens
   const [dataManagementOpen,setDataManagementOpen]=useState(false);
@@ -273,7 +274,7 @@ export default function App(){
   };
 
   // Health card
-  const [healthCard,setHealthCard]=useState<HealthCard>({medications:[],allergies:[],conditions:[]});
+  const [healthCard,setHealthCard]=useState<HealthCard>({medications:[],allergies:[],conditions:[],familyHistory:[]});
   const [hcLoaded,setHcLoaded]=useState(false);
 
   // Chat recording overlay
@@ -281,6 +282,8 @@ export default function App(){
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
   const [chatMode,setChatMode]=useState<'record'|'healthcard'|'past'>('record');
   const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
+  // 건강카드 온보딩 1차 추출분 — 2차 답변과 합쳐 최종 카드로 만든다.
+  const [hcPartial,setHcPartial]=useState<HealthCard|null>(null);
   const [newMedSuggestion,setNewMedSuggestion]=useState<string[]>([]);
   const [chatInput,setChatInput]=useState('');
   const [chatMessages,setChatMessages]=useState<ChatMessage[]>([]);
@@ -502,7 +505,7 @@ export default function App(){
     setChatDate(date);
     setChatStep('greeting');setChatInput('');setDraft(null);setBatchDrafts([]);setChatPhotos([]);setShowSource(false);
     setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
-    setHcDraft(null);setNewMedSuggestion([]);
+    setHcDraft(null);setHcPartial(null);setNewMedSuggestion([]);
     // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
     const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
     setChatMode(mode);
@@ -511,16 +514,26 @@ export default function App(){
 
   const closeChat=()=>{setChatOpen(false);};
 
-  // 건강카드 모드 전송
-  const handleHealthCardSend=useCallback(async(text:string)=>{
-    if(!text.trim()||chatBusy) return;
-    const userMsg:ChatMessage={role:'user',content:text.trim()};
-    setChatMessages(m=>[...m,userMsg]);
+  // 건강카드 모드 전송 — 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문을 한 번 거친다.
+  const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[]})=>{
+    const trimmed=text.trim();
+    if(!trimmed||chatBusy) return;
+    const userMsg:ChatMessage={role:'user',content:trimmed};
+    const nextMessages=[...(opts?.retryMessages??chatMessages),userMsg];
+    setChatMessages(nextMessages);
     setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
-      const extracted=await extractHealthCard(text.trim());
-      setHcDraft(extracted);
-      setChatStep('preview');
+      const res=await extractHealthCard(nextMessages,hcPartial);
+      const card:HealthCard={medications:res.medications,allergies:res.allergies,conditions:res.conditions,familyHistory:res.familyHistory};
+      if(!res.done&&res.question){
+        // 1차 추출분을 보관하고 유도 질문을 이어서 보여 준다(아직 프리뷰 아님).
+        setHcPartial(card);
+        setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
+      }else{
+        setHcDraft(card);
+        setHcPartial(null);
+        setChatStep('preview');
+      }
     }catch(e:any){
       const rawErr=e.message||'오류가 발생했어요.';
       setChatError(friendlyChatError(rawErr));
@@ -528,7 +541,7 @@ export default function App(){
     }finally{
       setChatBusy(false);
     }
-  },[chatBusy]);
+  },[chatBusy,chatMessages,hcPartial]);
 
   // Send message → Gemini
   const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
@@ -677,7 +690,7 @@ export default function App(){
     // 건강카드 모드
     if(chatMode==='healthcard'&&hcDraft){
       upsertHealthCard(hcDraft)
-        .then(()=>{setHealthCard(hcDraft);setChatOpen(false);setSnackbar('기본 건강카드를 등록했어요!');})
+        .then(()=>{setHealthCard(hcDraft);setHcPartial(null);setChatOpen(false);setSnackbar('기본 건강카드를 등록했어요!');})
         .catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
       return;
     }
@@ -1238,6 +1251,7 @@ export default function App(){
       ['medication','현재 복용 중인 약',healthCard.medications],
       ['warning','알레르기',healthCard.allergies],
       ['clinical_notes','진단·부작용',healthCard.conditions],
+      ['family_restroom','가족력',healthCard.familyHistory],
     ];
     return(
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
@@ -1257,11 +1271,14 @@ export default function App(){
                       </div>
                       {items.length>0?(
                         <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-                          {items.map((it,ii)=>(
-                            <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
-                              {it}
-                            </span>
-                          ))}
+                          {items.map((it,ii)=>{
+                            const parsed=label==='알레르기'?parseAllergyEntry(it):null;
+                            return (
+                              <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
+                                {parsed?.tag&&<span style={{fontWeight:700,marginRight:4}}>[{parsed.tag}]</span>}{parsed?.tag?parsed.name:it}
+                              </span>
+                            );
+                          })}
                         </div>
                       ):(
                         <span style={{fontSize:14,color:'var(--color-on-surface-muted)'}}>등록된 항목 없음</span>
@@ -1271,7 +1288,7 @@ export default function App(){
                 </div>
               ):(
                 <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-                  아직 등록된 기본 건강카드가 없어요. 복용 중인 약, 알레르기, 진단·부작용을 추가해 보세요.
+                  아직 등록된 기본 건강카드가 없어요. 복용 중인 약, 알레르기, 진단·부작용, 가족력을 추가해 보세요.
                 </span>
               )}
               <HcDivider/>
@@ -1328,11 +1345,13 @@ export default function App(){
 
   // ── 공통 건강 정보 Overlay ────────────────────────────────────
   const addHcItem=(field:keyof typeof healthCard)=>{
-    const val=hcEditInput[field].trim();
-    if(!val)return;
+    const rawVal=hcEditInput[field].trim();
+    if(!rawVal)return;
+    const val=field==='allergies'?formatAllergyEntry(rawVal,hcAllergyType):rawVal;
     if(healthCard[field].includes(val)){setSnackbar('이미 있는 항목이에요.');return;}
     const updated={...healthCard,[field]:[...healthCard[field],val]};
     setHcEditInput(p=>({...p,[field]:''}));
+    if(field==='allergies')setHcAllergyType('');
     setHealthCard(updated);
     setHcSaving(true);
     upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.')).finally(()=>setHcSaving(false));
@@ -1352,11 +1371,31 @@ export default function App(){
             <div key={i} style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface-container)',borderRadius:10,padding:'8px 12px'}}>
               <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{item}</span>
               <button onClick={()=>removeHcItem(field,i)}
+                aria-label={`${item} 삭제`}
                 style={{border:'none',background:'none',cursor:'pointer',padding:4,display:'flex',alignItems:'center',WebkitTapHighlightColor:'transparent'}}>
                 {sym('close',18,'var(--color-on-surface-muted)')}
               </button>
             </div>
           ))}
+        </div>
+      )}
+      {field==='allergies'&&(
+        <div style={{display:'flex',flexWrap:'wrap',gap:8}} role="group" aria-label="알레르기 유형 선택">
+          {ALLERGY_TYPES.map(t=>{
+            const selected=hcAllergyType===t.key;
+            return (
+              <button key={t.key} type="button"
+                aria-pressed={selected}
+                onClick={()=>setHcAllergyType(prev=>prev===t.key?'':t.key)}
+                style={{minHeight:44,padding:'0 14px',borderRadius:9999,cursor:'pointer',fontFamily:'inherit',fontSize:14,fontWeight:500,
+                  border:selected?'1.5px solid var(--color-primary)':'1px solid var(--color-outline-variant)',
+                  backgroundColor:selected?'var(--color-primary-container)':'var(--color-surface)',
+                  color:selected?'var(--color-primary)':'var(--color-on-surface-variant)',
+                  WebkitTapHighlightColor:'transparent'}}>
+                {t.label}
+              </button>
+            );
+          })}
         </div>
       )}
       <div style={{display:'flex',gap:8}}>
@@ -1387,8 +1426,9 @@ export default function App(){
             {hcSaving&&' · 저장 중...'}
           </span>
           {renderHcEditSection('medications','현재 복용약','medication','약 이름 입력')}
-          {renderHcEditSection('allergies','알레르기','warning','알레르기 항목 입력')}
+          {renderHcEditSection('allergies','알레르기','warning','예: 새우, 유제품, 나이아신아마이드')}
           {renderHcEditSection('conditions','진단·부작용','clinical_notes','진단명 또는 부작용 입력')}
+          {renderHcEditSection('familyHistory','가족력','family_restroom','예: 부 - 고혈압, 모 - 당뇨')}
           <HcBtn label="건강카드로 돌아가기" onClick={()=>setCommonInfoOpen(false)}/>
         </div>
       </div>
@@ -1708,7 +1748,7 @@ export default function App(){
                 {chatMode==='healthcard'
                   ?<>
                     <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>기본 건강카드를 먼저 만들어요</span>
-                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'부작용 약, 알레르기, 복용 중인 약을\n생각나는 대로 편하게 말해줘요.\n생각나는 것만 말해도 괜찮아요.'}</span>
+                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'복용 중인 약, 알레르기, 진단·부작용 중\n생각나는 것만 편하게 말해줘요.\n생각나는 것만 말해도 괜찮아요.'}</span>
                   </>
                   :<>
                     <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>진료 내용을 편하게 말해줘요</span>
@@ -1769,9 +1809,17 @@ export default function App(){
                   onClick={()=>{
                     const lastUser=[...chatMessages].reverse().find(m=>m.role==='user');
                     if(lastUser){
-                      setChatMessages(m=>m.slice(0,-1));
-                      if(chatMode==='healthcard') void handleHealthCardSend(lastUser.content);
-                      else void handleSend(lastUser.content);
+                      if(chatMode==='healthcard'){
+                        // 마지막 사용자 메시지를 한 번만 남기고 같은 대화로 다시 요청한다(중복 방지).
+                        const target=lastUser.role+'|'+lastUser.content;
+                        const at=chatMessages.map(m=>m.role+'|'+m.content).lastIndexOf(target);
+                        const without=at>=0?[...chatMessages.slice(0,at),...chatMessages.slice(at+1)]:chatMessages.slice(0,-1);
+                        setChatMessages(without);
+                        void handleHealthCardSend(lastUser.content,{retryMessages:without});
+                      }else{
+                        setChatMessages(m=>m.slice(0,-1));
+                        void handleSend(lastUser.content);
+                      }
                     }
                   }}
                   style={{height:32,padding:'0 14px',borderRadius:9999,border:'none',backgroundColor:'var(--color-on-error-container)',color:'var(--color-error-container)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
@@ -1796,6 +1844,7 @@ export default function App(){
               {label:'복용 중인 약',items:hcDraft.medications},
               {label:'알레르기',items:hcDraft.allergies},
               {label:'진단·부작용',items:hcDraft.conditions},
+              {label:'가족력',items:hcDraft.familyHistory},
             ].map(({label,items},i)=>(
               <div key={label}>
                 {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)'}}/>}
@@ -1809,7 +1858,7 @@ export default function App(){
             ))}
           </div>
           <RecordReviewActions
-            onCancel={()=>{setHcDraft(null);setChatStep('greeting');}}
+            onCancel={()=>{setHcDraft(null);setHcPartial(null);setChatStep('greeting');}}
             onEdit={()=>{}}
             onConfirm={handleConfirm}
           />
@@ -2003,7 +2052,7 @@ export default function App(){
         onAdd={()=>fileRef.current?.click()}
         onMic={handleMic}
         isListening={isListening}
-        hint={chatMode==='healthcard'?'부작용 약, 알레르기, 복용 중인 약':chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
+        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
       />
     </div>

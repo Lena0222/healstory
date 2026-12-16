@@ -28,6 +28,14 @@ export interface HealthCard {
   medications: string[];
   allergies: string[];
   conditions: string[];
+  familyHistory: string[];
+}
+
+export interface HealthCardExtraction extends HealthCard {
+  /** 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문. 없으면 null */
+  question: string | null;
+  /** false면 아직 유도 질문 단계(프리뷰로 넘어가지 않음), true면 최종 추출 완료 */
+  done: boolean;
 }
 
 // 모든 AI 호출은 서버 API(/api/*)를 거친다.
@@ -54,11 +62,32 @@ export async function sendChat(
   return postJson('/api/chat', {messages, mode, context});
 }
 
-export async function extractHealthCard(text: string): Promise<HealthCard> {
-  const data = await postJson('/api/health-card', {text});
+const strArr = (v: unknown): string[] => (
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map(x => x.trim()) : []
+);
+
+/**
+ * 건강카드 온보딩 추출(2단계 유도).
+ * - 1차 답변: 서버가 추출 결과와 함께 후속 유도 질문(`question`)을 내려준다.
+ * - 2차 답변(또는 '없어요/이대로 저장'): `done: true`, `question: null`과 합쳐진 최종 카드.
+ * 기존 호출 호환을 위해 문자열 한 개(text)도 받는다.
+ */
+export async function extractHealthCard(
+  input: ChatMessage[] | string,
+  previous?: Partial<HealthCard> | null,
+): Promise<HealthCardExtraction> {
+  const body = typeof input === 'string'
+    ? {text: input, previous: previous ?? undefined}
+    : {messages: input, previous: previous ?? undefined};
+  const data = await postJson('/api/health-card', body);
+  const question = typeof data?.question === 'string' && data.question.trim() ? data.question.trim() : null;
+  const done = data?.done === undefined ? !question : !!data.done;
   return {
-    medications: Array.isArray(data?.medications) ? data.medications : [],
-    allergies: Array.isArray(data?.allergies) ? data.allergies : [],
-    conditions: Array.isArray(data?.conditions) ? data.conditions : [],
+    medications: strArr(data?.medications),
+    allergies: strArr(data?.allergies),
+    conditions: strArr(data?.conditions),
+    familyHistory: strArr(data?.familyHistory ?? data?.family_history),
+    question: done ? null : question,
+    done,
   };
 }

@@ -1,26 +1,170 @@
+export const HEALTH_CARD_FOLLOWUP_QUESTION =
+  "좋아요, 기록해 둘게요! 혹시 이런 내용도 같이 등록해 두실래요?\n" +
+  "• 알레르기 세부 — 급성·지연성 알레르기, 피부·화장품에 안 맞는 성분\n" +
+  "• 가족력(집안 내력) — 부모님·가족의 고혈압, 당뇨, 질환 내력\n" +
+  "생각나는 게 있으면 편하게 말해주시고, 없으면 '없어요'라고 해주세요.";
+
+export function normalizeAllergyTag(tag) {
+  const t = String(tag ?? '').trim();
+  if (/^(급성|즉시|즉각)/.test(t)) return '급성';
+  if (/^(지연)/.test(t)) return '지연성';
+  if (/^(피부|성분|화장품)/.test(t)) return '피부';
+  if (/^(약물|음식)/.test(t)) return '약물·음식';
+  return t;
+}
+
+function parseAllergyEntry(entry) {
+  const s = String(entry ?? '').trim().replace(/\s+/g, ' ');
+  const m = s.match(/^\[([^\]]+)\]\s*(.*)$/);
+  if (!m) return {tag: null, name: s};
+  return {tag: normalizeAllergyTag(m[1]), name: m[2].trim()};
+}
+
+export function normalizeAllergyList(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (typeof raw !== 'string') continue;
+    const s = raw.trim().replace(/\s+/g, ' ');
+    if (!s) continue;
+    const p = parseAllergyEntry(s);
+    const item = p.tag ? (p.name ? `[${p.tag}] ${p.name}` : `[${p.tag}]`) : p.name;
+    if (item && !out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+function sanitizeList(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (typeof raw !== 'string') continue;
+    const s = raw.trim().replace(/\s+/g, ' ');
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/** previous(이전 추출분)와 모델이 새로 뽑은 목록을 합친다. 알레르기는 같은 이름이면 새 태그로 교체. */
+export function mergeLists(previous, next, allergy = false) {
+  const base = allergy ? normalizeAllergyList(previous) : sanitizeList(previous);
+  const add = allergy ? normalizeAllergyList(next) : sanitizeList(next);
+  const out = [...base];
+  for (const item of add) {
+    if (out.includes(item)) continue;
+    if (allergy) {
+      const name = parseAllergyEntry(item).name;
+      const idx = out.findIndex(x => parseAllergyEntry(x).name === name);
+      if (idx >= 0) {
+        const prevItem = out[idx];
+        const prevTagged = /^\[[^\]]+\]/.test(prevItem);
+        const newTagged = /^\[[^\]]+\]/.test(item);
+        // 유형이 새로 밝혀졌거나 다른 유형으로 정정된 경우 최신 항목으로 교체
+        if (newTagged) {out[idx] = item; continue;}
+        if (prevTagged) continue; // 기존 태그 유지
+        continue;
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+export function normalizeCard(card) {
+  const c = card && typeof card === 'object' ? card : {};
+  const family = c.familyHistory ?? c.family_history;
+  return {
+    medications: sanitizeList(c.medications),
+    allergies: normalizeAllergyList(c.allergies),
+    conditions: sanitizeList(c.conditions),
+    familyHistory: sanitizeList(family),
+  };
+}
+
+// 사용자가 추가 등록을 명확히 거절/종료한 경우 ("없어요", "됐어요", "이대로 저장" 등)
+export function isDecline(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return false;
+  if (/(이대로|그냥)\s*(저장|등록)/.test(t)) return true;
+  if (/(됐어요|됐어|그만할게|그만할게요|끝낼게|끝낼게요|끝이에요|그만)[\s.!~]*$/.test(t) && t.length <= 20) return true;
+  const DECLINE_RE = /^(?:네|예|응|어|음)?\s*(?:다\s*)?(?:따로\s*|별로\s*|아무것도\s*|특별히\s*)?(?:없어요|없어|없음|없습니다|없어용|없는데요|아니요|아니에요|아니|됐어요|됐어|됐습니다|끝|그만|이대로|이대로요|저장|저장해줘|저장해\s*주세요|저장할게|저장할게요|패스|건너뛰기|건너뛸게요)[\s.!~ㅋㅎ]*$/;
+  return DECLINE_RE.test(t);
+}
+
+function isAllergyAddressed(text, allergies) {
+  const t = String(text ?? '');
+  if (allergies.some(a => /^\[[^\]]+\]/.test(a))) return true; // 유형까지 답함
+  if (/알레르기[^.!?\n]{0,20}(없|안\s*맞|없어)/.test(t)) return true;
+  if (/(급성|지연성|피부|성분|화장품)[^.!?\n]{0,15}알레르기|알레르기[^.!?\n]{0,15}(급성|지연성|피부|성분|화장품)/.test(t)) return true;
+  return false;
+}
+
+function isFamilyAddressed(text, familyHistory) {
+  if (familyHistory.length > 0) return true;
+  const t = String(text ?? '');
+  if (/(가족력|집안\s*내력|집안력)[^.!?\n]{0,20}(없|안\s*있|없어)/.test(t)) return true;
+  if (/(아버지|아빠|어머니|엄마|부모|할머니|할아버지|형|오빠|언니|누나|동생|가족)[^.!?\n]{0,25}(고혈압|당뇨|질환|병|암|수술|내력)/.test(t)) return true;
+  return false;
+}
+
+/** 1차 답변만으로 유도 질문을 건너뛰어도 되는지(명확한 종료 또는 알레르기 세부·가족력까지 모두 답함) */
+export function shouldSkipFollowup(card, lastUserText) {
+  if (isDecline(lastUserText)) return true;
+  return isAllergyAddressed(lastUserText, card.allergies) && isFamilyAddressed(lastUserText, card.familyHistory);
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({error: 'Method not allowed'});
 
-  const {text} = req.body;
-  if (!text) return res.status(400).json({error: 'text required'});
+  const body = req.body || {};
+  let conversation = [];
+  if (Array.isArray(body.messages) && body.messages.length) {
+    conversation = body.messages
+      .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .map(m => ({role: m.role, content: m.content.trim()}));
+  } else if (typeof body.text === 'string' && body.text.trim()) {
+    conversation = [{role: 'user', content: body.text.trim()}];
+  }
+  const userMessages = conversation.filter(m => m.role === 'user');
+  if (!userMessages.length) return res.status(400).json({error: 'text required'});
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return res.status(500).json({error: 'API key not configured'});
 
-  const SYSTEM = `사용자가 자신의 건강 정보를 자유롭게 말하면 아래 세 항목을 추출해 JSON으로 반환하세요.
+  const lastUserText = userMessages[userMessages.length - 1].content;
+  const previousCard = normalizeCard(body.previous ?? body.draft);
+
+  const SYSTEM = `사용자가 자신의 건강 정보를 자유롭게 말하면 아래 네 항목을 추출해 JSON으로만 반환하세요.
 
 추출 항목:
-- medications: 현재 복용 중인 약 목록 (문자열 배열). 없으면 [].
-- allergies: 알레르기 항목 목록 (문자열 배열). 없으면 [].
+- medications: 현재 복용 중인 약 이름 목록 (문자열 배열). 없으면 [].
+- allergies: 알레르기·불내성 항목 목록 (문자열 배열). 없으면 [].
+  · 유형이 분명하면 이름 앞에 태그를 붙인다:
+    - 급성(먹거나 접촉한 직후 바로 나타남): "[급성] 새우"
+    - 지연성(몇 시간~며칠 뒤 나타남): "[지연성] 유제품"
+    - 피부·화장품·성분이 안 맞음: "[피부] 나이아신아마이드"
+    - 약물·음식 등 그 밖의 분류가 분명함: "[약물·음식] 진통제"
+    - 유형을 알 수 없으면 태그 없이 이름만: "복숭아"
+  · 사용자가 이미 말한 항목에 유형을 새로 밝히면, 태그가 붙은 항목으로 바꿔 적는다.
 - conditions: 진단명·부작용 약·만성 질환 목록 (문자열 배열). 없으면 [].
+- familyHistory: 가족력·집안 내력 목록 (문자열 배열). 없으면 [].
+  · "관계 - 질환" 형식으로 적는다. 예: "부 - 고혈압", "모 - 당뇨". (아버지=부, 어머니=모, 할아버지=조부, 할머니=조모, 형제·자매는 그대로)
+
+이전까지 정리한 내용(previous): ${JSON.stringify(previousCard)}
 
 규칙:
-- 약 이름은 사용자가 말한 그대로 적는다.
-- 의학적 판단(원인 추정, 약 추천 등)은 하지 않는다.
+- previous에 있는 항목은 유지하고, 사용자가 새로 말한 내용을 합쳐 중복 없이 전체 목록을 다시 반환한다.
+- 대화가 여러 번 이어졌다면 전체 대화에서 언급된 내용을 모두 반영한다.
+- 약 이름·병명은 사용자가 말한 그대로 적는다.
+- 의학적 판단(원인 추정, 약 추천, 진단 등)은 하지 않는다.
 - 확실하지 않은 항목은 포함하지 않는다.
+- 사용자가 "없어요", "됐어요"라고 답해도 previous에 있던 내용은 그대로 둔다.
 
 응답 형식 (JSON만, 설명 없이):
-{"medications":[],"allergies":[],"conditions":[]}`;
+{"medications":[],"allergies":[],"conditions":[],"familyHistory":[]}`;
+
+  const contents = conversation.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{text: m.content}],
+  }));
 
   try {
     const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
@@ -34,7 +178,7 @@ export default async function handler(req, res) {
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             system_instruction: {parts: [{text: SYSTEM}]},
-            contents: [{role: 'user', parts: [{text}]}],
+            contents,
             generationConfig: {responseMimeType: 'application/json'},
           }),
         }
@@ -50,7 +194,27 @@ export default async function handler(req, res) {
     }
     const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!raw) return res.status(lastStatus).json({error: data?.error?.message || 'Empty response'});
-    return res.status(200).json(JSON.parse(raw));
+
+    const extracted = normalizeCard(JSON.parse(raw));
+    const merged = {
+      medications: mergeLists(previousCard.medications, extracted.medications, false),
+      allergies: mergeLists(previousCard.allergies, extracted.allergies, true),
+      conditions: mergeLists(previousCard.conditions, extracted.conditions, false),
+      familyHistory: mergeLists(previousCard.familyHistory, extracted.familyHistory, false),
+    };
+
+    // 1차 답변만 왔고(아직 유도 질문 전) 명확한 종료·전체 답변이 아니면 후속 유도 질문을 던진다.
+    const firstTurn = userMessages.length <= 1;
+    const needsFollowup = firstTurn && !shouldSkipFollowup(merged, lastUserText);
+    if (needsFollowup) {
+      return res.status(200).json({
+        done: false,
+        question: HEALTH_CARD_FOLLOWUP_QUESTION,
+        ...merged,
+        partial: merged,
+      });
+    }
+    return res.status(200).json({done: true, question: null, ...merged});
   } catch (e) {
     return res.status(500).json({error: e.message});
   }

@@ -60,6 +60,7 @@ export interface Database {
           medications: Json;
           allergies: Json;
           conditions: Json;
+          family_history: Json;
           updated_at: string;
         };
         Insert: {
@@ -68,12 +69,14 @@ export interface Database {
           medications?: Json;
           allergies?: Json;
           conditions?: Json;
+          family_history?: Json;
           updated_at?: string;
         };
         Update: {
           medications?: Json;
           allergies?: Json;
           conditions?: Json;
+          family_history?: Json;
           updated_at?: string;
         };
       };

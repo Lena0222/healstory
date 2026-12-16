@@ -44,7 +44,9 @@
     "check": "tsc --noEmit",
     "build:web": "node build.cjs",
     "export:android": "expo export --platform android --output-dir dist-android",
-    "test:logic": "node tests/model.cjs"
+    "test:logic": "node tests/model.cjs",
+    "test:healthcard": "node tests/healthCard.cjs && node tests/healthCardApi.cjs && node tests/healthCardsApi.cjs",
+    "test": "npm run test:logic && npm run test:healthcard"
   },
   "private": true
 }
