@@ -2,6 +2,12 @@
   "buildCommand": "node build.cjs",
   "outputDirectory": "dist",
   "framework": null,
+  "crons": [
+    {
+      "path": "/api/ping",
+      "schedule": "0 9 */5 * *"
+    }
+  ],
   "headers": [
     {
       "source": "/app.js",
