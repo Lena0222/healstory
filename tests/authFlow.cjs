@@ -54,6 +54,7 @@ function loadFile(filename) {
 }
 
 const P = loadFile(path.join(root, 'src/lib/profiles.ts'));
+const A = loadFile(path.join(root, 'src/lib/authInit.ts'));
 
 const user = (over = {}) => ({
   id: 'user-1',
@@ -285,6 +286,80 @@ function tableMock(handler) {
   holder.supabase = {from() {throw new Error('boom');}};
   assert.equal(await P.fetchProfile('user-1'), null);
 
-  console.log('PASS: authFlow — 약관 동의 메타데이터, 프로필 생성·복원, 구글 신규/기존 판별, 스키마 미존재(PGRST/42P01) fallback, 아이디 중복 확인·찾기');
+  // 11) OAuth 콜백 감지 · 기기 저장 모드 전환 · 세션 복구 판단 (src/lib/authInit.ts)
+  // 11-1) 해시/쿼리의 OAuth 콜백 파라미터
+  assert.equal(A.hasOAuthCallbackParams('#access_token=abc&refresh_token=def&expires_in=3600', ''), true, '해시 access_token');
+  assert.equal(A.hasOAuthCallbackParams('#refresh_token=def', ''), true, '해시 refresh_token');
+  assert.equal(A.hasOAuthCallbackParams('', '?code=pkce-code'), true, '쿼리 code(PKCE)');
+  assert.equal(A.hasOAuthCallbackParams('#type=signup&access_token=abc', ''), true);
+  assert.equal(A.hasOAuthCallbackParams('?access_token=abc', ''), true, '쿼리 access_token');
+  assert.equal(A.hasOAuthCallbackParams('https://health-record-app-three.vercel.app/#access_token=abc&refresh_token=r', ''), true, '전체 URL 해시');
+  assert.equal(A.hasOAuthCallbackParams('https://health-record-app-three.vercel.app/?code=xyz', ''), true, '전체 URL 쿼리');
+  assert.equal(A.hasOAuthCallbackParams('', ''), false, '파라미터 없음');
+  assert.equal(A.hasOAuthCallbackParams('#', ''), false, '빈 해시');
+  assert.equal(A.hasOAuthCallbackParams('#section-2', '?tab=login'), false, '일반 앵커·쿼리');
+  assert.equal(A.hasOAuthCallbackParams('#error=access_denied&error_description=nope', ''), false, 'OAuth 토큰/code 파라미터 아님');
+  assert.equal(A.hasOAuthCallbackParams('#access_token=', ''), false, '빈 값');
+  assert.equal(A.hasOAuthCallbackParams('', '?code='), false, '빈 code');
+
+  // 11-2) 앱 재시작 시 기기 저장 모드/세션 복구 계획
+  assert.deepEqual(
+    A.planAuthInit({storageMode: 'device', hash: '', search: ''}),
+    {oauthCallback: false, deviceMode: true, clearStorageMode: false, restoreSession: true},
+    '기기 모드 + OAuth 파라미터 없음 → 기기 모드 유지하되 세션은 확인'
+  );
+  assert.deepEqual(
+    A.planAuthInit({storageMode: 'device', hash: '#access_token=abc&refresh_token=r', search: ''}),
+    {oauthCallback: true, deviceMode: false, clearStorageMode: true, restoreSession: true},
+    '기기 모드 + 해시 OAuth 콜백 → 기기 모드 표시 제거·세션 복구'
+  );
+  assert.deepEqual(
+    A.planAuthInit({storageMode: 'device', hash: '', search: '?code=pkce-code'}),
+    {oauthCallback: true, deviceMode: false, clearStorageMode: true, restoreSession: true},
+    '기기 모드 + 쿼리 code(PKCE) 콜백 → 기기 모드 표시 제거·세션 복구'
+  );
+  assert.deepEqual(
+    A.planAuthInit({storageMode: null, hash: '#access_token=abc&refresh_token=r', search: ''}),
+    {oauthCallback: true, deviceMode: false, clearStorageMode: false, restoreSession: true},
+    '기기 모드 표시 없음 + OAuth 콜백'
+  );
+  assert.deepEqual(
+    A.planAuthInit({storageMode: null, hash: '', search: ''}),
+    {oauthCallback: false, deviceMode: false, clearStorageMode: false, restoreSession: true},
+    '일반 새로고침 → 세션 복구 시도'
+  );
+  assert.deepEqual(
+    A.planAuthInit({storageMode: 'cloud', hash: '', search: ''}),
+    {oauthCallback: false, deviceMode: false, clearStorageMode: false, restoreSession: true},
+    "storage_mode='device' 가 아니면 기기 모드 아님"
+  );
+
+  // 11-3) getSession 결과에 따른 세션/기기 모드 확정
+  assert.deepEqual(
+    A.resolveSessionRestore({hasSession: true, deviceMode: true}),
+    {applySession: true, clearStorageMode: true, deviceMode: false},
+    'storage_mode 가 남아 있어도 유효한 세션이 있으면 세션 유지 + 기기 표시 정리'
+  );
+  assert.deepEqual(
+    A.resolveSessionRestore({hasSession: true, deviceMode: false}),
+    {applySession: true, clearStorageMode: false, deviceMode: false},
+    '일반 새로고침 + 유효한 세션 → 로그인 유지'
+  );
+  assert.deepEqual(
+    A.resolveSessionRestore({hasSession: false, deviceMode: true}),
+    {applySession: false, clearStorageMode: false, deviceMode: true},
+    '세션이 없을 때만 기기 모드 유지'
+  );
+  assert.deepEqual(
+    A.resolveSessionRestore({hasSession: false, deviceMode: false}),
+    {applySession: false, clearStorageMode: false, deviceMode: false},
+    '명시적 로그아웃 후 세션 null → 로그인 화면'
+  );
+
+  // 11-4) '로그인 없이 기기 저장으로 계속하기' 전환 조건
+  assert.equal(A.canSwitchToDeviceMode(false), true, '세션 없으면 기기 모드 전환 가능');
+  assert.equal(A.canSwitchToDeviceMode(true), false, '세션이 있으면 기기 모드로 덮어쓰지 않음');
+
+  console.log('PASS: authFlow — 약관 동의 메타데이터, 프로필 생성·복원, 구글 신규/기존 판별, 스키마 미존재(PGRST/42P01) fallback, 아이디 중복 확인·찾기, OAuth 콜백 감지·기기 모드 전환·세션 복구 판단');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});

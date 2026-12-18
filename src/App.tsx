@@ -7,6 +7,7 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 } from './components';
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
+import {planAuthInit,resolveSessionRestore,canSwitchToDeviceMode} from './lib/authInit';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
 import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
@@ -288,7 +289,22 @@ export default function App(){
     setAuthFlow('login');
   };
   // 로그인 화면에서 기기 저장(게스트) 모드로 복귀 — 기존 기기 기록을 그대로 이어서 쓴다.
-  const backToDeviceMode=()=>{
+  // 단, 직접 로그아웃하지 않은 유효한 세션이 이미 있으면 기기 모드로 덮어쓰지 않고 세션을 유지한다.
+  const backToDeviceMode=async()=>{
+    let activeSession:Session|null=null;
+    try{
+      const {data}=await supabase.auth.getSession();
+      activeSession=data?.session??null;
+    }catch{activeSession=null;}
+    if(!canSwitchToDeviceMode(!!activeSession?.user)){
+      // 세션이 있으면 기기 저장 모드로 덮어쓰지 않는다.
+      if(localStorage.getItem('storage_mode')==='device')localStorage.removeItem('storage_mode');
+      setSession(activeSession);
+      setDeviceMode(false);
+      setCameFromGuest(false);
+      setAuthFlow('login');
+      return;
+    }
     localStorage.setItem('storage_mode','device');
     localStorage.setItem(FIRST_RUN_KEY,'1');
     setSession(null);
@@ -346,26 +362,49 @@ export default function App(){
 
   // Auth init
   useEffect(()=>{
-    const isDevice=localStorage.getItem('storage_mode')==='device';
-    if(isDevice){setSession(null);return;}
-    supabase.auth.getSession().then(({data:{session:s}})=>{
-      setSession(s);
-    });
+    const hash=window.location.hash||'';
+    const search=window.location.search||'';
+    const plan=planAuthInit({storageMode:localStorage.getItem('storage_mode'),hash,search});
+    // OAuth 콜백 파라미터가 있으면 기기 저장 모드 표시를 무시하고 정리한다.
+    if(plan.clearStorageMode)localStorage.removeItem('storage_mode');
+    setDeviceMode(plan.deviceMode);
+    if(plan.oauthCallback)setCameFromGuest(false);
+
+    // onAuthStateChange 구독은 기기 저장 모드에서도 절대 건너뛰지 않고 항상 등록한다.
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
-      setSession(s);
-      if(event==='SIGNED_IN'&&s?.user){
-        // 로그인 성공 시점에만 기기 모드 표시를 정리한다(그 전에는 게스트 기록 접근을 유지).
-        localStorage.removeItem('storage_mode');
+      if(s?.user){
+        // 로그인 성공·세션 복구 시점에만 기기 모드 표시를 정리한다(그 전에는 게스트 기록 접근을 유지).
+        if(localStorage.getItem('storage_mode')==='device')localStorage.removeItem('storage_mode');
         setDeviceMode(false);
         setCameFromGuest(false);
-        const createdAt=new Date(s.user.created_at).getTime();
-        const isNew=Date.now()-createdAt<60000;
-        if(isNew){
-          localStorage.removeItem('healstory.first_run.done');
-          setNewUserOnboarding(true);
+        setSession(s);
+        if(event==='SIGNED_IN'){
+          const createdAt=new Date(s.user.created_at).getTime();
+          const isNew=Date.now()-createdAt<60000;
+          if(isNew){
+            localStorage.removeItem(FIRST_RUN_KEY);
+            setNewUserOnboarding(true);
+          }
         }
+      } else {
+        setSession(s??null);
       }
     });
+
+    // 기기 저장 모드 표시가 남아 있어도 getSession() 결과에 유효한 세션이 있으면 세션을 유지한다.
+    if(plan.restoreSession){
+      supabase.auth.getSession().then(({data:{session:s}})=>{
+        const result=resolveSessionRestore({hasSession:!!s?.user,deviceMode:localStorage.getItem('storage_mode')==='device'});
+        if(result.clearStorageMode)localStorage.removeItem('storage_mode');
+        setDeviceMode(result.deviceMode);
+        if(result.applySession){
+          setCameFromGuest(false);
+          setSession(s);
+        } else {
+          setSession(null);
+        }
+      }).catch(()=>{setSession(null);});
+    }
     return()=>subscription.unsubscribe();
   },[]);
 
@@ -405,34 +444,40 @@ export default function App(){
     if(/^[a-z0-9_]{4,20}$/.test(local))setSignupUsername(prev=>prev||local);
   },[session?.user?.id]);
 
-  // Load
+  // Save · 클라우드 저장 여부 — 세션이 있고 기기 저장 모드가 아닐 때만 서버에 저장한다.
+  const isCloud=!!session&&!deviceMode;
+  const authResolved=session!==undefined;
+
+  // Load — 로그인 세션이 잡히고 기기 모드가 해제되면(isCloud 로 바뀌면) 서버 기록을 다시 불러온다.
   useEffect(()=>{
-    if(session===undefined) return;
-    const isDevice=localStorage.getItem('storage_mode')==='device';
-    if(isDevice||!session){
+    if(!authResolved) return;
+    if(!isCloud){
       setRecords(loadLocal());
       setReady(true);
-    } else {
-      fetchRecords()
-        .then(rows=>{setRecords(rows);setReady(true);})
-        .catch(()=>{setRecords(loadLocal());setReady(true);});
+      return;
     }
-  },[session]);
+    let cancelled=false;
+    fetchRecords()
+      .then(rows=>{if(cancelled)return;setRecords(rows);setReady(true);})
+      .catch(()=>{if(cancelled)return;setRecords(loadLocal());setReady(true);});
+    return()=>{cancelled=true;};
+  },[authResolved,isCloud,session?.user?.id]);
 
   // Mark first run done when session becomes valid
   useEffect(()=>{if(session)localStorage.setItem(FIRST_RUN_KEY,'1');},[session]);
 
   // Load health card — 기기(게스트) 모드에서도 localStorage에서 불러온다
   useEffect(()=>{
-    if(session===undefined) return;
-    const isDevice=localStorage.getItem('storage_mode')==='device';
-    if(isDevice||!session){
+    if(!authResolved) return;
+    if(!isCloud){
       setHealthCard(loadLocalHealthCard());
       setHcLoaded(true);
       return;
     }
-    fetchHealthCard().then(card=>{setHealthCard(card);setHcLoaded(true);}).catch(()=>setHcLoaded(true));
-  },[session]);
+    let cancelled=false;
+    fetchHealthCard().then(card=>{if(cancelled)return;setHealthCard(card);setHcLoaded(true);}).catch(()=>{if(!cancelled)setHcLoaded(true);});
+    return()=>{cancelled=true;};
+  },[authResolved,isCloud,session?.user?.id]);
 
   // Chat scroll
   useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);
@@ -441,8 +486,6 @@ export default function App(){
   useEffect(()=>{if(!snackbar)return;const t=setTimeout(()=>setSnackbar(''),4000);return()=>clearTimeout(t);},[snackbar]);
 
   // Save
-  const isCloud=!!session&&localStorage.getItem('storage_mode')!=='device';
-
   const saveRecord=(item:RecordItem)=>{
     const next={...item,id:item.id||crypto.randomUUID()};
     const updated=records.some(r=>r.id===next.id)?records.map(r=>r.id===next.id?next:r):[...records,next];
@@ -1511,7 +1554,7 @@ export default function App(){
   const ProfileScreen=()=>{
     const userEmail=session?.user?.email||'';
     const userMeta:any=session?.user?.user_metadata||{};
-    const isCloud=!!session&&localStorage.getItem('storage_mode')!=='device';
+    const isCloud=!!session&&!deviceMode;
     const newRecordStorage=isCloud?'클라우드 저장':'이 기기에 저장';
     const oldRecordStorage=isCloud?'이 기기에 저장':'-';
     const displayNickname=profile?.nickname||userMeta.nickname||userMeta.full_name||userMeta.name||'';

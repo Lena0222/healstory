@@ -25,26 +25,31 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const state = {
   session: null,
   authCb: null,
-  calls: {signUp: [], verifyOtp: [], updateUser: [], resetPassword: [], profileUpserts: [], rpc: [], signOAuth: []},
+  calls: {signUp: [], verifyOtp: [], updateUser: [], resetPassword: [], profileUpserts: [], rpc: [], signOAuth: [], recordsFetches: 0, healthCardFetches: 0},
   profiles: {},
   profileTableMissing: true,
   profileUpsertError: null,
   signupUser: null,
   pendingSignupData: null,
+  recordsRows: [],
+  healthCardRow: null,
   rpcImpl: async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}}),
 };
 
 function resetState() {
   state.session = null;
   state.authCb = null;
-  state.calls = {signUp: [], verifyOtp: [], updateUser: [], resetPassword: [], profileUpserts: [], rpc: [], signOAuth: []};
+  state.calls = {signUp: [], verifyOtp: [], updateUser: [], resetPassword: [], profileUpserts: [], rpc: [], signOAuth: [], recordsFetches: 0, healthCardFetches: 0};
   state.profiles = {};
   state.profileTableMissing = true;
   state.profileUpsertError = null;
   state.signupUser = null;
   state.pendingSignupData = null;
+  state.recordsRows = [];
+  state.healthCardRow = null;
   state.rpcImpl = async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}});
   window.localStorage.clear();
+  window.history.replaceState({}, '', '/');
 }
 
 function chainMaybeSingle(handler) {
@@ -120,13 +125,13 @@ const supabaseMock = {
     }
     if (table === 'health_cards') {
       return {
-        ...chainMaybeSingle(() => ({data: null, error: null})),
+        ...chainMaybeSingle(() => {state.calls.healthCardFetches++; return {data: state.healthCardRow, error: null};}),
         upsert: async () => ({error: null}),
       };
     }
     if (table === 'records') {
       return {
-        select() {return {order: async () => ({data: [], error: null})};},
+        select() {state.calls.recordsFetches++; return {order: async () => ({data: state.recordsRows, error: null})};},
         upsert: async () => ({error: null}),
         delete: () => ({eq: async () => ({error: null})}),
       };
@@ -475,6 +480,154 @@ const nowIso = () => new Date().toISOString();
   assert.match(text(), /아이디 찾기 기능을 준비 중이에요/, 'RPC 미존재 시 안내 메시지');
   await unmount();
 
-  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기');
+  // ════════════════════════════════════════════════════════════
+  // 6) 기기 저장 모드에서 구글 OAuth 콜백(해시 토큰)으로 복귀
+  //    → 기기 모드 해제, 세션 유지, 서버 기록·건강카드 로드
+  // ════════════════════════════════════════════════════════════
+  const todayStr = () => {const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+  const legacyGoogleUser = (over = {}) => ({
+    id: 'google-user-old', email: 'old@example.com', created_at: '2026-12-11T05:00:00.000Z',
+    app_metadata: {provider: 'google', providers: ['google']}, identities: [{provider: 'google'}],
+    user_metadata: {full_name: '옛회원'}, ...over,
+  });
+  const serverRow = (id, title) => ({id, user_id: 'google-user-old', date: todayStr(), category: '일상·증상', title, note: '요약 내용', original: '', hospital: '서울병원', cost: '15000', planned: false, date_note: '', photos: []});
+  const localRecord = (id, title) => ({id, date: todayStr(), dateNote: '', category: '일상·증상', title, body: '', original: '', hospital: '', cost: '', planned: false, photos: []});
+
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device');
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([localRecord('local-1', '기기 기록')]));
+  window.history.replaceState({}, '', '/#access_token=oauth-token&refresh_token=oauth-refresh&expires_in=3600&token_type=bearer');
+  state.session = {access_token: 'oauth-token', user: legacyGoogleUser()};
+  state.recordsRows = [serverRow('server-1', '서버 진료 기록')];
+  await mount();
+  await settle(100);
+  assert.ok(state.authCb, '기기 저장 모드에서도 onAuthStateChange 구독 등록');
+  assert.equal(window.localStorage.getItem('storage_mode'), null, 'OAuth 복귀 시 storage_mode 제거');
+  assert.match(text(), /서버 진료 기록/, '로그인 후 서버 기록 표시');
+  assert.doesNotMatch(text(), /기기 기록/, '기기 기록이 아니라 서버 기록을 불러옴');
+  assert.ok(state.calls.recordsFetches >= 1, '서버 records 조회');
+  assert.ok(state.calls.healthCardFetches >= 1, '서버 health_cards 조회');
+  await tap(byLabel('프로필'));
+  assert.match(text(), /이메일\s*old@example\.com/);
+  assert.doesNotMatch(text(), /로그인 \/ 회원가입/, '로그인된 MY 화면');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 7) 기기 저장 모드 + OAuth 콜백 파라미터(PKCE code)인데 세션이 아직 없음
+  //    → 기기 홈이 아니라 로그인 화면
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device');
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([localRecord('local-1', '기기 기록')]));
+  window.history.replaceState({}, '', '/?code=pkce-code');
+  state.session = null;
+  await mount();
+  assert.equal(window.localStorage.getItem('storage_mode'), null, 'OAuth 콜백이면 기기 모드 표시 제거');
+  assert.match(text(), /이메일 로그인/, '세션 복구 실패 시 로그인 화면');
+  assert.doesNotMatch(text(), /기기 기록/, '기기 홈으로 가지 않음');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 8) 기기 저장 모드 새로고침(세션 없음) → 기기 모드 유지, 서버 조회 없음
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device');
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([localRecord('local-1', '기기 기록')]));
+  state.session = null;
+  await mount();
+  assert.equal(window.localStorage.getItem('storage_mode'), 'device', '기기 모드 유지');
+  assert.match(text(), /기기 기록/, '기기 기록 표시');
+  assert.ok(state.authCb, '기기 모드에서도 구독 등록');
+  assert.equal(state.calls.recordsFetches, 0, '서버 records 조회 없음');
+  assert.equal(state.calls.healthCardFetches, 0, '서버 health_cards 조회 없음');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 9) 로그인 상태 새로고침 — storage_mode 표시가 남아 있어도 유효한 세션을 유지
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device'); // 이전 게스트 모드 흔적
+  state.session = {access_token: 'g-old', user: legacyGoogleUser()};
+  state.recordsRows = [serverRow('server-2', '새로고침 서버 기록')];
+  await mount();
+  await settle(100);
+  assert.equal(window.localStorage.getItem('storage_mode'), null, '남아 있던 storage_mode 정리');
+  assert.match(text(), /새로고침 서버 기록/, '서버 기록 표시');
+  assert.ok(state.calls.recordsFetches >= 1, '서버 records 조회');
+  await unmount();
+  // 한 번 더 새로고침해도 로그인 유지
+  state.calls.recordsFetches = 0;
+  state.calls.healthCardFetches = 0;
+  await mount();
+  await settle(100);
+  assert.match(text(), /새로고침 서버 기록/, '두 번째 새로고침에도 로그인 유지');
+  assert.ok(state.calls.recordsFetches >= 1, '두 번째 새로고침에도 서버 records 조회');
+  await tap(byLabel('프로필'));
+  assert.match(text(), /이메일\s*old@example\.com/, '로그인 유지');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 10) 로그인 화면 '로그인 없이 기기 저장으로 계속하기'
+  //     — 세션이 없을 때만 기기 모드로 전환
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  state.session = null;
+  await mount();
+  assert.match(text(), /이메일 로그인/);
+  await tap(byText('로그인 없이 기기 저장으로 계속하기'));
+  assert.equal(window.localStorage.getItem('storage_mode'), 'device', '세션이 없으면 기기 모드로 전환');
+  assert.match(text(), /기록하기/, '기기 모드 홈');
+  assert.doesNotMatch(text(), /이메일 로그인/);
+  await unmount();
+
+  // 10b) 로그인 화면에서 아직 직접 로그아웃하지 않은 세션이 있으면 기기 모드로 덮어쓰지 않는다
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device');
+  state.session = null;
+  await mount();
+  await tap(byLabel('프로필'));
+  await tap(byText('로그인 / 회원가입'));
+  assert.match(text(), /이메일 로그인/, '로그인 화면');
+  state.session = {access_token: 'g-old', user: legacyGoogleUser()};
+  await tap(byText('로그인 없이 기기 저장으로 계속하기'));
+  await settle(100);
+  assert.notEqual(window.localStorage.getItem('storage_mode'), 'device', '세션이 있으면 기기 모드로 덮어쓰지 않음');
+  assert.doesNotMatch(text(), /이메일 로그인/, '로그인 상태 유지');
+  await tap(byLabel('프로필'));
+  assert.match(text(), /이메일\s*old@example\.com/, '세션 유지');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 11) 기기 저장 모드에서 이메일 로그인(SIGNED_IN) → storage_mode 정리·서버 기록/건강카드 재로드
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('storage_mode', 'device');
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([localRecord('local-1', '기기 기록')]));
+  state.session = null;
+  state.recordsRows = [serverRow('server-3', '로그인 후 서버 기록')];
+  await mount();
+  assert.match(text(), /기기 기록/, '기기 모드 홈');
+  await tap(byLabel('프로필'));
+  await tap(byText('로그인 / 회원가입'));
+  assert.match(text(), /이메일 로그인/, '로그인 화면');
+  state.session = {access_token: 'signed-in', user: legacyGoogleUser()};
+  await act(async () => {state.authCb('SIGNED_IN', state.session);});
+  await settle(150);
+  assert.equal(window.localStorage.getItem('storage_mode'), null, 'SIGNED_IN 시 storage_mode 정리');
+  assert.ok(state.calls.recordsFetches >= 1, 'SIGNED_IN 후 서버 records 조회');
+  assert.ok(state.calls.healthCardFetches >= 1, 'SIGNED_IN 후 서버 health_cards 조회');
+  await tap(byLabel('홈'));
+  assert.match(text(), /로그인 후 서버 기록/, '로그인 후 서버 records 재로드');
+  assert.doesNotMatch(text(), /기기 기록/, '기기 기록이 아니라 서버 기록');
+  await unmount();
+
+  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});
