@@ -1119,24 +1119,24 @@ export default function App(){
                       setDetailEditing(false);
                     }
                   }}
-                    style={{flex:1,display:'flex',flexDirection:'column',border:'none',cursor:'pointer',padding:0,
+                    style={{flex:1,display:'flex',flexDirection:'column',alignItems:'stretch',minWidth:0,border:'none',cursor:'pointer',padding:0,
                       opacity:inMonth?1:0.45,
                       backgroundColor:isToday&&!isSelected?'var(--color-primary-soft)':isSelected?'var(--color-secondary-container)':'transparent',
                       borderTop:isSelected?'2px solid var(--color-secondary)':isToday?'2px solid var(--color-primary)':'2px solid transparent',
                       overflow:'hidden',WebkitTapHighlightColor:'transparent'}}>
                     {/* Solar date */}
-                    <div style={{height:48,paddingTop:4,display:'flex',justifyContent:'center'}}>
+                    <div style={{width:'100%',height:48,paddingTop:4,display:'flex',alignItems:'center',justifyContent:'center'}}>
                       <span style={{fontSize:16,lineHeight:'24px',
                         fontWeight:(isToday||isSelected)?700:400,
                         color:isSelected?'var(--color-secondary)':isToday?'var(--color-primary)':dayOfWeek===0?'var(--color-secondary)':dayOfWeek===6?'var(--color-category-thyroid)':'var(--color-on-surface)',
                       }}>{day}</span>
                     </div>
                     {/* Event pills */}
-                    <div style={{flex:1,display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
+                    <div style={{width:'100%',flex:1,display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
                       {recs.length>0&&(
-                        <div style={{height:24,borderRadius:4,padding:'0 4px',display:'flex',alignItems:'center',
+                        <div style={{width:'100%',minWidth:0,height:24,borderRadius:4,padding:'0 4px',display:'flex',alignItems:'center',
                           backgroundColor:CAT_COLORS[recs[0].category]||'var(--color-primary)',overflow:'hidden'}}>
-                          <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>
+                          <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
                             {recs[0].title}
                           </span>
                         </div>
