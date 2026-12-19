@@ -628,6 +628,40 @@ const nowIso = () => new Date().toISOString();
   assert.doesNotMatch(text(), /기기 기록/, '기기 기록이 아니라 서버 기록');
   await unmount();
 
-  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드');
+  // ════════════════════════════════════════════════════════════
+  // 12) 가입 화면 레이아웃: 키보드 높이에서 입력칸이 찌그러지지 않게 flexShrink:0·minHeight:56,
+  //     하단 안내 문구 + 로그인/회원가입 텍스트 버튼 줄 수직 중앙 정렬
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  state.session = null;
+  await mount();
+  assert.match(text(), /이메일 로그인/);
+  const joinBtn = byText('회원가입');
+  const loginRow = joinBtn.parentElement;
+  assert.equal(loginRow.style.alignItems, 'center', '로그인 하단 안내 줄 alignItems:center');
+  assert.equal(joinBtn.style.minHeight, 'auto', '하단 텍스트 버튼은 전역 button min-height 해제');
+  assert.equal(joinBtn.style.lineHeight, '22px', '하단 텍스트 버튼 줄 높이를 안내 문구와 동일하게');
+  const loginScroll = [...document.querySelectorAll('div')].find(d => /overflow-y:\s*auto/.test(d.style.cssText) && /이메일 로그인/.test(d.textContent || '') && d.querySelector('input[type="email"]'));
+  assert.ok(loginScroll, '로그인 화면이 키보드 높이(작은 뷰포트)에서도 스크롤 가능(overflowY:auto)');
+
+  await tap(joinBtn);
+  await tap(byLabel('전체 동의'));
+  await tap(byText('다음'));
+  assert.match(text(), /약관 동의를 마쳤어요/);
+  const floatWraps = [...document.querySelectorAll('input[autocomplete]')].map(i => i.parentElement);
+  assert.ok(floatWraps.length >= 5, '가입 화면 입력칸 5개 이상');
+  for (const wrap of floatWraps) {
+    assert.equal(wrap.style.flexShrink, '0', 'FloatInput 래퍼 flexShrink:0');
+    assert.equal(wrap.style.height, '56px', 'FloatInput 래퍼 높이 56px');
+    assert.equal(wrap.style.minHeight, '56px', 'FloatInput 래퍼 minHeight 56px');
+  }
+  const goLoginBtn = allByText('로그인').find(b => b.parentElement && /이미 계정이 있나요/.test(b.parentElement.textContent || ''));
+  assert.equal(goLoginBtn.parentElement.style.alignItems, 'center', '회원가입 하단 안내 줄 alignItems:center');
+  assert.equal(goLoginBtn.style.minHeight, 'auto', '회원가입 하단 로그인 버튼 전역 min-height 해제');
+  assert.equal(goLoginBtn.style.lineHeight, '22px', '회원가입 하단 로그인 버튼 줄 높이 일치');
+  await unmount();
+
+  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드, 가입 레이아웃(입력칸 flexShrink:0·하단 링크 수직 정렬)');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});

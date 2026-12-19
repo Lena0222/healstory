@@ -183,7 +183,7 @@ const ONBOARDING=[
 function FloatInput({label,hint,type,value,onChange,autoComplete}:{label:string;hint?:string;type:string;value:string;onChange:(v:string)=>void;autoComplete?:string}){
   const hasVal=value.length>0;
   return(
-    <div style={{position:'relative',width:'100%',height:56,borderRadius:4,border:'1px solid #909090',boxSizing:'border-box'}}>
+    <div style={{position:'relative',width:'100%',height:56,minHeight:56,flexShrink:0,borderRadius:4,border:'1px solid #909090',boxSizing:'border-box'}}>
       <label style={{position:'absolute',left:16,top:hasVal?7:18,fontSize:hasVal?12:16,lineHeight:hasVal?'16px':'20px',color:'#909090',transition:'all .15s',pointerEvents:'none',fontFamily:'inherit'}}>
         {hasVal?label:(hint||label)}
       </label>
@@ -2282,9 +2282,14 @@ export default function App(){
   };
 
   // ── Auth screens ───────────────────────────────────────────
-  const authInput:React.CSSProperties={width:'100%',height:56,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
+  const authInput:React.CSSProperties={width:'100%',height:56,minHeight:56,flexShrink:0,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
   const authPrimaryBtn:React.CSSProperties={position:'absolute',left:16,width:358,height:48,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
   const authGhostBtn:React.CSSProperties={...authPrimaryBtn,backgroundColor:'transparent',color:'var(--color-on-surface)',border:'1px solid #909090'};
+  // 하단 안내 문구 옆에 붙는 텍스트 버튼 — 전역 `button{min-height:36px;min-width:36px}` 때문에
+  // 버튼만 커져서 좌우 텍스트가 어긋나지 않도록 버튼 기본 최소 크기를 풀고 줄 높이를 텍스트와 맞춘다.
+  const authInlineText:React.CSSProperties={fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'};
+  const authInlineLinkBtn:React.CSSProperties={background:'none',border:'none',color:'var(--color-primary)',fontSize:14,lineHeight:'22px',fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0,minHeight:'auto',minWidth:'auto',display:'inline-flex',alignItems:'center'};
+  const authInlineRow:React.CSSProperties={display:'flex',alignItems:'center',justifyContent:'center',gap:4};
 
   const ONBOARDING_SLIDES=[
     {img:'/assets/onboarding_1.png',title:'내 건강 기록, 한 곳에 모아요',desc:'진료·검사·증상을 날짜별로 정리해요',btn:'다음'},
@@ -2401,7 +2406,8 @@ export default function App(){
   };
 
   const LoginView=()=>(
-    <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+    <div style={{width:'100%',height:'100vh',maxHeight:'100vh',overflowY:'auto',backgroundColor:'var(--color-background)'}}>
+      <div style={{position:'relative',width:'100%',minHeight:660,flexShrink:0}}>
       {/* 뒤로가기 — 기기 저장(게스트) 모드로 복귀 */}
       <button onClick={backToDeviceMode} aria-label="기기 저장 모드로 돌아가기"
         style={{position:'absolute',top:12,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:6,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px',zIndex:2}}>
@@ -2452,9 +2458,9 @@ export default function App(){
         Google로 계속하기
       </button>
       {/* 회원가입 */}
-      <div style={{position:'absolute',top:548,left:0,right:0,display:'flex',justifyContent:'center',gap:4}}>
-        <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>계정이 없으신가요?</span>
-        <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
+      <div style={{...authInlineRow,position:'absolute',top:548,left:0,right:0}}>
+        <span style={authInlineText}>계정이 없으신가요?</span>
+        <button style={authInlineLinkBtn}
           onClick={()=>{resetSignupForm();setAuthFlow('terms');}}>
           회원가입
         </button>
@@ -2465,6 +2471,7 @@ export default function App(){
           style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'8px 4px',textDecoration:'underline',textUnderlineOffset:3}}>
           로그인 없이 기기 저장으로 계속하기
         </button>
+      </div>
       </div>
     </div>
   );
@@ -2658,7 +2665,7 @@ export default function App(){
             </div>
           )}
           {(forgotResult?.kind==='found'||forgotResult?.kind==='sent')&&(
-            <button style={{height:44,borderRadius:100,border:'1px solid #909090',backgroundColor:'transparent',color:'var(--color-on-surface)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}} onClick={backToLogin}>
+            <button style={{height:44,minHeight:44,flexShrink:0,borderRadius:100,border:'1px solid #909090',backgroundColor:'transparent',color:'var(--color-on-surface)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}} onClick={backToLogin}>
               로그인으로 돌아가기
             </button>
           )}
@@ -2674,7 +2681,7 @@ export default function App(){
   };
 
   const UsernameField=()=>(
-    <div>
+    <div style={{flexShrink:0}}>
       <div style={{display:'flex',gap:8,alignItems:'center'}}>
         <div style={{flex:1,minWidth:0}}>
           <FloatInput label="아이디" hint="아이디 (영문 소문자·숫자·_ 4~20자)" type="text" value={signupUsername}
@@ -2755,19 +2762,19 @@ export default function App(){
         {/* 비밀번호 재입력 */}
         <FloatInput label="비밀번호 재입력" type="password" value={authConfirm}
           onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
-        <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-muted)'}}>
+        <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-muted)',flexShrink:0}}>
           이름·전화번호·생년월일은 가입에 필요하지 않아요.
         </div>
-        {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+        {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px',flexShrink:0}}>{authError}</div>}
       </div>
       <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
         <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
           disabled={authBusy} onClick={submitEmailSignup}>
           {authBusy?'가입 중…':'다음'}
         </button>
-        <div style={{display:'flex',justifyContent:'center',gap:4,marginTop:12}}>
-          <span style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>이미 계정이 있나요?</span>
-          <button style={{background:'none',border:'none',color:'var(--color-primary)',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0}}
+        <div style={{...authInlineRow,marginTop:12}}>
+          <span style={authInlineText}>이미 계정이 있나요?</span>
+          <button style={authInlineLinkBtn}
             onClick={()=>{setAuthError('');setAuthPassword('');setAuthConfirm('');setAuthFlow('login');}}>
             로그인
           </button>
@@ -2801,7 +2808,7 @@ export default function App(){
             onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
           <FloatInput label="비밀번호 재입력" type="password" value={authConfirm}
             onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
-          {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+          {authError&&<div role="alert" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px',flexShrink:0}}>{authError}</div>}
         </div>
         <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
           <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
@@ -2877,7 +2884,7 @@ export default function App(){
                 </div>
                 {it.doc&&(
                   <button onClick={()=>setPolicyDoc(it.doc as PolicyDocType)}
-                    style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'2px 4px',flexShrink:0,textDecoration:'underline',whiteSpace:'nowrap'}}>
+                    style={{background:'none',border:'none',color:'#909090',fontSize:13,lineHeight:'22px',cursor:'pointer',fontFamily:'inherit',padding:'0 4px',minHeight:'auto',minWidth:'auto',display:'inline-flex',alignItems:'center',flexShrink:0,textDecoration:'underline',whiteSpace:'nowrap'}}>
                     전문 보기
                   </button>
                 )}
