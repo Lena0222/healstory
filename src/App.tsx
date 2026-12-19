@@ -256,6 +256,21 @@ export default function App(){
   const [calCat,setCalCat]=useState('전체');
   const [calCatExpanded,setCalCatExpanded]=useState(false);
 
+  // Category management sheet
+  const DEFAULT_CAT_LIST=[
+    {name:'일상·증상',color:'var(--color-category-internal)'},
+    {name:'여성 건강',color:'var(--color-category-gynecology)'},
+    {name:'치과·교정',color:'var(--color-category-dental)'},
+    {name:'검사·치료',color:'var(--color-category-thyroid)'},
+  ];
+  const [catList,setCatList]=useState<{name:string,color:string}[]>(DEFAULT_CAT_LIST);
+  const [showCatSheet,setShowCatSheet]=useState(false);
+  const [showAddCat,setShowAddCat]=useState(false);
+  const [addCatName,setAddCatName]=useState('');
+  const [addCatColor,setAddCatColor]=useState('#E8956D');
+  const [addCatError,setAddCatError]=useState('');
+  const [dragCatIdx,setDragCatIdx]=useState<number|null>(null);
+
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
   const [commonInfoOpen,setCommonInfoOpen]=useState(false);
@@ -1106,7 +1121,7 @@ export default function App(){
     const calFilter=(cat:string)=>(
       <CategoryFilter key={cat} label={cat}
         state={calCat===cat?'Selected':'Default'}
-        categoryColor={CAT_COLORS[cat]||'var(--color-on-surface-variant)'}
+        categoryColor={catList.find(c=>c.name===cat)?.color||CAT_COLORS[cat]||'var(--color-on-surface-variant)'}
         onClick={()=>setCalCat(cat)}
       />
     );
@@ -1115,17 +1130,8 @@ export default function App(){
       <div style={scrollArea}>
 
         {/* Category filter */}
-        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 0 0 16px',display:'flex',alignItems:'flex-start'}}>
-          <div style={{flex:1,display:'flex',flexDirection:'column',minWidth:0}}>
-            <div style={{display:'flex',alignItems:'center',gap:4}}>{CAL_ROW1.map(calFilter)}</div>
-            {calCatExpanded&&(
-              <div style={{display:'flex',alignItems:'center',gap:4}}>{CAL_ROW2.map(calFilter)}</div>
-            )}
-          </div>
-          <button onClick={()=>setCalCatExpanded(e=>!e)} aria-label={calCatExpanded?'카테고리 접기':'카테고리 펼치기'}
-            style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',flexShrink:0}}>
-            {symIcon(calCatExpanded?'expand_less':'expand_more')}
-          </button>
+        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 16px',overflowX:'auto',display:'flex',gap:4,scrollbarWidth:'none' as any,WebkitOverflowScrolling:'touch' as any}}>
+          {['전체',...catList.map(c=>c.name)].map(calFilter)}
         </div>
 
         {/* Month nav */}
@@ -2940,6 +2946,113 @@ export default function App(){
   const screenTitle:Record<Screen,string>={home:'Healstory',calendar:'캘린더',healthcard:'건강카드',profile:'MY'};
   const showFab=screen==='home'||screen==='calendar'||screen==='healthcard';
 
+  // ── Category management sheet ──────────────────────────────
+  const CAT_PALETTE=['#E8956D','#D96B6B','#845EB0','#6E96D8','#60BFCA','#72C47A','#E4AD5F','#A0A0B0'];
+  const symS=(g:string,size=20,color='var(--color-on-surface-variant)')=>(
+    <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none' as const,color,flexShrink:0}}>{g}</span>
+  );
+  const CatSheet=()=>{
+    const handleAddCat=()=>{
+      const name=addCatName.trim();
+      if(!name)return;
+      if(catList.some(c=>c.name===name)){setAddCatError('이미 있는 이름이에요. 다른 이름을 입력해 주세요.');return;}
+      setCatList(l=>[...l,{name,color:addCatColor}]);
+      setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');
+      setShowAddCat(false);
+    };
+    const sheetBase:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:430,backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
+    return(
+      <>
+        <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'rgba(0,0,0,0.4)'}} onClick={()=>{setShowCatSheet(false);setShowAddCat(false);}}/>
+        {/* Main sheet */}
+        {!showAddCat&&(
+          <div style={{...sheetBase,zIndex:51}}>
+            <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0'}}>
+              <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+            </div>
+            <div style={{display:'flex',alignItems:'center',padding:'8px 16px 0',height:56}}>
+              <span style={{flex:1,fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>카테고리</span>
+              <button onClick={()=>setShowCatSheet(false)} style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                {symS('close',24,'var(--color-on-surface-variant)')}
+              </button>
+            </div>
+            <div style={{fontSize:13,color:'var(--color-on-surface-muted)',padding:'0 16px 8px'}}>본인의 순서를 관리해요</div>
+            <div>
+              {catList.map((cat,i)=>(
+                <div key={cat.name} draggable
+                  onDragStart={()=>setDragCatIdx(i)}
+                  onDragOver={e=>e.preventDefault()}
+                  onDrop={()=>{
+                    if(dragCatIdx===null||dragCatIdx===i)return;
+                    const next=[...catList];
+                    const [removed]=next.splice(dragCatIdx,1);
+                    next.splice(i,0,removed);
+                    setCatList(next);
+                    setDragCatIdx(null);
+                    if(calCat===removed.name)setCalCat('전체');
+                  }}
+                  style={{display:'flex',alignItems:'center',gap:12,padding:'14px 16px',borderTop:'1px solid var(--color-surface-container)',cursor:'grab'}}>
+                  <span style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:cat.color,flexShrink:0}}/>
+                  <span style={{flex:1,fontSize:16,fontWeight:500,color:'var(--color-on-surface)'}}>{cat.name}</span>
+                  {symS('drag_indicator',24)}
+                </div>
+              ))}
+            </div>
+            <button onClick={()=>{setShowAddCat(true);setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');}}
+              style={{display:'flex',alignItems:'center',gap:8,width:'100%',padding:'14px 16px',border:'none',background:'none',cursor:'pointer',borderTop:'1px solid var(--color-surface-container)'}}>
+              {symS('add',20,'var(--color-primary)')}
+              <span style={{fontSize:15,fontWeight:600,color:'var(--color-primary)'}}>카테고리 추가</span>
+            </button>
+            <div style={{height:16}}/>
+          </div>
+        )}
+        {/* Add category modal */}
+        {showAddCat&&(
+          <div style={{...sheetBase,zIndex:52}}>
+            <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0'}}>
+              <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+            </div>
+            <div style={{display:'flex',alignItems:'center',padding:'8px 16px 0',height:56}}>
+              <span style={{flex:1,fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>카테고리 추가</span>
+            </div>
+            <div style={{padding:'8px 16px 24px',display:'flex',flexDirection:'column',gap:16}}>
+              <div style={{display:'flex',flexDirection:'column',gap:6}}>
+                <input value={addCatName} onChange={e=>{setAddCatName(e.target.value);setAddCatError('');}}
+                  placeholder="예. 이비인후과"
+                  style={{width:'100%',boxSizing:'border-box' as const,padding:'14px 16px',borderRadius:12,border:`1.5px solid ${addCatError?'var(--color-error)':'var(--color-outline-variant)'}`,fontSize:16,outline:'none',fontFamily:'inherit',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)'}}/>
+                {addCatError
+                  ?<span style={{fontSize:12,color:'var(--color-error)'}}>{addCatError}</span>
+                  :<span style={{fontSize:12,color:'var(--color-on-surface-muted)'}}>직접 입력보다 쉬운 이름으로 정해 주세요.</span>
+                }
+              </div>
+              <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                <span style={{fontSize:14,fontWeight:600,color:'var(--color-on-surface)'}}>표시 색상</span>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap' as const}}>
+                  {CAT_PALETTE.map(c=>(
+                    <button key={c} onClick={()=>setAddCatColor(c)}
+                      style={{width:36,height:36,borderRadius:'50%',border:`3px solid ${addCatColor===c?c:'transparent'}`,outline:`2px solid ${addCatColor===c?c:'transparent'}`,outlineOffset:1,cursor:'pointer',backgroundColor:c,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,padding:0}}>
+                      {addCatColor===c&&symS('check',16,'#fff')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div style={{display:'flex',gap:8,padding:'0 16px 24px'}}>
+              <button onClick={()=>setShowAddCat(false)}
+                style={{flex:1,height:52,borderRadius:14,border:'1.5px solid var(--color-outline-variant)',background:'none',fontSize:16,fontWeight:600,color:'var(--color-on-surface)',cursor:'pointer',fontFamily:'inherit'}}>
+                취소
+              </button>
+              <button onClick={handleAddCat} disabled={!addCatName.trim()}
+                style={{flex:1,height:52,borderRadius:14,border:'none',backgroundColor:addCatName.trim()?'var(--color-primary)':'var(--color-surface-container)',fontSize:16,fontWeight:600,color:addCatName.trim()?'#fff':'var(--color-on-surface-muted)',cursor:addCatName.trim()?'pointer':'not-allowed',fontFamily:'inherit'}}>
+                추가
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
   // ── Auth gate ──────────────────────────────────────────────
   if(session===undefined){
     return(
@@ -2998,8 +3111,8 @@ export default function App(){
         <TopAppBar type="Root" title={screenTitle[screen]}
           hideAction={screen!=='calendar'}
           actionIcon={screen==='calendar'?'tune':undefined}
-          actionLabel={screen==='calendar'?'카테고리 필터':undefined}
-          onAction={screen==='calendar'?()=>setCalCatExpanded(e=>!e):undefined}
+          actionLabel={screen==='calendar'?'카테고리 관리':undefined}
+          onAction={screen==='calendar'?()=>setShowCatSheet(true):undefined}
         />
       </div>
 
@@ -3044,6 +3157,7 @@ export default function App(){
       {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
       {detail&&DetailOverlay()}
+      {showCatSheet&&CatSheet()}
 
       {/* Photo viewer */}
       {photoSrc&&(
