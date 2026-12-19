@@ -249,6 +249,17 @@ function tableMock(handler) {
   chk = await P.checkUsernameAvailable('jihyun_01');
   assert.deepEqual(chk, {available: false, checked: true, source: 'table'});
 
+  // RPC 없음 + RLS로 테이블 조회가 0건이면 '사용 가능'으로 단정하지 않고 확인 불가로 둔다
+  holder.supabase = {
+    rpc: async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}}),
+    from(table) {
+      assert.equal(table, 'profiles');
+      return {select() {return {eq() {return {limit: async () => ({data: [], error: null})};}};}};
+    },
+  };
+  chk = await P.checkUsernameAvailable('jihyun_01');
+  assert.deepEqual(chk, {available: null, checked: false, source: 'none'});
+
   holder.supabase = {
     rpc: async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}}),
     from() {throw new Error('42P01 relation does not exist');},

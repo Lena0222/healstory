@@ -268,7 +268,11 @@ export async function checkUsernameAvailable(username: string): Promise<Username
     const {data, error} = await (supabase as any).from('profiles').select('id').eq('username', name).limit(1);
     if (!error) {
       const taken = Array.isArray(data) && data.length > 0;
-      return {available: !taken, checked: true, source: 'table'};
+      // profiles RLS는 본인 행만 조회되므로, 행이 보이면 '사용 중'은 확실하지만
+      // 0건이어도 다른 사람 아이디가 가려진 것일 수 있어 '사용 가능'으로 단정하지 않는다.
+      // RPC가 없는 환경에서는 확인 불가(unknown)로 두고, 가입 시 unique 제약으로 다시 막는다.
+      if (taken) return {available: false, checked: true, source: 'table'};
+      return {available: null, checked: false, source: 'none'};
     }
   } catch { /* 테이블도 없음 */ }
   return {available: null, checked: false, source: 'none'};
