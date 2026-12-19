@@ -495,8 +495,10 @@ export default function App(){
   // 온보딩·저장 방식 선택·약관 같은 인증 게이트 화면에서 타이머가 시작되지 않도록,
   // 실제 메인 화면이 표시되는 시점에만 시작한다.
   useEffect(()=>{
-    if(!ready||!splashDone||records.length>0)return;
+    if(!ready||!splashDone)return;
     if(fabHintStartedRef.current)return;
+    // 첫 로드 때 이미 기록이 있던 사용자는 나중에 기록을 모두 지우더라도 다시 띄우지 않는다.
+    if(records.length>0){fabHintStartedRef.current=true;setFabHintPhase('gone');return;}
     const gs=!!session?.user&&isGoogleUser(session.user);
     const inMain=session!==undefined&&(!!session||deviceMode)&&(!gs||(profileChecked&&profileComplete))&&!newUserOnboarding;
     if(!inMain)return;

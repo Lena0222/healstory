@@ -268,6 +268,17 @@ function record(over = {}) {
   assert.match(text(), /진료 내용을 편하게 말해줘요/, '채팅 열림');
   assert.doesNotMatch(text(), /오늘의 첫 기록을 해보세요/, '기록이 있는 유저에게는 첫 기록 힌트 없음');
   assert.equal(byLabel('힌트 닫기'), undefined, '힌트 닫기 버튼 없음');
+  await tap(byLabel('뒤로가기'));
+  // 기록이 있던 사용자가 기록을 모두 삭제해도 첫 방문 힌트를 다시 띄우지 않는다
+  await tap(byLabel('프로필'));
+  const dm = allButtons().find(el => (el.textContent || '').includes('내 데이터 관리'));
+  await tap(dm);
+  const delAll = [...document.querySelectorAll('[role="button"]')].find(el => (el.textContent || '').includes('이 기기의 기록 모두 삭제'));
+  await tap(delAll);
+  await tap(byText('모두 삭제'));
+  await settle(80);
+  assert.equal(fabHintEl(), null, '기록을 모두 삭제해도 FAB 힌트를 다시 띄우지 않음');
+  assert.equal(window.localStorage.getItem('healstory.fab_hint.seen'), null, '표시한 적 없으므로 키도 기록하지 않음');
   await unmount();
 
   // ════════════════════════════════════════════════════════════
