@@ -349,6 +349,10 @@ export default function App(){
   const catRowRefs=useRef<(HTMLDivElement|null)[]>([]);
   const dragCatRef=useRef<{idx:number;pointerId:number|null;timer:ReturnType<typeof setTimeout>|null;dragging:boolean;startY:number;docUp?:()=>void}|null>(null);
 
+  // Signup complete celebration
+  const [showSignupComplete,setShowSignupComplete]=useState(false);
+  const [signupCompleteName,setSignupCompleteName]=useState('');
+
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
   const [commonInfoOpen,setCommonInfoOpen]=useState(false);
@@ -2880,6 +2884,7 @@ export default function App(){
       setProfile(p);setProfileComplete(true);setProfileChecked(true);
       setAuthBusy(false);
       if(saved.uniqueConflict)setSnackbar('아이디가 이미 사용 중이에요. 다시 가입해 주세요.');
+      else{setSignupCompleteName(signupNickname.trim());setShowSignupComplete(true);}
       return;
     }
     setAuthBusy(false);
@@ -2903,6 +2908,7 @@ export default function App(){
         const saved=await saveProfile(p);
         setProfile(p);setProfileComplete(isProfileComplete(p));setProfileChecked(true);
         if(saved.uniqueConflict)setSnackbar('아이디가 이미 사용 중이에요. MY 탭에서 확인해 주세요.');
+        else{setSignupCompleteName(p.nickname||signupNickname.trim());setShowSignupComplete(true);}
       }
     }
     setAuthBusy(false);
@@ -2934,7 +2940,7 @@ export default function App(){
     setProfile(p);setProfileComplete(true);setProfileChecked(true);
     setAuthBusy(false);setAuthPassword('');setAuthConfirm('');
     if(saved.uniqueConflict){setSnackbar('아이디가 이미 사용 중이에요. 다른 아이디로 다시 시도해 주세요.');setProfileComplete(false);}
-    else setSnackbar('가입을 완료했어요!');
+    else{setSignupCompleteName(signupNickname.trim());setShowSignupComplete(true);}
   };
 
   const ForgotView=()=>{
@@ -3428,6 +3434,53 @@ export default function App(){
     );
   };
 
+  // ── Signup complete celebration ────────────────────────────
+  const CONFETTI_ITEMS=[
+    {x:12,delay:0,dur:2.4,color:'#845EB0',size:8,shape:'circle'},
+    {x:25,delay:0.3,dur:2.1,color:'#E8956D',size:6,shape:'rect'},
+    {x:38,delay:0.1,dur:2.8,color:'#60BFCA',size:7,shape:'circle'},
+    {x:52,delay:0.5,dur:2.2,color:'#E4AD5F',size:9,shape:'rect'},
+    {x:65,delay:0.2,dur:2.6,color:'#72C47A',size:6,shape:'circle'},
+    {x:78,delay:0.4,dur:2.3,color:'#D96B6B',size:8,shape:'rect'},
+    {x:88,delay:0.1,dur:2.5,color:'#845EB0',size:7,shape:'circle'},
+    {x:20,delay:0.7,dur:2.0,color:'#60BFCA',size:5,shape:'rect'},
+    {x:45,delay:0.6,dur:2.7,color:'#E8956D',size:6,shape:'circle'},
+    {x:72,delay:0.8,dur:2.4,color:'#E4AD5F',size:8,shape:'rect'},
+    {x:33,delay:0.9,dur:2.1,color:'#72C47A',size:5,shape:'circle'},
+    {x:58,delay:0.0,dur:2.9,color:'#D96B6B',size:7,shape:'rect'},
+  ];
+  const SignupCompleteView=()=>(
+    <div style={{position:'fixed',inset:0,zIndex:120,backgroundColor:'var(--color-surface)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
+      <style>{`
+        @keyframes confettiFall{0%{transform:translateY(-10px) rotate(0deg);opacity:1}100%{transform:translateY(110vh) rotate(540deg);opacity:0}}
+        @keyframes mascotPop{0%{transform:scale(0.4) rotate(-8deg);opacity:0}55%{transform:scale(1.12) rotate(4deg);opacity:1}75%{transform:scale(0.96) rotate(-2deg)}100%{transform:scale(1) rotate(0deg);opacity:1}}
+        @keyframes fadeUp{0%{opacity:0;transform:translateY(16px)}100%{opacity:1;transform:translateY(0)}}
+      `}</style>
+      {CONFETTI_ITEMS.map((p,i)=>(
+        <div key={i} style={{position:'absolute',top:-12,left:`${p.x}%`,width:p.size,height:p.size,
+          borderRadius:p.shape==='circle'?'50%':'2px',backgroundColor:p.color,
+          animation:`confettiFall ${p.dur}s ${p.delay}s ease-in infinite`}}/>
+      ))}
+      <img src="/assets/signup_complete.png" alt=""
+        style={{width:220,height:220,objectFit:'contain',
+          animation:'mascotPop 0.7s cubic-bezier(0.34,1.56,0.64,1) forwards'}}/>
+      <div style={{textAlign:'center',marginTop:20,padding:'0 24px',animation:'fadeUp 0.5s 0.4s ease-out both'}}>
+        <div style={{fontSize:24,fontWeight:700,color:'var(--color-on-surface)',lineHeight:'32px'}}>가입이 완료됐어요</div>
+        {signupCompleteName&&(
+          <div style={{fontSize:15,color:'var(--color-on-surface-variant)',marginTop:8,lineHeight:'22px'}}>
+            반가워요, <b style={{color:'var(--color-primary)'}}>{signupCompleteName}</b>님!
+          </div>
+        )}
+      </div>
+      <div style={{position:'absolute',bottom:'calc(32px + env(safe-area-inset-bottom))',left:16,right:16,animation:'fadeUp 0.5s 0.6s ease-out both'}}>
+        <button onClick={()=>setShowSignupComplete(false)}
+          style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+          홈으로
+        </button>
+      </div>
+    </div>
+  );
+
   // ── Auth gate ──────────────────────────────────────────────
   if(session===undefined){
     return(
@@ -3533,6 +3586,7 @@ export default function App(){
       {chatOpen&&ChatOverlay()}
       {detail&&DetailOverlay()}
       {showCatSheet&&CatSheet()}
+      {showSignupComplete&&SignupCompleteView()}
 
       {/* Photo viewer */}
       {photoSrc&&(
