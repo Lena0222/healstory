@@ -41,7 +41,7 @@
 ## 검증
 
 - `node build.cjs`: 성공(`Built local browser preview`).
-- `npm test`: 전체 PASS(12개 테스트 파일).
+- `npm test`: 전체 PASS(15개 테스트 파일).
 - `npx tsc --noEmit`: 기존 오류 57건 그대로(새 오류 없음).
 
 ### 프로덕션 실브라우저 확인 (1920 뷰포트, 앱 셸 390px 고정, `https://health-record-app-three.vercel.app`)
