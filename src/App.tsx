@@ -1548,7 +1548,7 @@ export default function App(){
 
   const CommonInfoOverlay=()=>(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>setCommonInfoOpen(false)}/>
+      <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>setCommonInfoOpen(false)} hideAction/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
           <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
@@ -1680,7 +1680,7 @@ export default function App(){
   // Figma: 201:4033 / 203:4231
   const DataManagementScreen=()=>(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="내 데이터 관리" onNavigate={()=>setDataManagementOpen(false)}/>
+      <TopAppBar type="Back" title="내 데이터 관리" onNavigate={()=>setDataManagementOpen(false)} hideAction/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 24px'}}>
 
@@ -1767,7 +1767,7 @@ export default function App(){
     const closeSupport=()=>{setSupportOpen(false);setSupportStep('main');setSupportEmail('');setSupportBody('');setSupportAgreed(false);setSupportBusy(false);};
     if(supportStep==='done') return(
       <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-        <TopAppBar type="Back" title="문의가 접수됐어요" onNavigate={closeSupport}/>
+        <TopAppBar type="Back" title="문의가 접수됐어요" onNavigate={closeSupport} hideAction/>
         <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:24,padding:'0 24px',textAlign:'center'}}>
           <div style={{width:80,height:80,borderRadius:'50%',backgroundColor:'var(--color-primary-container)',display:'flex',alignItems:'center',justifyContent:'center'}}>
             {sym('check',36,'var(--color-primary)')}
@@ -1791,7 +1791,7 @@ export default function App(){
     );
     if(supportStep==='form') return(
       <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-        <TopAppBar type="Back" title="문의 작성" onNavigate={()=>setSupportStep('main')}/>
+        <TopAppBar type="Back" title="문의 작성" onNavigate={()=>setSupportStep('main')} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:20}}>
           <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>문제 해결에 필요한 최소한의 정보만 적어 주세요.</div>
           {/* 문의 유형 */}
@@ -1838,7 +1838,7 @@ export default function App(){
     // main
     return(
       <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-        <TopAppBar type="Back" title="고객센터" onNavigate={closeSupport}/>
+        <TopAppBar type="Back" title="고객센터" onNavigate={closeSupport} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:24}}>
           <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>계정과 저장 방식에 대해 안내해 드려요.</div>
           {/* FAQ */}
@@ -1878,7 +1878,7 @@ export default function App(){
     const showFirstRecordHint=chatMode!=='healthcard'&&chatStep==='greeting'&&records.length===0&&!chatHintDismissed;
     return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="기록하기" onNavigate={closeChat}/>
+      <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
 
       {/* Scroll area */}
       <div style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
@@ -2210,7 +2210,7 @@ export default function App(){
     const doc=POLICY_DOCS[policyDoc];
     return(
       <div style={{position:'fixed',inset:0,zIndex:70,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-        <TopAppBar type="Back" title={doc.title} onNavigate={()=>setPolicyDoc(null)}/>
+        <TopAppBar type="Back" title={doc.title} onNavigate={()=>setPolicyDoc(null)} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 20px 40px',display:'flex',flexDirection:'column',gap:20}}>
           {doc.sections.map((sec,i)=>(
             <div key={i} style={{display:'flex',flexDirection:'column',gap:8}}>
@@ -2237,6 +2237,7 @@ export default function App(){
             if(isEditing)setDetailEditing(false);
             else setDetail(null);
           }}
+          hideAction
         />
 
         <div style={{flex:1,overflowY:'auto',padding:'var(--spacing-lg)'}}>

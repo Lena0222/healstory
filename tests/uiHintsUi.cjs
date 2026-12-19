@@ -1,4 +1,4 @@
-// 첫 방문 힌트·캘린더 CategoryFilter·채팅 첫 기록 힌트 닫기·상단바 빈 설정 아이콘 제거 UI 통합 테스트
+// 첫 방문 힌트·캘린더 CategoryFilter·채팅 첫 기록 힌트 닫기·상단바 빈 액션 아이콘(설정·더 보기) 제거 UI 통합 테스트
 // (jsdom + React + supabase 모킹)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -127,6 +127,13 @@ function filterButtons() {
 function filterBtn(label) {
   return filterButtons().find(b => (b.textContent || '').trim().endsWith(label));
 }
+function emptyActionButtons() {
+  return allButtons().filter(b => b.getAttribute('aria-label') === '더 보기' || /more_vert/.test(b.textContent || ''));
+}
+function assertNoEmptyAction(where) {
+  assert.equal(emptyActionButtons().length, 0, where + ': 동작 없는 more_vert(더 보기) 버튼 없음');
+  assert.equal(byLabel('더 보기'), undefined, where + ': 더 보기 라벨 버튼 없음');
+}
 
 let reactRoot;
 async function mount(waitMs = 1750) {
@@ -196,12 +203,13 @@ function record(over = {}) {
 
   // 2) 캘린더 — tune 버튼 + CategoryFilter 컴포넌트
   await tap(byLabel('캘린더'));
-  const tune = byLabel('카테고리 필터');
-  assert.ok(tune, '캘린더 상단 tune 필터 버튼');
+  const tune = byLabel('카테고리 관리');
+  assert.ok(tune, '캘린더 상단 tune(카테고리 관리) 버튼');
   assert.match(tune.textContent || '', /tune/);
+  assert.equal(byLabel('더 보기'), undefined, '캘린더 상단에 빈 더 보기 버튼 없음');
   let filters = filterButtons();
-  assert.equal(filters.length, 3, '접힌 상태 1줄 3개 (전체·일상·증상·여성 건강)');
-  assert.ok(filterBtn('전체') && filterBtn('일상·증상') && filterBtn('여성 건강'));
+  assert.equal(filters.length, 5, '단일 수평 행 5개 (전체·일상·증상·여성 건강·치과·교정·검사·치료)');
+  assert.ok(filterBtn('전체') && filterBtn('일상·증상') && filterBtn('여성 건강') && filterBtn('치과·교정') && filterBtn('검사·치료'));
   assert.equal(filterBtn('전체').getAttribute('aria-pressed'), 'true');
   assert.equal(filterBtn('일상·증상').getAttribute('aria-pressed'), 'false');
   // Figma CategoryFilter 정체성: 48px 터치 래퍼 + 32px 외형, 8px 라운드(9999 알약 아님), 16px 라벨
@@ -221,15 +229,17 @@ function record(over = {}) {
   await tap(filterBtn('전체'));
   assert.equal(filterBtn('전체').getAttribute('aria-pressed'), 'true');
 
-  // tune 토글로 펼침/접힘
+  // tune 클릭 → 카테고리 관리 바텀시트 열림 → 닫기
   await tap(tune);
-  filters = filterButtons();
-  assert.equal(filters.length, 5, '펼침 상태 5개 (치과·교정·검사·치료 포함)');
-  assert.ok(filterBtn('치과·교정') && filterBtn('검사·치료'));
+  assert.match(text(), /본인의 순서를 관리해요/, 'tune 클릭 시 카테고리 관리 시트 열림');
+  assert.ok(allButtons().some(b => (b.textContent || '').includes('카테고리 추가')), '카테고리 추가 버튼');
+  const sheetClose = allButtons().find(b => (b.textContent || '').trim() === 'close');
+  await tap(sheetClose);
+  assert.doesNotMatch(text(), /본인의 순서를 관리해요/, '닫기 버튼으로 시트 닫힘');
   await tap(filterBtn('치과·교정'));
   assert.equal(filterBtn('치과·교정').getAttribute('aria-pressed'), 'true');
-  await tap(tune);
-  assert.equal(filterButtons().length, 3, 'tune 다시 누르면 접힘');
+  await tap(filterBtn('전체'));
+  assert.equal(filterBtn('전체').getAttribute('aria-pressed'), 'true');
 
   // 탭 전환 중에도 FAB 힌트는 같은 주기로 사라짐 (아직 표시 중)
   assert.equal(fabHintEl()?.getAttribute('data-fab-hint-phase'), 'shown');
@@ -324,6 +334,71 @@ function record(over = {}) {
   await unmount();
 
   // ════════════════════════════════════════════════════════════
+  // 4-1) 서브화면 TopAppBar 빈 액션 아이콘 제거 — 뒤로가기만 있고 더 보기(more_vert) 없음
+  // ════════════════════════════════════════════════════════════
+  reset();
+  deviceMode();
+  const nowD = new Date();
+  const todayStr = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([record({date: todayStr})]));
+  await mount();
+
+  // 채팅(기록하기)
+  await tap(byLabel('기록하기'));
+  assert.ok(byLabel('뒤로가기'), '채팅 뒤로가기 버튼');
+  assertNoEmptyAction('기록하기(채팅)');
+  await tap(byLabel('뒤로가기'));
+
+  // 홈에서 기록 상세 진입
+  const recCard = [...document.querySelectorAll('[role="button"]')].find(el => (el.textContent || '').includes('두통'));
+  assert.ok(recCard, '홈 오늘의 기록 카드');
+  await tap(recCard);
+  assert.match(text(), /기록 상세/, '기록 상세 화면');
+  assert.ok(byLabel('뒤로가기'), '기록 상세 뒤로가기 버튼');
+  assertNoEmptyAction('기록 상세');
+  await tap(byLabel('뒤로가기'));
+
+  // 프로필 하위 화면들
+  await tap(byLabel('프로필'));
+  await tap(allButtons().find(el => (el.textContent || '').includes('내 데이터 관리')));
+  assert.match(text(), /내 데이터 관리/, '내 데이터 관리 화면');
+  assert.ok(byLabel('뒤로가기'), '내 데이터 관리 뒤로가기 버튼');
+  assertNoEmptyAction('내 데이터 관리');
+  await tap(byLabel('뒤로가기'));
+
+  await tap(allButtons().find(el => (el.textContent || '').trim().includes('고객센터')));
+  assert.match(text(), /자주 묻는 질문/, '고객센터 화면');
+  assertNoEmptyAction('고객센터');
+  await tap(allButtons().find(el => (el.textContent || '').trim() === '문의 작성'));
+  assert.match(text(), /문의 유형/, '문의 작성 화면');
+  assert.ok(byLabel('뒤로가기'), '문의 작성 뒤로가기 버튼');
+  assertNoEmptyAction('문의 작성');
+  await tap(byLabel('뒤로가기'));
+  assert.match(text(), /자주 묻는 질문/, '문의 작성 → 고객센터 복귀');
+  await tap(byLabel('뒤로가기'));
+
+  await tap(allButtons().find(el => (el.textContent || '').includes('개인정보처리방침')));
+  assert.match(text(), /개인정보/, '약관 전문 화면');
+  assert.ok(byLabel('뒤로가기'), '약관 전문 뒤로가기 버튼');
+  assertNoEmptyAction('약관 전문');
+  await tap(byLabel('뒤로가기'));
+
+  // 건강카드 하위 — 기본 건강 정보
+  await tap(byLabel('건강카드'));
+  await tap(allButtons().find(el => (el.textContent || '').includes('기본 건강 정보')));
+  assert.match(text(), /어느 진료과를 가더라도/, '기본 건강 정보 화면');
+  assert.ok(byLabel('뒤로가기'), '기본 건강 정보 뒤로가기 버튼');
+  assertNoEmptyAction('기본 건강 정보');
+  await tap(byLabel('뒤로가기'));
+
+  // 캘린더는 실제 동작이 있는 tune 버튼만 유지
+  await tap(byLabel('캘린더'));
+  const tune2 = byLabel('카테고리 관리');
+  assert.ok(tune2 && /tune/.test(tune2.textContent || ''), '캘린더 tune 버튼 유지');
+  assertNoEmptyAction('캘린더');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
   // 4-2) 컴포넌트 호환성 — 기본 TopAppBar(Root)는 기존대로 settings 유지, hideAction이면 없음
   // ════════════════════════════════════════════════════════════
   document.body.innerHTML = '<div id="t1"></div><div id="t2"></div>';
@@ -349,5 +424,5 @@ function record(over = {}) {
   assert.equal(cfBtn.getAttribute('aria-pressed'), 'true');
   await act(async () => {rc.unmount();});
 
-  console.log('PASS: uiHintsUi — FAB 첫 접속 힌트 페이드아웃, 캘린더 CategoryFilter(tune 토글), 채팅 첫 기록 힌트 닫기, 상단 빈 설정 아이콘 제거');
+  console.log('PASS: uiHintsUi — FAB 첫 접속 힌트 페이드아웃, 캘린더 CategoryFilter(tune 시트), 채팅 첫 기록 힌트 닫기, 상단 빈 액션 아이콘(설정·더 보기) 제거');
 })().catch(e => {console.error(e); process.exit(1);});
