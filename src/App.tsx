@@ -368,6 +368,8 @@ export default function App(){
   // FAB 힌트 표시 단계: idle(대기) → shown → fading(opacity 0 전환) → gone(렌더 제거)
   const [fabHintPhase,setFabHintPhase]=useState<'idle'|'shown'|'fading'|'gone'>('idle');
   const fabHintStartedRef=useRef(false);
+  const fabHintTimersRef=useRef<{fade?:ReturnType<typeof setTimeout>;hide?:ReturnType<typeof setTimeout>}>({});
+  useEffect(()=>()=>{clearTimeout(fabHintTimersRef.current.fade);clearTimeout(fabHintTimersRef.current.hide);},[]);
 
   // Auth init
   useEffect(()=>{
@@ -490,18 +492,22 @@ export default function App(){
 
   // 홈 FAB 힌트 — 기록이 하나도 없는 첫 접속(로컬 키 없음)에만 3.2초 보여주고 0.6초 페이드아웃 뒤 제거.
   // 표시가 시작되면 키를 기록하므로 새로고침·재방문·탭 전환에서는 다시 뜨지 않는다.
+  // 온보딩·저장 방식 선택·약관 같은 인증 게이트 화면에서 타이머가 시작되지 않도록,
+  // 실제 메인 화면이 표시되는 시점에만 시작한다.
   useEffect(()=>{
     if(!ready||!splashDone||records.length>0)return;
     if(fabHintStartedRef.current)return;
+    const gs=!!session?.user&&isGoogleUser(session.user);
+    const inMain=session!==undefined&&(!!session||deviceMode)&&(!gs||(profileChecked&&profileComplete))&&!newUserOnboarding;
+    if(!inMain)return;
     fabHintStartedRef.current=true;
     let seen=false;try{seen=!!localStorage.getItem(FAB_HINT_KEY);}catch{}
     if(seen){setFabHintPhase('gone');return;}
     try{localStorage.setItem(FAB_HINT_KEY,'1');}catch{}
     setFabHintPhase('shown');
-    const fade=setTimeout(()=>setFabHintPhase('fading'),3200);
-    const hide=setTimeout(()=>setFabHintPhase('gone'),3800);
-    return ()=>{clearTimeout(fade);clearTimeout(hide);};
-  },[ready,splashDone,records.length]);
+    fabHintTimersRef.current.fade=setTimeout(()=>setFabHintPhase('fading'),3200);
+    fabHintTimersRef.current.hide=setTimeout(()=>setFabHintPhase('gone'),3800);
+  },[ready,splashDone,records.length,session,deviceMode,profileChecked,profileComplete,newUserOnboarding]);
 
   // Chat scroll
   useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);

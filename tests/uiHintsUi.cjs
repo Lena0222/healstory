@@ -110,7 +110,17 @@ function byLabel(label) {return allButtons().find(b => b.getAttribute('aria-labe
 function click(el) {assert.ok(el, '버튼을 찾을 수 없음'); el.dispatchEvent(new window.MouseEvent('click', {bubbles: true}));}
 async function settle(ms = 30) {await act(async () => {await new Promise(r => setTimeout(r, ms));});}
 async function tap(el) {await act(async () => {click(el);}); await settle();}
+function byText(label) {return allButtons().find(b => (b.textContent || '').trim() === label);}
 function fabHintEl() {return document.querySelector('[data-fab-hint-phase]');}
+async function waitForFabPhase(expected, timeoutMs = 1800) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const el = fabHintEl();
+    if ((el?.getAttribute('data-fab-hint-phase') || null) === expected) return el;
+    await settle(50);
+  }
+  return fabHintEl();
+}
 function filterButtons() {
   return allButtons().filter(b => b.hasAttribute('aria-pressed') && /circle|check/.test(b.textContent || ''));
 }
@@ -143,6 +153,24 @@ function record(over = {}) {
 }
 
 (async () => {
+  // ════════════════════════════════════════════════════════════
+  // 0) 온보딩·저장 방식 선택 중에는 힌트 타이머가 시작되지 않고, 메인 진입 때부터 보여준다
+  // ════════════════════════════════════════════════════════════
+  reset();
+  await mount();
+  assert.match(text(), /건너뛰기/, '첫 실행 온보딩 화면');
+  await settle(4000);
+  assert.equal(window.localStorage.getItem('healstory.fab_hint.seen'), null, '온보딩 중에는 힌트 표시 기록 없음');
+  assert.equal(fabHintEl(), null, '온보딩 중에는 힌트 없음');
+  await tap(byText('건너뛰기'));
+  assert.match(text(), /이 기기에 저장/, '저장 방식 선택 화면');
+  await tap(allButtons().find(b => (b.textContent || '').includes('이 기기에 저장')));
+  await tap(byText('선택 후 계속'));
+  await settle(60);
+  assert.equal(fabHintEl()?.getAttribute('data-fab-hint-phase'), 'shown', '메인 진입 시점부터 힌트 표시');
+  assert.equal(window.localStorage.getItem('healstory.fab_hint.seen'), '1', '메인에 표시될 때 1회 기록');
+  await unmount();
+
   // ════════════════════════════════════════════════════════════
   // 1) FAB 힌트 — 첫 접속에만 표시 → 3.2초 뒤 페이드아웃 → 렌더 제거 → 재방문 시 없음
   // ════════════════════════════════════════════════════════════
@@ -210,13 +238,12 @@ function record(over = {}) {
   await tap(byLabel('캘린더'));
 
   // 약 3.2초 뒤 fading (opacity 0 + 0.6s ease), 잠시 뒤 렌더 제거
-  await settle(2600);
-  assert.ok(fabHintEl(), 'fade 시작 시점');
-  assert.equal(fabHintEl().getAttribute('data-fab-hint-phase'), 'fading', '약 3.2초 뒤 fading');
-  assert.equal(fabHintEl().style.opacity, '0', 'opacity 0으로 페이드');
-  assert.match(fabHintEl().style.transition, /opacity 0\.6s ease/);
-  await settle(800);
-  assert.equal(fabHintEl(), null, 'transition 종료 후 렌더에서 숨김');
+  const fading = await waitForFabPhase('fading', 4000);
+  assert.equal(fading?.getAttribute('data-fab-hint-phase'), 'fading', '약 3.2초 뒤 fading');
+  assert.equal(fading.style.opacity, '0', 'opacity 0으로 페이드');
+  assert.match(fading.style.transition, /opacity 0\.6s ease/);
+  const gone = await waitForFabPhase(null);
+  assert.equal(gone, null, 'transition 종료 후 렌더에서 숨김');
   assert.doesNotMatch(text(), /기억나는 내용을 남겨보세요/);
   await tap(byLabel('홈'));
   await tap(byLabel('건강카드'));
