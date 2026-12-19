@@ -49,7 +49,8 @@
     "test:healthcard": "node tests/healthCard.cjs && node tests/healthCardApi.cjs && node tests/healthCardsApi.cjs",
     "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs",
     "test:auth": "node tests/authFlow.cjs && node tests/authFlowUi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth"
+    "test:ui": "node tests/uiHintsUi.cjs",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui"
   },
   "private": true
 }

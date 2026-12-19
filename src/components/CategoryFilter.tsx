@@ -29,35 +29,55 @@ export function CategoryFilter({state='Default', label='산부인과', categoryC
   const selected = state === 'Selected';
   return (
     <button
+      type="button"
       {...props}
       onClick={onClick}
       aria-pressed={selected}
       style={{
+        // 개별 터치 래퍼 48px — 시각 외형(32px)은 안쪽 span이 담당한다.
         display:'inline-flex',
         alignItems:'center',
-        gap:'var(--spacing-xs)',
-        height:32,
-        padding:'var(--spacing-xs) var(--spacing-sm)',
-        borderRadius:'var(--radius-sm)',
-        border: selected ? 'none' : '1px solid var(--color-outline-variant)',
-        backgroundColor: selected ? categoryColor : 'var(--color-elevated-surface)',
-        color: selected ? 'var(--color-on-primary)' : 'var(--color-on-surface)',
-        fontSize:16,
-        lineHeight:'24px',
-        fontWeight:500,
-        fontFamily:'inherit',
+        justifyContent:'center',
+        height:48,
+        minHeight:48,
+        padding:0,
+        margin:0,
+        border:'none',
+        background:'none',
         cursor:'pointer',
         WebkitTapHighlightColor:'transparent',
         outline:'none',
-        transition:'all .15s',
-        whiteSpace:'nowrap',
+        flexShrink:0,
+        fontFamily:'inherit',
         ...style,
       }}
     >
-      <span style={{...symStyle(16), color: selected ? 'var(--color-on-primary)' : categoryColor}}>
-        {selected ? 'check' : 'circle'}
+      <span
+        style={{
+          display:'inline-flex',
+          alignItems:'center',
+          gap:'var(--spacing-xs)',
+          height:32,
+          padding:'var(--spacing-xs) var(--spacing-sm)',
+          borderRadius:'var(--radius-sm)',
+          border: selected ? 'none' : '1px solid var(--color-outline-variant)',
+          backgroundColor: selected ? categoryColor : 'var(--color-elevated-surface)',
+          color: selected ? 'var(--color-on-primary)' : 'var(--color-on-surface)',
+          fontSize:16,
+          lineHeight:'24px',
+          fontWeight:500,
+          fontFamily:'inherit',
+          boxSizing:'border-box',
+          WebkitTapHighlightColor:'transparent',
+          transition:'all .15s',
+          whiteSpace:'nowrap',
+        }}
+      >
+        <span style={{...symStyle(16), color: selected ? 'var(--color-on-primary)' : categoryColor}}>
+          {selected ? 'check' : 'circle'}
+        </span>
+        {label}
       </span>
-      {label}
     </button>
   );
 }

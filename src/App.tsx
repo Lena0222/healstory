@@ -277,6 +277,11 @@ export default function App(){
   const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
   const [guestChatBannerDismissed,setGuestChatBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_chat_banner_dismissed'));
   const [guestHcBannerDismissed,setGuestHcBannerDismissed]=useState(()=>!!localStorage.getItem('healstory.guest_hc_banner_dismissed'));
+  // 첫 방문 힌트 — FAB 말풍선(1회만 보여주고 페이드아웃) · 채팅 첫 기록 힌트(닫기 저장)
+  const FAB_HINT_KEY='healstory.fab_hint.seen';
+  const CHAT_HINT_KEY='healstory.chat_hint.dismissed';
+  const [chatHintDismissed,setChatHintDismissed]=useState(()=>{try{return !!localStorage.getItem(CHAT_HINT_KEY);}catch{return false;}});
+  const dismissChatHint=()=>{try{localStorage.setItem(CHAT_HINT_KEY,'1');}catch{}setChatHintDismissed(true);};
   const [policyDoc,setPolicyDoc]=useState<PolicyDocType|null>(null);
   // 로그인 화면에서 기기(게스트) 모드로 돌아갈 수 있는지 — 저장 모드가 기기였거나, 기기에 기록이 남아 있으면 항상 허용
   const [cameFromGuest,setCameFromGuest]=useState(false);
@@ -359,6 +364,10 @@ export default function App(){
   // Splash
   const [splashDone,setSplashDone]=useState(false);
   useEffect(()=>{const t=setTimeout(()=>setSplashDone(true),1500);return()=>clearTimeout(t);},[]);
+
+  // FAB 힌트 표시 단계: idle(대기) → shown → fading(opacity 0 전환) → gone(렌더 제거)
+  const [fabHintPhase,setFabHintPhase]=useState<'idle'|'shown'|'fading'|'gone'>('idle');
+  const fabHintStartedRef=useRef(false);
 
   // Auth init
   useEffect(()=>{
@@ -478,6 +487,21 @@ export default function App(){
     fetchHealthCard().then(card=>{if(cancelled)return;setHealthCard(card);setHcLoaded(true);}).catch(()=>{if(!cancelled)setHcLoaded(true);});
     return()=>{cancelled=true;};
   },[authResolved,isCloud,session?.user?.id]);
+
+  // 홈 FAB 힌트 — 기록이 하나도 없는 첫 접속(로컬 키 없음)에만 3.2초 보여주고 0.6초 페이드아웃 뒤 제거.
+  // 표시가 시작되면 키를 기록하므로 새로고침·재방문·탭 전환에서는 다시 뜨지 않는다.
+  useEffect(()=>{
+    if(!ready||!splashDone||records.length>0)return;
+    if(fabHintStartedRef.current)return;
+    fabHintStartedRef.current=true;
+    let seen=false;try{seen=!!localStorage.getItem(FAB_HINT_KEY);}catch{}
+    if(seen){setFabHintPhase('gone');return;}
+    try{localStorage.setItem(FAB_HINT_KEY,'1');}catch{}
+    setFabHintPhase('shown');
+    const fade=setTimeout(()=>setFabHintPhase('fading'),3200);
+    const hide=setTimeout(()=>setFabHintPhase('gone'),3800);
+    return ()=>{clearTimeout(fade);clearTimeout(hide);};
+  },[ready,splashDone,records.length]);
 
   // Chat scroll
   useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);
@@ -1070,38 +1094,27 @@ export default function App(){
       <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none' as const,color,flexShrink:0}}>{g}</span>
     );
 
-    // Category filter pill
-    const CalPill=({cat}:{cat:string})=>{
-      const isSel=calCat===cat;
-      const catColor=cat==='전체'?'var(--color-on-surface)':CAT_COLORS[cat]||'var(--color-primary)';
-      return(
-        <button onClick={()=>setCalCat(cat)}
-          style={{height:48,display:'inline-flex',alignItems:'center',border:'none',background:'none',padding:'8px 0',cursor:'pointer',WebkitTapHighlightColor:'transparent',flexShrink:0}}>
-          <div style={{height:32,display:'inline-flex',alignItems:'center',gap:4,padding:'0 12px',borderRadius:9999,
-            backgroundColor:isSel?catColor:'var(--color-elevated-surface)',
-            border:isSel?'none':'1px solid var(--color-outline-variant)'}}>
-            {isSel
-              ?symIcon('check',16,'#fff')
-              :cat!=='전체'&&<span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:catColor,flexShrink:0}}/>
-            }
-            <span style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:isSel?'#fff':'var(--color-on-surface)',whiteSpace:'nowrap'}}>{cat}</span>
-          </div>
-        </button>
-      );
-    };
+    // 카테고리 필터 — Figma 등록 CategoryFilter(99:26) 컴포넌트 사용
+    const calFilter=(cat:string)=>(
+      <CategoryFilter key={cat} label={cat}
+        state={calCat===cat?'Selected':'Default'}
+        categoryColor={CAT_COLORS[cat]||'var(--color-on-surface-variant)'}
+        onClick={()=>setCalCat(cat)}
+      />
+    );
 
     return(
       <div style={scrollArea}>
 
         {/* Category filter */}
         <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 0 0 16px',display:'flex',alignItems:'flex-start'}}>
-          <div style={{flex:1,display:'flex',flexDirection:'column'}}>
-            <div style={{display:'flex',gap:8}}>{CAL_ROW1.map(c=><CalPill key={c} cat={c}/>)}</div>
+          <div style={{flex:1,display:'flex',flexDirection:'column',minWidth:0}}>
+            <div style={{display:'flex',alignItems:'center',gap:4}}>{CAL_ROW1.map(calFilter)}</div>
             {calCatExpanded&&(
-              <div style={{display:'flex',gap:8}}>{CAL_ROW2.map(c=><CalPill key={c} cat={c}/>)}</div>
+              <div style={{display:'flex',alignItems:'center',gap:4}}>{CAL_ROW2.map(calFilter)}</div>
             )}
           </div>
-          <button onClick={()=>setCalCatExpanded(e=>!e)}
+          <button onClick={()=>setCalCatExpanded(e=>!e)} aria-label={calCatExpanded?'카테고리 접기':'카테고리 펼치기'}
             style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',flexShrink:0}}>
             {symIcon(calCatExpanded?'expand_less':'expand_more')}
           </button>
@@ -1846,9 +1859,10 @@ export default function App(){
   };
 
   // ── Chat Recording Overlay ──────────────────────────────────
-  const todayRecordCount=records.filter(r=>r.date===today).length;
-
-  const ChatOverlay=()=>(
+  const ChatOverlay=()=>{
+    // '오늘의 첫 기록을 해보세요' 힌트는 기록이 하나도 없는 첫 사용자에게만, 닫기 전까지 표시
+    const showFirstRecordHint=chatMode!=='healthcard'&&chatStep==='greeting'&&records.length===0&&!chatHintDismissed;
+    return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기록하기" onNavigate={closeChat}/>
 
@@ -2169,11 +2183,13 @@ export default function App(){
         onAdd={()=>fileRef.current?.click()}
         onMic={handleMic}
         isListening={isListening}
-        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':chatStep==='greeting'&&todayRecordCount===0?'오늘의 첫 기록을 해보세요':undefined}
+        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
+        onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
       />
     </div>
-  );
+    );
+  };
 
   const PolicyOverlay=()=>{
     if(!policyDoc)return null;
@@ -2972,7 +2988,9 @@ export default function App(){
       {/* Top app bar */}
       <div style={{position:'sticky',top:0,zIndex:30}}>
         <TopAppBar type="Root" title={screenTitle[screen]}
+          hideAction={screen!=='calendar'}
           actionIcon={screen==='calendar'?'tune':undefined}
+          actionLabel={screen==='calendar'?'카테고리 필터':undefined}
           onAction={screen==='calendar'?()=>setCalCatExpanded(e=>!e):undefined}
         />
       </div>
@@ -2986,8 +3004,8 @@ export default function App(){
       {/* FAB + HintBubble */}
       {showFab&&(
         <div style={fabWrap}>
-          {records.length===0&&(
-            <div style={{position:'relative',marginBottom:8}}>
+          {(fabHintPhase==='shown'||fabHintPhase==='fading')&&records.length===0&&(
+            <div data-fab-hint-phase={fabHintPhase} style={{position:'relative',marginBottom:8,opacity:fabHintPhase==='fading'?0:1,transition:'opacity 0.6s ease',pointerEvents:fabHintPhase==='fading'?'none':undefined}}>
               <div style={{backgroundColor:'#141414',borderRadius:12,padding:'10px 14px',color:'white',fontSize:14,lineHeight:'20px',fontWeight:400,whiteSpace:'nowrap'}}>
                 기억나는 내용을 남겨보세요
               </div>

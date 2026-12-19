@@ -14,6 +14,9 @@ export type TopAppBarProps = React.HTMLAttributes<HTMLDivElement> & {
   trailingLabel?: string;
   onTrailing?: () => void;
   actionIcon?: string;
+  actionLabel?: string;
+  // 우측 액션 버튼(기본 settings / more_vert)을 아예 렌더하지 않는다. 기본값은 기존 동작 유지.
+  hideAction?: boolean;
 };
 
 const symStyle: React.CSSProperties = {
@@ -38,7 +41,7 @@ function IconBtn({label, sym, onPress}: {label: string; sym: string; onPress?: (
   );
 }
 
-export function TopAppBar({type='Root', title='Healstory', onNavigate, onAction, trailingLabel, onTrailing, actionIcon, style, ...props}: TopAppBarProps) {
+export function TopAppBar({type='Root', title='Healstory', onNavigate, onAction, trailingLabel, onTrailing, actionIcon, actionLabel, hideAction=false, style, ...props}: TopAppBarProps) {
   const isRoot = type === 'Root';
 
   return (
@@ -61,12 +64,12 @@ export function TopAppBar({type='Root', title='Healstory', onNavigate, onAction,
       <span style={{flex:1,fontSize:18,lineHeight:'26px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
         {title}
       </span>
-      {trailingLabel ? (
+      {hideAction ? null : trailingLabel ? (
         <button onClick={onTrailing} style={{height:48,padding:'0 var(--spacing-xl)',border:'none',background:'none',cursor:'pointer',color:'var(--color-primary)',fontSize:16,lineHeight:'24px',fontWeight:500,fontFamily:'inherit',flexShrink:0,WebkitTapHighlightColor:'transparent'}}>
           {trailingLabel}
         </button>
       ) : (
-        <IconBtn sym={actionIcon??(isRoot ? 'settings' : 'more_vert')} label={isRoot ? '설정' : '더 보기'} onPress={onAction}/>
+        <IconBtn sym={actionIcon??(isRoot ? 'settings' : 'more_vert')} label={actionLabel??(isRoot ? '설정' : '더 보기')} onPress={onAction}/>
       )}
     </div>
   );
