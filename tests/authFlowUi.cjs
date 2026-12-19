@@ -196,6 +196,7 @@ function setInput(el, value) {
 }
 async function settle(ms = 30) {await act(async () => {await new Promise(r => setTimeout(r, ms));});}
 async function tap(el) {await act(async () => {click(el);}); await settle();}
+function pwToggles() {return [...document.querySelectorAll('button[data-password-toggle]')];}
 
 let rootEl, reactRoot;
 async function mount() {
@@ -222,6 +223,41 @@ const nowIso = () => new Date().toISOString();
   state.signupUser = {id: 'email-user-1', email: 'jihyun@example.com', created_at: nowIso(), app_metadata: {provider: 'email'}, user_metadata: {}, identities: [{provider: 'email'}]};
   await mount();
   assert.match(text(), /이메일 로그인/, '로그인 화면');
+
+  // 로그인 비밀번호 칸: 기본 가림(type=password) + 우측 눈 버튼으로 보기/숨기기 토글
+  const loginPw = () => document.querySelector('input[autocomplete="current-password"]');
+  const loginPwWrap = loginPw().parentElement;
+  assert.equal(loginPw().type, 'password', '로그인 비밀번호 기본 가림');
+  assert.equal(loginPw().style.paddingRight, '48px', '비밀번호 칸 우측 눈 버튼 자리 paddingRight 48px');
+  assert.equal(loginPw().style.paddingLeft, '16px', '비밀번호 칸 좌측 패딩 유지 16px');
+  assert.equal(loginPwWrap.style.minHeight, '56px', '로그인 FloatInput minHeight 56 유지');
+  assert.equal(loginPwWrap.style.height, '56px', '로그인 FloatInput 높이 56 유지');
+  assert.equal(loginPwWrap.style.flexShrink, '0', '로그인 FloatInput flexShrink 0 유지');
+  assert.equal(pwToggles().length, 1, '로그인 화면 눈 버튼 1개');
+  let loginToggle = byLabel('비밀번호 보기');
+  assert.ok(loginToggle, '눈 토글 버튼(aria-label=비밀번호 보기)');
+  assert.equal(loginToggle.getAttribute('type'), 'button', '폼 submit 방지 type=button');
+  assert.equal(loginToggle.getAttribute('aria-pressed'), 'false', '기본 가림 상태 aria-pressed=false');
+  assert.equal(loginToggle.style.width, '48px', '눈 버튼 터치 폭 48px');
+  assert.equal(loginToggle.style.height, '54px', '눈 버튼 터치 높이 54px');
+  assert.equal((loginToggle.textContent || '').trim(), 'visibility', '가림 상태 visibility 아이콘');
+  await tap(loginToggle);
+  assert.equal(loginPw().type, 'text', '눈 버튼 클릭 시 type=text 전환');
+  loginToggle = byLabel('비밀번호 숨기기');
+  assert.ok(loginToggle, '보기 상태 aria-label=비밀번호 숨기기');
+  assert.equal(loginToggle.getAttribute('aria-pressed'), 'true', '보기 상태 aria-pressed=true');
+  assert.equal((loginToggle.textContent || '').trim(), 'visibility_off', '보기 상태 visibility_off 아이콘');
+  await act(async () => {setInput(loginPw(), 'secret12');}); await settle();
+  assert.equal(loginPw().value, 'secret12', '보기 상태에서 입력값 유지');
+  await tap(loginToggle);
+  assert.equal(loginPw().type, 'password', '다시 누르면 type=password 복귀');
+  assert.equal(byLabel('비밀번호 보기').getAttribute('aria-pressed'), 'false', '재클릭 시 aria-pressed=false');
+  assert.equal((byLabel('비밀번호 보기').textContent || '').trim(), 'visibility', '재클릭 시 visibility 아이콘');
+  assert.equal(loginPw().value, 'secret12', '숨김 전환에도 입력값 유지');
+  assert.equal(loginPw().style.paddingRight, '48px', '값이 있어도 우측 패딩 48px 유지');
+  assert.equal(loginPwWrap.style.minHeight, '56px', '토글 후에도 minHeight 56 유지');
+  // 이메일 칸 등 비밀번호가 아닌 칸에는 눈 버튼이 없다
+  assert.equal(document.querySelector('input[autocomplete="email"]').parentElement.querySelectorAll('button').length, 0, '이메일 칸에는 눈 버튼 없음');
 
   await tap(byText('회원가입'));
   assert.match(text(), /이용 약관 동의/, '약관 화면');
@@ -279,6 +315,28 @@ const nowIso = () => new Date().toISOString();
   const pwInputs = () => [...document.querySelectorAll('input[autocomplete="new-password"]')];
   assert.ok(nickInput() && userInput() && emailInput() && pwInputs().length === 2, '닉네임·아이디·이메일·비밀번호·비밀번호 재입력 칸 존재');
   assert.ok(byText('중복 확인'), '아이디 중복 확인 버튼');
+
+  // 회원가입 비밀번호·재입력: 둘 다 기본 가림 + 각자 독립적인 눈 토글
+  assert.deepEqual(pwInputs().map(i => i.type), ['password', 'password'], '회원가입 비밀번호 두 칸 기본 가림');
+  assert.ok(pwInputs().every(i => i.style.paddingRight === '48px'), '두 비밀번호 칸 모두 paddingRight 48px');
+  assert.ok(pwInputs().every(i => i.parentElement.style.minHeight === '56px' && i.parentElement.style.flexShrink === '0'), '두 비밀번호 칸 래퍼 minHeight 56·flexShrink 0');
+  assert.equal(pwToggles().length, 2, '회원가입 눈 버튼 2개');
+  assert.deepEqual(pwToggles().map(b => b.getAttribute('aria-label')), ['비밀번호 보기', '비밀번호 보기']);
+  assert.deepEqual(pwToggles().map(b => b.getAttribute('aria-pressed')), ['false', 'false']);
+  assert.ok(pwToggles().every(b => b.getAttribute('type') === 'button'), '회원가입 눈 버튼 모두 type=button');
+  await tap(pwToggles()[0]);
+  assert.equal(pwInputs()[0].type, 'text', '비밀번호 칸 눈 클릭 시 보임');
+  assert.equal(pwInputs()[1].type, 'password', '재입력 칸은 가림 유지(독립 토글)');
+  assert.equal(pwToggles()[0].getAttribute('aria-label'), '비밀번호 숨기기');
+  assert.equal(pwToggles()[1].getAttribute('aria-label'), '비밀번호 보기');
+  await tap(pwToggles()[0]);
+  assert.equal(pwInputs()[0].type, 'password', '비밀번호 칸 재클릭 시 가림 복귀');
+  await tap(pwToggles()[1]);
+  assert.equal(pwInputs()[1].type, 'text', '재입력 칸 눈 클릭 시 보임');
+  assert.equal(pwInputs()[0].type, 'password', '비밀번호 칸은 가림 유지');
+  await tap(pwToggles()[1]);
+  assert.equal(pwInputs()[1].type, 'password', '재입력 칸 재클릭 시 가림 복귀');
+  assert.equal(pwToggles().length, 2, '토글 후 눈 버튼 수 유지');
 
   // 빈 제출 → 닉네임 오류
   await tap(byText('다음'));
@@ -370,6 +428,19 @@ const nowIso = () => new Date().toISOString();
   await tap(byText('다음'));
   assert.match(text(), /가입 정보 입력/, '구글 추가 정보 화면');
   assert.match(text(), /jihyun\.kim@example\.com/);
+  // 구글 추가 가입 화면도 비밀번호·재입력 두 칸 기본 가림 + 눈 토글
+  assert.equal(pwToggles().length, 2, 'GoogleSignupView 눈 버튼 2개');
+  assert.deepEqual(pwInputs().map(i => i.type), ['password', 'password'], '구글 가입 비밀번호 두 칸 기본 가림');
+  assert.ok(pwInputs().every(i => i.style.paddingRight === '48px'), '구글 가입 비밀번호 칸 paddingRight 48px');
+  await tap(pwToggles()[0]);
+  assert.equal(pwInputs()[0].type, 'text', '구글 가입 비밀번호 칸 보임');
+  assert.equal(pwInputs()[1].type, 'password', '구글 가입 재입력 칸 가림 유지');
+  await tap(pwToggles()[0]);
+  assert.equal(pwInputs()[0].type, 'password', '구글 가입 비밀번호 칸 재클릭 시 가림 복귀');
+  await tap(pwToggles()[1]);
+  assert.equal(pwInputs()[1].type, 'text', '구글 가입 재입력 칸 보임');
+  await tap(pwToggles()[1]);
+  assert.equal(pwInputs()[1].type, 'password', '구글 가입 재입력 칸 재클릭 시 가림 복귀');
   assert.equal(document.querySelector('input[autocomplete="nickname"]').value, '김지현', '구글 이름으로 닉네임 미리 채움');
   assert.equal(document.querySelector('input[autocomplete="username"]').value, 'jihyunkim', '이메일 앞부분으로 아이디 후보 제안');
   // 구글 추가 가입 화면도 FloatInput 래퍼가 찌그러지지 않게 flexShrink:0·minHeight:56 (이메일 가입과 동일 구조)
@@ -460,6 +531,13 @@ const nowIso = () => new Date().toISOString();
   assert.match(text(), /이메일 로그인/);
   await tap(byText('아이디 찾기 · 비밀번호 찾기'));
   assert.match(text(), /아이디·비밀번호를 잊으셨나요/, 'ForgotView');
+  // ForgotView는 이메일만 입력받고(재설정 링크 전송) 비밀번호 입력칸·눈 버튼이 없다
+  assert.equal(document.querySelectorAll('input[type="password"], input[autocomplete="new-password"], input[autocomplete="current-password"]').length, 0, 'ForgotView에 비밀번호 입력칸 없음');
+  assert.equal(pwToggles().length, 0, 'ForgotView에 눈 버튼 없음');
+  await tap(byText('비밀번호 찾기'));
+  assert.equal(document.querySelectorAll('input[type="password"]').length, 0, '비밀번호 찾기 탭도 이메일 입력만');
+  assert.equal(pwToggles().length, 0, '비밀번호 찾기 탭에도 눈 버튼 없음');
+  await tap(allByText('아이디 찾기')[0]);
   assert.equal(allByText('아이디 찾기').length, 2, '탭 + 제출 버튼');
   // 탭(첫 번째 버튼)과 제출 버튼(마지막 버튼) 구분
   assert.equal(allByText('비밀번호 찾기').length, 1, '비밀번호 찾기 탭 버튼 1개');
@@ -671,6 +749,6 @@ const nowIso = () => new Date().toISOString();
   assert.equal(goLoginBtn.style.lineHeight, '22px', '회원가입 하단 로그인 버튼 줄 높이 일치');
   await unmount();
 
-  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드, 가입 레이아웃(입력칸 flexShrink:0·하단 링크 수직 정렬)');
+  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 비밀번호 칸 기본 가림(type=password)·눈 버튼(visibility/visibility_off·aria-label·aria-pressed·48×54px·paddingRight 48px) 보기/숨기기 토글(로그인·회원가입·구글 가입), 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드, 가입 레이아웃(입력칸 flexShrink:0·하단 링크 수직 정렬)');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});

@@ -249,14 +249,26 @@ const ONBOARDING=[
 // ── Floating label input ───────────────────────────────────────
 function FloatInput({label,hint,type,value,onChange,autoComplete}:{label:string;hint?:string;type:string;value:string;onChange:(v:string)=>void;autoComplete?:string}){
   const hasVal=value.length>0;
+  const isPassword=type==='password';
+  // 비밀번호 칸은 기본 가림(type=password) → 눈 버튼을 누를 때만 글자로 보인다.
+  const [visible,setVisible]=useState(false);
+  const inputType=isPassword?(visible?'text':'password'):type;
   return(
     <div style={{position:'relative',width:'100%',height:56,minHeight:56,flexShrink:0,borderRadius:4,border:'1px solid #909090',boxSizing:'border-box'}}>
       <label style={{position:'absolute',left:16,top:hasVal?7:18,fontSize:hasVal?12:16,lineHeight:hasVal?'16px':'20px',color:'#909090',transition:'all .15s',pointerEvents:'none',fontFamily:'inherit'}}>
         {hasVal?label:(hint||label)}
       </label>
-      <input type={type} value={value} autoComplete={autoComplete}
+      <input type={inputType} value={value} autoComplete={autoComplete}
         onChange={e=>{onChange(e.target.value);}}
-        style={{position:'absolute',left:0,top:0,width:'100%',height:'100%',border:'none',background:'transparent',padding:hasVal?'22px 16px 6px':'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'}}/>
+        style={{position:'absolute',left:0,top:0,width:'100%',height:'100%',border:'none',background:'transparent',paddingTop:hasVal?22:0,paddingRight:isPassword?48:16,paddingBottom:hasVal?6:0,paddingLeft:16,fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'}}/>
+      {isPassword&&(
+        <button type="button" data-password-toggle=""
+          aria-label={visible?'비밀번호 숨기기':'비밀번호 보기'} aria-pressed={visible}
+          onClick={()=>setVisible(v=>!v)}
+          style={{position:'absolute',right:2,top:0,width:48,height:54,minWidth:44,minHeight:44,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer',padding:0,borderRadius:4}}>
+          {sym(visible?'visibility_off':'visibility',24)}
+        </button>
+      )}
     </div>
   );
 }
