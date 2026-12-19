@@ -372,6 +372,15 @@ const nowIso = () => new Date().toISOString();
   assert.match(text(), /jihyun\.kim@example\.com/);
   assert.equal(document.querySelector('input[autocomplete="nickname"]').value, '김지현', '구글 이름으로 닉네임 미리 채움');
   assert.equal(document.querySelector('input[autocomplete="username"]').value, 'jihyunkim', '이메일 앞부분으로 아이디 후보 제안');
+  // 구글 추가 가입 화면도 FloatInput 래퍼가 찌그러지지 않게 flexShrink:0·minHeight:56 (이메일 가입과 동일 구조)
+  const googleWraps = [...document.querySelectorAll('input[autocomplete]')].map(i => i.parentElement);
+  assert.ok(googleWraps.length >= 4, '구글 가입 화면 입력칸 4개 이상');
+  for (const wrap of googleWraps) {
+    assert.equal(wrap.style.flexShrink, '0', 'GoogleSignupView FloatInput 래퍼 flexShrink:0');
+    assert.equal(wrap.style.height, '56px', 'GoogleSignupView FloatInput 높이 56px');
+    assert.equal(wrap.style.minHeight, '56px', 'GoogleSignupView FloatInput minHeight 56px');
+  }
+  assert.ok(googleWraps[0].closest('div[style*="overflow-y"]'), 'GoogleSignupView 입력 영역 스크롤 가능(overflowY:auto)');
   // 비밀번호 불일치 검증
   await act(async () => {setInput(pwInputs()[0], 'googlepass1');}); await settle();
   await act(async () => {setInput(pwInputs()[1], 'googlepass2');}); await settle();
