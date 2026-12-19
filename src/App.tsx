@@ -13,6 +13,8 @@ import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
+import {parseNewMedications,formatMedicationEntry,parseMedicationEntry,isMedNameInCard,appendMedicationNote,MED_FREQ_LABEL} from './lib/medication';
+import type {MedSuggestion,MedFrequency} from './lib/medication';
 import {uploadPhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
 import type {PolicyDocType} from './lib/policies';
@@ -110,6 +112,29 @@ const friendlyChatError=(raw:string)=>{
   return '잠시 오류가 생겨 정리를 완료하지 못했어요. 다시 시도해 보시겠어요?';
 };
 const CAT_COLORS:Record<string,string>={'일상·증상':'var(--color-category-internal)','여성 건강':'var(--color-category-gynecology)','치과·교정':'var(--color-category-dental)','검사·치료':'var(--color-category-thyroid)'};
+// 카테고리 목록 기본값·기기 저장 키 — 바텀시트에서 순서 변경·추가·삭제한 목록을 새로고침 뒤에도 유지한다.
+const CAT_STORAGE_KEY='healstory.categories';
+const DEFAULT_CAT_LIST:{name:string,color:string}[]=[
+  {name:'일상·증상',color:'var(--color-category-internal)'},
+  {name:'여성 건강',color:'var(--color-category-gynecology)'},
+  {name:'치과·교정',color:'var(--color-category-dental)'},
+  {name:'검사·치료',color:'var(--color-category-thyroid)'},
+];
+function loadCatList():{name:string,color:string}[]{
+  try{
+    const raw=localStorage.getItem(CAT_STORAGE_KEY);
+    if(raw){
+      const parsed=JSON.parse(raw);
+      if(Array.isArray(parsed)){
+        const cleaned=parsed
+          .filter((c:any)=>c&&typeof c.name==='string'&&c.name.trim())
+          .map((c:any)=>({name:String(c.name).trim(),color:typeof c.color==='string'&&c.color.trim()?c.color:'#E8956D'}));
+        if(cleaned.length)return cleaned;
+      }
+    }
+  }catch{}
+  return DEFAULT_CAT_LIST;
+}
 
 const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.ReactNode=>(
   <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none',color,flexShrink:0}}>
@@ -299,19 +324,18 @@ export default function App(){
   const [calCatExpanded,setCalCatExpanded]=useState(false);
 
   // Category management sheet
-  const DEFAULT_CAT_LIST=[
-    {name:'일상·증상',color:'var(--color-category-internal)'},
-    {name:'여성 건강',color:'var(--color-category-gynecology)'},
-    {name:'치과·교정',color:'var(--color-category-dental)'},
-    {name:'검사·치료',color:'var(--color-category-thyroid)'},
-  ];
-  const [catList,setCatList]=useState<{name:string,color:string}[]>(DEFAULT_CAT_LIST);
+  const [catList,setCatList]=useState<{name:string,color:string}[]>(loadCatList);
+  // localStorage 복원·저장은 새로고침 뒤에도 순서·삭제·추가를 유지한다.
+  useEffect(()=>{try{localStorage.setItem(CAT_STORAGE_KEY,JSON.stringify(catList));}catch{}}, [catList]);
   const [showCatSheet,setShowCatSheet]=useState(false);
   const [showAddCat,setShowAddCat]=useState(false);
   const [addCatName,setAddCatName]=useState('');
   const [addCatColor,setAddCatColor]=useState('#E8956D');
   const [addCatError,setAddCatError]=useState('');
   const [dragCatIdx,setDragCatIdx]=useState<number|null>(null);
+  // 포인터/터치 드래그 상태 — CatSheet는 훅을 쓰지 않고 렌더하는 함수라 App 쪽 ref를 공유한다.
+  const catRowRefs=useRef<(HTMLDivElement|null)[]>([]);
+  const dragCatRef=useRef<{idx:number;pointerId:number|null;timer:ReturnType<typeof setTimeout>|null;dragging:boolean;startY:number;docUp?:()=>void}|null>(null);
 
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
@@ -386,7 +410,8 @@ export default function App(){
   const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
   // 건강카드 온보딩 1차 추출분 — 2차 답변과 합쳐 최종 카드로 만든다.
   const [hcPartial,setHcPartial]=useState<HealthCard|null>(null);
-  const [newMedSuggestion,setNewMedSuggestion]=useState<string[]>([]);
+  // 이번 기록 미리보기에서 추출된 복용약 — [{name, frequency:'routine'|'occasional'}]. (구버전 문자열 배열 응답도 parseNewMedications가 호환)
+  const [newMedSuggestion,setNewMedSuggestion]=useState<MedSuggestion[]>([]);
   const [chatInput,setChatInput]=useState('');
   const [chatMessages,setChatMessages]=useState<ChatMessage[]>([]);
   const [chatExtracted,setChatExtracted]=useState<ExtractedRecord|null>(null);
@@ -802,6 +827,7 @@ export default function App(){
     setChatStep('greeting');
     setDraft(null);
     setBatchDrafts([]);
+    setNewMedSuggestion([]);
     setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
       const ctx={
@@ -851,13 +877,15 @@ export default function App(){
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
       if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body||examContext)){
-        // 새 약 중 건강카드에 없는 것만 필터
-        const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
-        setNewMedSuggestion(newMeds);
+        // 복용약 추출분 — 신규 {name, frequency} 객체·구버전 문자열 배열 모두 호환하고, 카드에 이미 있는 약은 UI에서 숨긴다.
+        const extractedMeds=parseNewMedications(res.new_medications);
+        setNewMedSuggestion(extractedMeds);
+        // 기록 body 에 복용약 정보가 빠져 있으면 "[복용약] ..." 줄을 함께 남긴다.
+        const extractedBody=appendMedicationNote(res.extracted.body||'', extractedMeds);
         // 추출 완료 — preview 단계로
         const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
         const item:RecordItem=examContext
-          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:res.extracted.body,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
+          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
           :{
             id:crypto.randomUUID(),
             date:safe.date,
@@ -865,7 +893,7 @@ export default function App(){
             category:res.extracted.category||'일상·증상',
             title:res.extracted.title||'',
             hospital:res.extracted.hospital||'',
-            body:res.extracted.body||'',
+            body:extractedBody,
             original:text.trim(),
             cost:costValue(res.extracted.cost),
             planned:res.extracted.planned??false,
@@ -948,14 +976,17 @@ export default function App(){
       return;
     }
     if(!draft)return;
-    const wasExam=!!examContext&&draft.id===examContext.id;
-    if(saveRecord(draft)){
+    // 저장 직전 한 번 더 — 복용약 빈도를 미리보기에서 바꿨거나 body 에 빠졌으면 "[복용약] ..." 줄을 반영한다.
+    const finalDraft=newMedSuggestion.length?{...draft,body:appendMedicationNote(draft.body,newMedSuggestion)}:draft;
+    const wasExam=!!examContext&&finalDraft.id===examContext.id;
+    if(saveRecord(finalDraft)){
       setChatOpen(false);
       setExamContext(null);
+      setNewMedSuggestion([]);
       setSnackbar(wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!');
-      if(draft.date){
-        setCalDate(draft.date);setHomeDate(draft.date);
-        const[y,m,dayNum]=draft.date.split('-').map(Number);
+      if(finalDraft.date){
+        setCalDate(finalDraft.date);setHomeDate(finalDraft.date);
+        const[y,m,dayNum]=finalDraft.date.split('-').map(Number);
         setMonth(new Date(y,m-1,1));
         const targetSun=new Date(y,m-1,dayNum);
         targetSun.setDate(targetSun.getDate()-targetSun.getDay());
@@ -1593,6 +1624,16 @@ export default function App(){
                         <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
                           {items.map((it,ii)=>{
                             const parsed=label==='알레르기'?parseAllergyEntry(it):null;
+                            const med=label==='현재 복용 중인 약'?parseMedicationEntry(it):null;
+                            if(med){
+                              const isRoutine=med.tag==='routine';
+                              return (
+                                <span key={ii} data-med-chip={med.tag||'none'} style={{display:'inline-flex',alignItems:'center',gap:6,padding:med.tag?'4px 12px 4px 4px':'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
+                                  {med.label&&<span data-med-badge={med.tag} style={{padding:'2px 8px',borderRadius:9999,fontSize:12,lineHeight:'18px',fontWeight:700,backgroundColor:isRoutine?'var(--color-primary)':'var(--color-surface-container)',color:isRoutine?'#fff':'var(--color-on-surface-variant)',border:isRoutine?'none':'1px solid var(--color-outline-variant)'}}>[{med.label}]</span>}
+                                  {med.name}
+                                </span>
+                              );
+                            }
                             return (
                               <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
                                 {parsed?.tag&&<span style={{fontWeight:700,marginRight:4}}>[{parsed.tag}]</span>}{parsed?.tag?parsed.name:it}
@@ -1687,16 +1728,21 @@ export default function App(){
       <HcHeader glyph={glyph} section={label} status={healthCard[field].length?`${healthCard[field].length}개`:'없음'}/>
       {healthCard[field].length>0&&(
         <div style={{display:'flex',flexDirection:'column',gap:8}}>
-          {healthCard[field].map((item:string,i:number)=>(
-            <div key={i} style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface-container)',borderRadius:10,padding:'8px 12px'}}>
-              <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{item}</span>
-              <button onClick={()=>removeHcItem(field,i)}
-                aria-label={`${item} 삭제`}
-                style={{border:'none',background:'none',cursor:'pointer',padding:4,display:'flex',alignItems:'center',WebkitTapHighlightColor:'transparent'}}>
-                {sym('close',18,'var(--color-on-surface-muted)')}
-              </button>
-            </div>
-          ))}
+          {healthCard[field].map((item:string,i:number)=>{
+            const med=field==='medications'?parseMedicationEntry(item):null;
+            const isRoutine=med?.tag==='routine';
+            return (
+              <div key={i} style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface-container)',borderRadius:10,padding:'8px 12px'}}>
+                {med?.label&&<span data-med-badge={med.tag} style={{flexShrink:0,padding:'2px 8px',borderRadius:9999,fontSize:12,lineHeight:'18px',fontWeight:700,backgroundColor:isRoutine?'var(--color-primary)':'var(--color-surface)',color:isRoutine?'#fff':'var(--color-on-surface-variant)',border:isRoutine?'none':'1px solid var(--color-outline-variant)'}}>[{med.label}]</span>}
+                <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{med?med.name:item}</span>
+                <button onClick={()=>removeHcItem(field,i)}
+                  aria-label={`${item} 삭제`}
+                  style={{border:'none',background:'none',cursor:'pointer',padding:4,display:'flex',alignItems:'center',WebkitTapHighlightColor:'transparent'}}>
+                  {sym('close',18,'var(--color-on-surface-muted)')}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
       {field==='allergies'&&(
@@ -2194,7 +2240,7 @@ export default function App(){
                 <div style={{padding:'12px 16px',display:'flex',gap:12,alignItems:'flex-start'}}>
                   <span style={{fontSize:13,fontWeight:500,color:'var(--color-on-surface-muted)',width:84,flexShrink:0,paddingTop:2}}>{label}</span>
                   <span style={{fontSize:15,lineHeight:'22px',color:items.length?'var(--color-on-surface)':'var(--color-on-surface-muted)'}}>
-                    {items.length?items.join(', '):'없음'}
+                    {items.length?(label==='복용 중인 약'?items.map(parseMedicationEntry).map(m=>m.label?`[${m.label}] ${m.name}`:m.name).join(', '):items.join(', ')):'없음'}
                   </span>
                 </div>
               </div>
@@ -2231,34 +2277,58 @@ export default function App(){
             </div>
           )}
 
-          {/* 새 복용약 건강카드 추가 제안 */}
-          {newMedSuggestion.length>0&&(
-            <div style={{backgroundColor:'var(--color-primary-container)',borderRadius:12,padding:16,display:'flex',flexDirection:'column',gap:10}}>
-              <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-primary-container)'}}>
-                복용약 카드에 추가할까요?
-              </span>
-              <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-                {newMedSuggestion.map(med=>(
-                  <div key={med} style={{display:'flex',alignItems:'center',gap:6,backgroundColor:'var(--color-surface)',borderRadius:9999,padding:'4px 12px'}}>
-                    <span style={{fontSize:14,color:'var(--color-on-surface)'}}>{med}</span>
-                    <button onClick={()=>{
-                      const updated={...healthCard,medications:[...healthCard.medications,med]};
-                      setHealthCard(updated);
-                      upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
-                      setNewMedSuggestion(p=>p.filter(m=>m!==med));
-                      setSnackbar(`${med}을(를) 복용약에 추가했어요.`);
-                    }} style={{border:'none',background:'none',cursor:'pointer',padding:0,display:'flex'}}>
-                      {sym('add',16,'var(--color-primary)')}
-                    </button>
-                  </div>
-                ))}
+          {/* 새 복용약 건강카드 추가 제안 — 배지를 탭해 [루틴] ↔ [간헐]을 바꾸고 '추가'로 건강카드에 저장 */}
+          {(()=>{
+            const visibleMeds=newMedSuggestion.map((m,i)=>({...m,idx:i})).filter(m=>!isMedNameInCard(m.name,healthCard.medications));
+            if(!visibleMeds.length)return null;
+            return(
+              <div data-med-suggestion-box style={{backgroundColor:'var(--color-primary-container)',borderRadius:12,padding:16,display:'flex',flexDirection:'column',gap:10}}>
+                <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-primary-container)'}}>
+                  복용약 카드에 추가할까요?
+                </span>
+                <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                  {visibleMeds.map(med=>{
+                    const active=med.frequency==='routine';
+                    return(
+                      <div key={med.name} data-med-suggestion={med.name}
+                        style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface)',borderRadius:12,padding:'6px 8px 6px 12px'}}>
+                        <button type="button" data-med-freq={med.frequency}
+                          aria-label={`${med.name} 복용 유형 ${MED_FREQ_LABEL[med.frequency]}, 눌러서 변경`}
+                          onClick={()=>{
+                            const nextFreq:MedFrequency=med.frequency==='routine'?'occasional':'routine';
+                            const next=newMedSuggestion.map((m,i)=>i===med.idx?{...m,frequency:nextFreq}:m);
+                            setNewMedSuggestion(next);
+                            setDraft(d=>d?{...d,body:appendMedicationNote(d.body,next)}:d);
+                          }}
+                          style={{border:'none',cursor:'pointer',borderRadius:8,padding:'4px 8px',fontSize:13,fontWeight:700,fontFamily:'inherit',flexShrink:0,
+                            backgroundColor:active?'var(--color-primary)':'var(--color-surface-container)',
+                            color:active?'#fff':'var(--color-on-surface-variant)'}}>
+                          [{MED_FREQ_LABEL[med.frequency]}]
+                        </button>
+                        <span style={{flex:1,minWidth:0,fontSize:14,color:'var(--color-on-surface)'}}>{med.name}</span>
+                        <button type="button" aria-label={`${med.name} 복용약에 추가`}
+                          onClick={()=>{
+                            if(!isMedNameInCard(med.name,healthCard.medications)){
+                              const updated={...healthCard,medications:[...healthCard.medications,formatMedicationEntry(med)]};
+                              setHealthCard(updated);
+                              upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
+                            }
+                            setSnackbar(`[${MED_FREQ_LABEL[med.frequency]}] ${med.name}을(를) 복용약에 추가했어요.`);
+                          }}
+                          style={{border:'none',background:'none',cursor:'pointer',padding:'4px 6px',display:'flex',alignItems:'center',gap:2,color:'var(--color-primary)',fontSize:14,fontWeight:600,fontFamily:'inherit',flexShrink:0}}>
+                          추가{sym('add',16,'var(--color-primary)')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button onClick={()=>setNewMedSuggestion([])}
+                  style={{alignSelf:'flex-start',border:'none',background:'none',cursor:'pointer',fontSize:13,color:'var(--color-on-surface-muted)',fontFamily:'inherit',padding:0}}>
+                  괜찮아요
+                </button>
               </div>
-              <button onClick={()=>setNewMedSuggestion([])}
-                style={{alignSelf:'flex-start',border:'none',background:'none',cursor:'pointer',fontSize:13,color:'var(--color-on-surface-muted)',fontFamily:'inherit',padding:0}}>
-                괜찮아요
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           <RecordReviewActions
             onCancel={()=>{
@@ -3169,6 +3239,66 @@ export default function App(){
   const symS=(g:string,size=20,color='var(--color-on-surface-variant)')=>(
     <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none' as const,color,flexShrink:0}}>{g}</span>
   );
+  // ── 카테고리 삭제·포인터/터치 드래그 순서 이동 ──────────────
+  const deleteCat=(name:string)=>{
+    if(catList.length<=1){setSnackbar('카테고리는 최소 1개는 남겨 두어야 해요.');return;}
+    const target=catList.find(c=>c.name===name);
+    if(!target)return;
+    setCatList(l=>l.filter(c=>c.name!==name));
+    if(calCat===name)setCalCat('전체');
+    finishCatDrag();
+    setSnackbar(`"${target.name}" 카테고리를 삭제했어요.`);
+  };
+  const swapCatList=(from:number,to:number)=>{
+    setCatList(l=>{
+      if(from===to||from<0||to<0||from>=l.length||to>=l.length)return l;
+      const next=[...l];
+      const [moved]=next.splice(from,1);
+      next.splice(to,0,moved);
+      return next;
+    });
+  };
+  const finishCatDrag=()=>{
+    const st=dragCatRef.current;
+    if(st?.timer)clearTimeout(st.timer);
+    if(st?.docUp)st.docUp();
+    dragCatRef.current=null;
+    setDragCatIdx(null);
+  };
+  // 포인터 이벤트 하나로 PC 마우스 드래그와 모바일 터치를 함께 처리한다.
+  // - 우측 drag_indicator 핸들은 즉시 드래그, 행을 꾸욱 눌러도(250ms 롱프레스) 드래그 시작.
+  const startCatPointer=(i:number,e:React.PointerEvent,immediate:boolean)=>{
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    if(dragCatRef.current)finishCatDrag();
+    try{(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);}catch{}
+    const st:{idx:number;pointerId:number|null;timer:ReturnType<typeof setTimeout>|null;dragging:boolean;startY:number;docUp?:()=>void}={idx:i,pointerId:e.pointerId??null,timer:null,dragging:immediate,startY:e.clientY};
+    const docUp=()=>{if(dragCatRef.current===st)finishCatDrag();};
+    document.addEventListener('pointerup',docUp);
+    document.addEventListener('pointercancel',docUp);
+    st.docUp=()=>{document.removeEventListener('pointerup',docUp);document.removeEventListener('pointercancel',docUp);};
+    dragCatRef.current=st;
+    if(immediate){
+      setDragCatIdx(i);
+    }else{
+      st.timer=setTimeout(()=>{if(dragCatRef.current===st){st.dragging=true;st.timer=null;setDragCatIdx(st.idx);}},250);
+    }
+  };
+  const moveCatPointer=(e:React.PointerEvent)=>{
+    const st=dragCatRef.current;
+    if(!st||!st.dragging)return;
+    if(st.pointerId!==null&&e.pointerId!==undefined&&e.pointerId!==st.pointerId)return;
+    const idx=st.idx;
+    const rows=catRowRefs.current;
+    const nextRect=idx<rows.length-1?rows[idx+1]?.getBoundingClientRect():null;
+    const prevRect=idx>0?rows[idx-1]?.getBoundingClientRect():null;
+    // 움직임 한 번에 한 칸씩 이웃 행의 중심선을 넘은 만큼 자리를 바꾼다.
+    if(nextRect&&e.clientY>nextRect.top+nextRect.height/2){
+      swapCatList(idx,idx+1);st.idx=idx+1;setDragCatIdx(idx+1);
+    }else if(prevRect&&e.clientY<prevRect.top+prevRect.height/2){
+      swapCatList(idx,idx-1);st.idx=idx-1;setDragCatIdx(idx-1);
+    }
+  };
+  const closeCatSheet=()=>{finishCatDrag();setShowCatSheet(false);setShowAddCat(false);};
   const CatSheet=()=>{
     const handleAddCat=()=>{
       const name=addCatName.trim();
@@ -3181,40 +3311,55 @@ export default function App(){
     const sheetBase:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:430,backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
     return(
       <>
-        <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'rgba(0,0,0,0.4)'}} onClick={()=>{setShowCatSheet(false);setShowAddCat(false);}}/>
+        <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'rgba(0,0,0,0.4)'}} onClick={closeCatSheet}/>
         {/* Main sheet */}
         {!showAddCat&&(
-          <div style={{...sheetBase,zIndex:51}}>
+          <div style={{...sheetBase,zIndex:51}} data-cat-sheet>
             <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0'}}>
               <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
             </div>
             <div style={{display:'flex',alignItems:'center',padding:'8px 16px 0',height:56}}>
               <span style={{flex:1,fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>카테고리</span>
-              <button onClick={()=>setShowCatSheet(false)} style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
+              <button onClick={closeCatSheet} aria-label="카테고리 닫기" style={{width:40,height:40,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
                 {symS('close',24,'var(--color-on-surface-variant)')}
               </button>
             </div>
-            <div style={{fontSize:13,color:'var(--color-on-surface-muted)',padding:'0 16px 8px'}}>본인의 순서를 관리해요</div>
+            <div style={{fontSize:13,color:'var(--color-on-surface-muted)',padding:'0 16px 8px'}}>카테고리를 추가하고 순서를 바꿀 수 있어요</div>
             <div>
-              {catList.map((cat,i)=>(
-                <div key={cat.name} draggable
-                  onDragStart={()=>setDragCatIdx(i)}
-                  onDragOver={e=>e.preventDefault()}
-                  onDrop={()=>{
-                    if(dragCatIdx===null||dragCatIdx===i)return;
-                    const next=[...catList];
-                    const [removed]=next.splice(dragCatIdx,1);
-                    next.splice(i,0,removed);
-                    setCatList(next);
-                    setDragCatIdx(null);
-                    if(calCat===removed.name)setCalCat('전체');
-                  }}
-                  style={{display:'flex',alignItems:'center',gap:12,padding:'14px 16px',borderTop:'1px solid var(--color-surface-container)',cursor:'grab'}}>
+              {catList.map((cat,i)=>{
+                const dragging=dragCatIdx===i;
+                return(
+                <div key={cat.name} data-cat-row={cat.name} data-cat-index={i} data-dragging={dragging?'true':'false'}
+                  ref={el=>{catRowRefs.current[i]=el;}}
+                  onPointerDown={e=>startCatPointer(i,e,false)}
+                  onPointerMove={moveCatPointer}
+                  onPointerUp={finishCatDrag}
+                  onPointerCancel={finishCatDrag}
+                  onContextMenu={e=>e.preventDefault()}
+                  style={{position:'relative',display:'flex',alignItems:'center',gap:6,padding:'4px 4px 4px 16px',borderTop:'1px solid var(--color-surface-container)',
+                    cursor:dragging?'grabbing':'grab',userSelect:'none',WebkitUserSelect:'none',touchAction:'none',
+                    backgroundColor:dragging?'var(--color-primary-container)':'transparent',
+                    boxShadow:dragging?'0 6px 18px rgba(0,0,0,0.18)':'none',
+                    transform:dragging?'scale(1.02) translateY(-2px)':'none',
+                    borderRadius:dragging?12:0,zIndex:dragging?2:undefined,
+                    transition:dragging?'box-shadow .12s, transform .12s, background-color .12s':'none'}}>
                   <span style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:cat.color,flexShrink:0}}/>
                   <span style={{flex:1,fontSize:16,fontWeight:500,color:'var(--color-on-surface)'}}>{cat.name}</span>
-                  {symS('drag_indicator',24)}
+                  <button type="button" data-cat-delete={cat.name} aria-label={`${cat.name} 삭제`}
+                    onPointerDown={e=>e.stopPropagation()}
+                    onClick={e=>{e.stopPropagation();deleteCat(cat.name);}}
+                    style={{width:44,height:48,border:'none',background:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,WebkitTapHighlightColor:'transparent',touchAction:'none'}}>
+                    {symS('delete_outline',20,'var(--color-on-surface-muted)')}
+                  </button>
+                  <button type="button" data-drag-handle={cat.name} aria-label={`${cat.name} 순서 이동`}
+                    onPointerDown={e=>{e.stopPropagation();startCatPointer(i,e,true);}}
+                    onClick={e=>e.stopPropagation()}
+                    style={{width:44,height:48,border:'none',background:'none',cursor:dragging?'grabbing':'grab',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,WebkitTapHighlightColor:'transparent',touchAction:'none'}}>
+                    {symS('drag_indicator',24,dragging?'var(--color-primary)':'var(--color-on-surface-variant)')}
+                  </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <button onClick={()=>{setShowAddCat(true);setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');}}
               style={{display:'flex',alignItems:'center',gap:8,width:'100%',padding:'14px 16px',border:'none',background:'none',cursor:'pointer',borderTop:'1px solid var(--color-surface-container)'}}>

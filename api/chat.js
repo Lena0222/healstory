@@ -3,6 +3,76 @@ export const EXAM_KIND_QUESTION = '어떤 검사인지도 알려주시겠어요?
 // 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)
 const EXAM_SPECIFIC_RE = /피\s*검사|혈액\s*검사|채혈|초음파|MRI|MRA|CT|PET|엑스레이|X-?ray|내시경|건강\s*검진|종합\s*검진|종합\s*건강\s*검진|소변\s*검사|요\s*검사|심전도|맘모그래피|유방\s*촬영|조직\s*검사|세포\s*검사|자궁경부|골밀도|폐기능|청력\s*검사|시력\s*검사|혈당\s*검사|콜레스테롤|간기능|신기능|알레르기\s*검사|유전자\s*검사|정밀\s*검사|홀터|Holter/i;
 
+// 복용약 루틴/간헐 빈도 판정 — 프론트(src/lib/medication.ts)와 같은 규칙을 서버 방어용으로도 둔다.
+const MED_OCCASIONAL_RE = /간헐|필요할\s*때|아플\s*때|가끔|단기|일시|두통|진통|타이레놀|아세트아미노펜|부루펜|이부프로펜|감기|항생제|알레르기|소염|진해|지사제|멀미|수면제/;
+const MED_ROUTINE_RE = /루틴|매일|꾸준|장기|상시|정기|혈압|갑상선|당뇨|영양제|피임|유산균|비타민|오메가|철분|호르몬|스타틴|고지혈/;
+const MED_LABEL = { routine: '루틴', occasional: '간헐' };
+
+function normalizeMedFrequency(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (/^(routine|regular|daily|maintenance)$/.test(s) || /루틴|매일|꾸준/.test(s)) return 'routine';
+  if (/^(occasional|prn|as[-_ ]?needed|temporary|short)$/.test(s) || /간헐|필요|가끔|단기/.test(s)) return 'occasional';
+  return null;
+}
+
+function inferMedFrequency(text) {
+  const t = String(text ?? '');
+  if (/\[간헐\]/.test(t)) return 'occasional';
+  if (/\[루틴\]/.test(t)) return 'routine';
+  if (MED_OCCASIONAL_RE.test(t)) return 'occasional';
+  if (MED_ROUTINE_RE.test(t)) return 'routine';
+  return 'routine';
+}
+
+// new_medications 응답을 [{name, frequency}] 로 정규화한다. 문자열·한글 라벨도 호환한다.
+function normalizeNewMedications(raw) {
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' && raw.trim() ? [raw] : []);
+  const out = [];
+  for (const item of list) {
+    let name = '';
+    let freq = null;
+    if (typeof item === 'string') {
+      let s = item.trim();
+      if (!s) continue;
+      const tag = s.match(/^\[(루틴|간헐)\]\s*(.+)$/);
+      const tail = !tag ? s.match(/^(.+?)\s*[\(\[（]\s*(루틴|간헐|routine|occasional)\s*[\)\]）]$/i) : null;
+      if (tag) { freq = tag[1] === '루틴' ? 'routine' : 'occasional'; s = tag[2].trim(); }
+      else if (tail) { name = tail[1].trim(); freq = normalizeMedFrequency(tail[2]); }
+      if (!name) name = s;
+      if (!freq) freq = inferMedFrequency(item);
+    } else if (item && typeof item === 'object') {
+      name = String(item.name ?? item.medication ?? item.med ?? '').trim();
+      if (!name) continue;
+      freq = normalizeMedFrequency(item.frequency ?? item.freq ?? item.type ?? item.kind);
+      if (!freq) freq = inferMedFrequency(`${item.frequency ?? ''} ${name}`);
+    }
+    name = name.replace(/^\[(루틴|간헐)\]\s*/, '').trim();
+    if (!name) continue;
+    if (out.some(m => m.name === name)) continue;
+    out.push({ name, frequency: freq ?? 'routine' });
+  }
+  return out;
+}
+
+// 기록 body 에 복용약 정보가 없으면 "[복용약] 이름(루틴/간헐)" 줄을 덧붙인다(기존 [복용약] 줄은 교체).
+function appendMedicationNote(body, meds) {
+  const base = String(body ?? '').replace(/(^|\n)\s*\[복용약\][^\n]*/g, '').trim();
+  const list = (meds || []).filter(m => m && m.name);
+  if (!list.length) return base;
+  const missing = list.filter(m => !base.includes(m.name));
+  if (!missing.length) return base;
+  const line = `[복용약] ${missing.map(m => `${m.name}(${MED_LABEL[m.frequency] ?? MED_LABEL.routine})`).join(', ')}`;
+  return base ? `${base}\n${line}` : line;
+}
+
+const MED_RULES = `- new_medications: 진료·일정·증상 기록을 말할 때 복용한 약이나 처방받은 약이 언급되면 new_medications 배열에 [{ "name": "약이름", "frequency": "routine" | "occasional" }] 형식으로 빠짐없이 추출한다. 언급이 없으면 [].
+  - 루틴화된 약(매일/꾸준히 먹는 약: 혈압약, 갑상선약, 당뇨약, 매일 먹는 영양제, 장기 처방약) → frequency: "routine" (라벨 "[루틴]")
+  - 간헐적으로 먹는 약(아플 때만/단기/필요 시 먹는 약: 진통제, 두통약, 항생제 3일치, 감기약, 알레르기약) → frequency: "occasional" (라벨 "[간헐]")
+  - 문맥이 분명하면 바로 추출한다: "두통 있어서 타이레놀 먹음" → occasional, "매일 먹는 혈압약 처방받음" → routine.
+  - 사용자가 약을 언급했는데 루틴인지 간헐적인지 문맥으로 전혀 알 수 없으면, 필요하면 한 번 가볍게 묻는다: "말씀하신 약은 매일 드시는 루틴 약인가요, 필요할 때만 드시는 약인가요?"
+  - 일정·기록 자체의 body에도 복용·처방 약 정보를 자연스럽게 포함해 어떤 약과 관련된 기록인지 한눈에 보이게 한다. (예: "혈압약 처방", "두통으로 타이레놀 복용")`;
+
 // 검사·검진 기록인데 구체적인 검사 종류가 빠졌는지 판별한다.
 function isExamKindMissing(item, userText) {
   if (!item || typeof item !== 'object') return false;
@@ -46,9 +116,10 @@ export default async function handler(req, res) {
 - date_note: 날짜 불확실 시 원문 그대로. 확실하면 null.
 - category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
 - title, hospital, body, cost, planned, missing, question, new_medications
+${MED_RULES}
 
 응답 형식 (JSON만):
-{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[]}`;
+{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
 
   const contextBlock = context?.records?.length || context?.healthCard
     ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드: ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
@@ -67,6 +138,7 @@ export default async function handler(req, res) {
 추출 필드(extracted 및 items[] 각 항목 공통):
 - date: YYYY-MM-DD 형식. 모호하면 추정값 제안 (예: "겨울쯤"→해당 연도 12-01). 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로 (예: "2023년 겨울쯤"). 확실하면 null.
+${MED_RULES}
 - category: 반드시 아래 6개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
 - title: 한 줄 제목 (예: "혈압약 처방", "갑상선 초음파 검사", "피검사 예정")
 - hospital: 병원명. 없으면 null.
@@ -84,7 +156,7 @@ export default async function handler(req, res) {
   "extracted": { "date": null, "date_note": null, "category": "일상·증상", "title": "", "hospital": null, "body": null, "cost": null, "planned": false },
   "missing": [],
   "question": null,
-  "new_medications": []
+  "new_medications": [{ "name": "약이름", "frequency": "routine" | "occasional" }]
 }
 
 규칙:
@@ -182,6 +254,13 @@ export default async function handler(req, res) {
         if (!Array.isArray(parsed.missing)) parsed.missing = [];
         if (!parsed.missing.includes(EXAM_KIND_MISSING)) parsed.missing.push(EXAM_KIND_MISSING);
         parsed.question = EXAM_KIND_QUESTION;
+      }
+
+      // ── 응답 방어: new_medications 를 [{name, frequency}] 로 정규화하고, 기록 body 에 복용약 정보가 없으면 [복용약] 줄을 남긴다 ──
+      const meds = normalizeNewMedications(parsed.new_medications);
+      parsed.new_medications = meds;
+      if (target && meds.length) {
+        target.body = appendMedicationNote(target.body, meds);
       }
     }
 

@@ -252,11 +252,11 @@ function record(over = {}) {
 
   // tune 클릭 → 카테고리 관리 바텀시트 열림 → 닫기
   await tap(tune);
-  assert.match(text(), /본인의 순서를 관리해요/, 'tune 클릭 시 카테고리 관리 시트 열림');
+  assert.match(text(), /카테고리를 추가하고 순서를 바꿀 수 있어요/, 'tune 클릭 시 카테고리 관리 시트 열림');
   assert.ok(allButtons().some(b => (b.textContent || '').includes('카테고리 추가')), '카테고리 추가 버튼');
-  const sheetClose = allButtons().find(b => (b.textContent || '').trim() === 'close');
+  const sheetClose = allButtons().find(b => b.getAttribute('aria-label') === '카테고리 닫기') || allButtons().find(b => (b.textContent || '').trim() === 'close');
   await tap(sheetClose);
-  assert.doesNotMatch(text(), /본인의 순서를 관리해요/, '닫기 버튼으로 시트 닫힘');
+  assert.doesNotMatch(text(), /카테고리를 추가하고 순서를 바꿀 수 있어요/, '닫기 버튼으로 시트 닫힘');
   await tap(filterBtn('치과·교정'));
   assert.equal(filterBtn('치과·교정').getAttribute('aria-pressed'), 'true');
   await tap(filterBtn('전체'));

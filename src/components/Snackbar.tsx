@@ -43,7 +43,7 @@ export function Snackbar({visible=true, state='Success', message, onAction, onDi
         bottom:'calc(var(--spacing-xl) + 80px)',
         left:'50%',
         transform:'translateX(-50%)',
-        zIndex:50,
+        zIndex:95,
         display:'flex',
         alignItems:'center',
         width:360,
