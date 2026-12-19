@@ -393,6 +393,21 @@ export default function App(){
   const [detail,setDetail]=useState<RecordItem|null>(null);
   const [detailEdit,setDetailEdit]=useState<RecordItem|null>(null);
   const [detailEditing,setDetailEditing]=useState(false);
+  // 기록 상세 카드 우측 상단 미트볼 메뉴(수정하기·삭제하기)
+  const [detailMenuOpen,setDetailMenuOpen]=useState(false);
+  const detailMenuRef=useRef<HTMLDivElement>(null);
+  // 상세 대상이 바뀌거나 수정 모드로 들어가면 메뉴를 닫는다.
+  useEffect(()=>{setDetailMenuOpen(false);},[detail?.id,detailEditing]);
+  // 메뉴 바깥 클릭·Escape로 닫기
+  useEffect(()=>{
+    if(!detailMenuOpen)return;
+    const onOutside=(e:MouseEvent)=>{if(detailMenuRef.current&&!detailMenuRef.current.contains(e.target as Node))setDetailMenuOpen(false);};
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setDetailMenuOpen(false);};
+    document.addEventListener('mousedown',onOutside);
+    document.addEventListener('click',onOutside);
+    document.addEventListener('keydown',onKey);
+    return()=>{document.removeEventListener('mousedown',onOutside);document.removeEventListener('click',onOutside);document.removeEventListener('keydown',onKey);};
+  },[detailMenuOpen]);
 
   // UI state
   const [snackbar,setSnackbar]=useState('');
@@ -2314,7 +2329,29 @@ export default function App(){
             <h1 style={{fontSize:'var(--text-headline-small-size)',fontWeight:'var(--text-headline-small-weight)',color:'var(--color-on-surface)',margin:0,lineHeight:'var(--text-headline-small-lh)'}}>{detail.title}</h1>
           </div>
 
-          <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-md)',marginBottom:'var(--spacing-md)'}}>
+          <div style={{position:'relative',backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-md)',marginBottom:'var(--spacing-md)'}}>
+            {!isEditing&&(
+              <div ref={detailMenuRef} data-record-menu style={{position:'absolute',top:'var(--spacing-xs)',right:'var(--spacing-xs)',zIndex:10}}>
+                <button type="button" aria-label="기록 메뉴" aria-haspopup="menu" aria-expanded={detailMenuOpen}
+                  onClick={()=>setDetailMenuOpen(v=>!v)}
+                  style={{width:48,height:48,minWidth:48,minHeight:48,padding:0,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',borderRadius:'var(--radius-full)',cursor:'pointer',color:'var(--color-on-surface-variant)',WebkitTapHighlightColor:'transparent'}}>
+                  {sym('more_vert',24,'var(--color-on-surface-variant)')}
+                </button>
+                {detailMenuOpen&&(
+                  <div role="menu" aria-label="기록 메뉴"
+                    style={{position:'absolute',top:'calc(100% + 4px)',right:0,minWidth:160,backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-md)',boxShadow:'0 6px 20px rgba(0,0,0,0.16)',padding:'var(--spacing-xs)',display:'flex',flexDirection:'column',zIndex:20}}>
+                    <button type="button" role="menuitem" onClick={()=>{setDetailMenuOpen(false);setDetailEditing(true);}}
+                      style={{height:48,padding:'0 var(--spacing-lg)',display:'flex',alignItems:'center',border:'none',background:'transparent',borderRadius:'var(--radius-sm)',cursor:'pointer',fontFamily:'inherit',fontSize:'var(--text-label-large-size)',lineHeight:'var(--text-label-large-lh)',fontWeight:'var(--text-label-large-weight)',color:'var(--color-on-surface)',textAlign:'left',whiteSpace:'nowrap'}}>
+                      수정하기
+                    </button>
+                    <button type="button" role="menuitem" onClick={()=>{setDetailMenuOpen(false);setRecordDeleteConfirm(detail);}}
+                      style={{height:48,padding:'0 var(--spacing-lg)',display:'flex',alignItems:'center',border:'none',background:'transparent',borderRadius:'var(--radius-sm)',cursor:'pointer',fontFamily:'inherit',fontSize:'var(--text-label-large-size)',lineHeight:'var(--text-label-large-lh)',fontWeight:'var(--text-label-large-weight)',color:'var(--color-error)',textAlign:'left',whiteSpace:'nowrap'}}>
+                      삭제하기
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {isEditing&&detailEdit?(
               <>
                 <RecordEditField label="제목" value={detailEdit.title} onChange={v=>setDetailEdit({...detailEdit,title:v})}/>
@@ -2329,7 +2366,7 @@ export default function App(){
               </>
             ):(
               <>
-                <RecordField label="날짜" value={detail.date?dateLabel(detail.date):'날짜 미확인'}/>
+                <RecordField label="날짜" value={detail.date?dateLabel(detail.date):'날짜 미확인'} style={{paddingRight:'var(--spacing-3xl)'}}/>
                 {detail.hospital&&<RecordField label="병원" value={detail.hospital}/>}
                 {costLabel(detail.cost)&&<RecordField label="비용" value={costLabel(detail.cost)}/>}
                 <RecordField label="내용" value={detail.body}/>
@@ -2361,13 +2398,9 @@ export default function App(){
 
           {!isEditing&&(
             <div style={{display:'flex',flexDirection:'column',gap:'var(--spacing-sm)'}}>
-              <button onClick={()=>setDetailEditing(true)}
+              <button onClick={()=>{setDetailMenuOpen(false);setDetailEditing(true);}}
                 style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline)',background:'none',color:'var(--color-on-surface)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
                 수정하기
-              </button>
-              <button onClick={()=>setRecordDeleteConfirm(detail)}
-                style={{padding:'var(--spacing-md)',borderRadius:'var(--radius-lg)',border:'1.5px solid var(--color-error)',background:'none',color:'var(--color-error)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
-                이 기록 삭제하기
               </button>
             </div>
           )}

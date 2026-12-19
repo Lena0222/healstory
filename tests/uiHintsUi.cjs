@@ -134,6 +134,27 @@ function assertNoEmptyAction(where) {
   assert.equal(emptyActionButtons().length, 0, where + ': 동작 없는 more_vert(더 보기) 버튼 없음');
   assert.equal(byLabel('더 보기'), undefined, where + ': 더 보기 라벨 버튼 없음');
 }
+// 기록 상세 카드(흰색 surface 카드) 안에 있는지 확인하는 도우미
+function closestSurfaceCard(el) {
+  let cur = el.parentElement;
+  while (cur) {
+    const s = cur.getAttribute('style') || '';
+    if (/background-color:\s*var\(--color-surface\)/.test(s) && /border-radius/.test(s)) return cur;
+    cur = cur.parentElement;
+  }
+  return null;
+}
+function menuItems() {
+  const menu = document.querySelector('[role="menu"]');
+  return menu ? [...menu.querySelectorAll('[role="menuitem"]')] : [];
+}
+function menuItem(label) {
+  return menuItems().find(b => (b.textContent || '').trim() === label);
+}
+function detailAppBarButtons() {
+  const back = byLabel('뒤로가기');
+  return back && back.parentElement ? [...back.parentElement.querySelectorAll('button')] : [];
+}
 
 let reactRoot;
 async function mount(waitMs = 1750) {
@@ -355,7 +376,12 @@ function record(over = {}) {
   await tap(recCard);
   assert.match(text(), /기록 상세/, '기록 상세 화면');
   assert.ok(byLabel('뒤로가기'), '기록 상세 뒤로가기 버튼');
-  assertNoEmptyAction('기록 상세');
+  // 기록 상세 상단바(TopAppBar)에는 뒤로가기만 있고 빈 more_vert(더 보기)가 없다.
+  assert.equal(detailAppBarButtons().length, 1, '기록 상세 상단바 버튼은 뒤로가기 1개만');
+  assert.equal(/more_vert/.test(byLabel('뒤로가기').parentElement.textContent || ''), false, '기록 상세 상단바에 more_vert 없음');
+  assert.equal(byLabel('더 보기'), undefined, '기록 상세 상단바에 더 보기 라벨 없음');
+  // 대신 본문 카드 안에 라벨 있는 미트볼(기록 메뉴)이 있다.
+  assert.ok(byLabel('기록 메뉴'), '기록 상세 본문 카드 내 기록 메뉴 버튼');
   await tap(byLabel('뒤로가기'));
 
   // 프로필 하위 화면들
@@ -424,5 +450,115 @@ function record(over = {}) {
   assert.equal(cfBtn.getAttribute('aria-pressed'), 'true');
   await act(async () => {rc.unmount();});
 
-  console.log('PASS: uiHintsUi — FAB 첫 접속 힌트 페이드아웃, 캘린더 CategoryFilter(tune 시트), 채팅 첫 기록 힌트 닫기, 상단 빈 액션 아이콘(설정·더 보기) 제거');
+  // ════════════════════════════════════════════════════════════
+  // 5) 기록 상세 카드 내 미트볼 메뉴 — 하단 삭제 버튼 미노출·수정하기 유지,
+  //    카드 우측 상단 미트볼(기록 메뉴) → 수정하기/삭제하기 메뉴, 바깥 클릭·Escape·토글 닫힘,
+  //    수정 모드에서 미트볼 숨김, 삭제하기 → 기존 삭제 확인 다이얼로그
+  // ════════════════════════════════════════════════════════════
+  reset();
+  deviceMode();
+  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([record({date: todayStr, title: '두통', hospital: '온유내과', body: '머리가 아팠어요', cost: '5000'})]));
+  await mount();
+  const recCard5 = [...document.querySelectorAll('[role="button"]')].find(el => (el.textContent || '').includes('두통'));
+  assert.ok(recCard5, '홈 오늘의 기록 카드');
+  await tap(recCard5);
+  assert.match(text(), /기록 상세/, '기록 상세 화면 진입');
+
+  // ① 상단바에는 뒤로가기만 (헤더 미트볼 없음)
+  assert.equal(detailAppBarButtons().length, 1, '상단바 버튼은 뒤로가기만');
+  assert.equal(/more_vert/.test(byLabel('뒤로가기').parentElement.textContent || ''), false, '상단바 more_vert 없음');
+  assert.equal(byLabel('더 보기'), undefined, '상단바 더 보기 라벨 없음');
+
+  // ② 하단: 수정하기 유지, 이 기록 삭제하기 미노출
+  const bottomEdit = byText('수정하기');
+  assert.ok(bottomEdit, '하단 수정하기 버튼 유지');
+  assert.equal(byText('이 기록 삭제하기'), undefined, '하단 이 기록 삭제하기 버튼 미노출');
+  assert.doesNotMatch(text(), /이 기록 삭제하기/, '화면에 이 기록 삭제하기 문구 없음');
+
+  // ③ 본문 카드 안 우측 상단 미트볼 버튼
+  const menuBtn = byLabel('기록 메뉴');
+  assert.ok(menuBtn, '카드 내 기록 메뉴 버튼');
+  assert.match(menuBtn.textContent || '', /more_vert/, '미트볼 more_vert 아이콘');
+  assert.equal(menuBtn.style.width, '48px', '미트볼 터치 영역 48px');
+  assert.equal(menuBtn.style.height, '48px', '미트볼 터치 영역 48px');
+  assert.equal(menuBtn.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(menuBtn.getAttribute('aria-expanded'), 'false', '초기 메뉴 닫힘');
+  const card5 = closestSurfaceCard(menuBtn);
+  assert.ok(card5, '미트볼 버튼이 본문 흰색 카드 안에 있음');
+  assert.match(card5.textContent || '', /날짜/, '본문 카드에 기록 필드 포함');
+  assert.match(card5.textContent || '', /머리가 아팠어요/, '본문 카드에 내용 필드 포함');
+  assert.equal(document.querySelector('[role="menu"]'), null, '초기 메뉴 미노출');
+
+  // ④ 미트볼 클릭 → 메뉴 열림(수정하기·삭제하기)
+  await tap(menuBtn);
+  assert.ok(document.querySelector('[role="menu"]'), '미트볼 클릭 시 메뉴 열림');
+  assert.equal(menuBtn.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(menuItems().map(b => (b.textContent || '').trim()), ['수정하기', '삭제하기'], '메뉴 항목은 수정하기·삭제하기');
+  assert.equal(menuItem('수정하기').style.height, '48px', '메뉴 항목 터치 영역 48px');
+  assert.equal(menuItem('삭제하기').style.height, '48px', '메뉴 항목 터치 영역 48px');
+
+  // ⑤ Escape로 닫힘
+  await act(async () => {document.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));});
+  await settle();
+  assert.equal(document.querySelector('[role="menu"]'), null, 'Escape로 메뉴 닫힘');
+  assert.equal(menuBtn.getAttribute('aria-expanded'), 'false');
+
+  // ⑥ 토글(다시 누르면 닫힘)
+  await tap(menuBtn);
+  assert.ok(document.querySelector('[role="menu"]'), '다시 열림');
+  await tap(menuBtn);
+  assert.equal(document.querySelector('[role="menu"]'), null, '미트볼 다시 클릭 시 닫힘');
+
+  // ⑦ 바깥 영역 클릭으로 닫힘
+  await tap(menuBtn);
+  assert.ok(document.querySelector('[role="menu"]'), '메뉴 열림');
+  await tap(document.querySelector('h1'));
+  assert.equal(document.querySelector('[role="menu"]'), null, '바깥(제목) 클릭 시 메뉴 닫힘');
+
+  // ⑧ 메뉴 수정하기 → 메뉴 닫고 수정 모드 진입(미트볼 숨김)
+  await tap(menuBtn);
+  await tap(menuItem('수정하기'));
+  assert.equal(document.querySelector('[role="menu"]'), null, '수정하기 클릭 시 메뉴 닫힘');
+  assert.match(text(), /기록 수정/, '수정 모드 진입');
+  assert.ok(byText('저장하기'), '저장하기 버튼 노출');
+  assert.equal(byLabel('기록 메뉴'), undefined, '수정 모드에서 미트볼 버튼 숨김');
+  assert.equal(byText('이 기록 삭제하기'), undefined, '수정 모드에서도 삭제 버튼 없음');
+  // 뒤로가기 → 보기 모드 복귀, 미트볼 다시 노출(닫힌 상태)
+  await tap(byLabel('뒤로가기'));
+  assert.match(text(), /기록 상세/);
+  assert.ok(byLabel('기록 메뉴'), '보기 모드 복귀 시 미트볼 노출');
+  assert.equal(document.querySelector('[role="menu"]'), null, '복귀 시 메뉴 닫힘');
+
+  // ⑨ 하단 수정하기 버튼도 그대로 수정 모드 진입
+  await tap(byText('수정하기'));
+  assert.match(text(), /기록 수정/, '하단 수정하기 → 수정 모드');
+  assert.equal(byLabel('기록 메뉴'), undefined, '수정 모드에서 미트볼 숨김');
+  await tap(byLabel('뒤로가기'));
+  assert.match(text(), /기록 상세/);
+
+  // ⑩ 메뉴 삭제하기 → 메뉴 닫고 기존 삭제 확인 다이얼로그
+  await tap(byLabel('기록 메뉴'));
+  await tap(menuItem('삭제하기'));
+  assert.equal(document.querySelector('[role="menu"]'), null, '삭제하기 클릭 시 메뉴 닫힘');
+  const delDialog = document.querySelector('[role="dialog"]');
+  assert.ok(delDialog, '삭제 확인 다이얼로그 열림');
+  assert.match(delDialog.textContent || '', /이 기록을 삭제할까요\?/, '삭제 확인 다이얼로그 문구');
+  assert.match(text(), /기록 상세/, '다이얼로그 뒤 기록 상세 유지');
+  // 취소 → 다이얼로그만 닫힘
+  await tap(byText('취소'));
+  assert.equal(document.querySelector('[role="dialog"]'), null, '취소 시 다이얼로그 닫힘');
+  assert.match(text(), /기록 상세/, '취소 후 기록 상세 유지');
+  assert.ok(byLabel('기록 메뉴'), '취소 후 미트볼 유지');
+  assert.equal(document.querySelector('[role="menu"]'), null, '취소 후 메뉴 닫힘');
+
+  // ⑪ 삭제하기 → 다이얼로그에서 삭제 확정 → 기록 삭제·상세 닫힘
+  await tap(byLabel('기록 메뉴'));
+  await tap(menuItem('삭제하기'));
+  await tap(byText('삭제'));
+  assert.equal(document.querySelector('[role="dialog"]'), null, '삭제 후 다이얼로그 닫힘');
+  assert.doesNotMatch(text(), /기록 상세/, '삭제 후 기록 상세 닫힘');
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('onrecord.entries.v1') || '[]'), [], '기록 삭제 반영');
+  await unmount();
+
+  console.log('PASS: uiHintsUi — FAB 첫 접속 힌트 페이드아웃, 캘린더 CategoryFilter(tune 시트), 채팅 첫 기록 힌트 닫기, 상단 빈 액션 아이콘(설정·더 보기) 제거, 기록 상세 카드 미트볼 메뉴(수정하기·삭제하기)');
 })().catch(e => {console.error(e); process.exit(1);});
