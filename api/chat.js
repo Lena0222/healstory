@@ -1,3 +1,17 @@
+export const EXAM_KIND_MISSING = '검사 종류';
+export const EXAM_KIND_QUESTION = '어떤 검사인지도 알려주시겠어요? (예: 피검사, 초음파, 건강검진)';
+// 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)
+const EXAM_SPECIFIC_RE = /피\s*검사|혈액\s*검사|채혈|초음파|MRI|MRA|CT|PET|엑스레이|X-?ray|내시경|건강\s*검진|종합\s*검진|종합\s*건강\s*검진|소변\s*검사|요\s*검사|심전도|맘모그래피|유방\s*촬영|조직\s*검사|세포\s*검사|자궁경부|골밀도|폐기능|청력\s*검사|시력\s*검사|혈당\s*검사|콜레스테롤|간기능|신기능|알레르기\s*검사|유전자\s*검사|정밀\s*검사|홀터|Holter/i;
+
+// 검사·검진 기록인데 구체적인 검사 종류가 빠졌는지 판별한다.
+function isExamKindMissing(item, userText) {
+  if (!item || typeof item !== 'object') return false;
+  const text = `${item.category || ''} ${item.title || ''} ${item.body || ''}`;
+  const looksExam = item.category === '검사·치료' || /검사|검진/.test(text) || /검사|검진|검사를\s*받/.test(userText || '');
+  if (!looksExam) return false;
+  return !EXAM_SPECIFIC_RE.test(`${text} ${userText || ''}`);
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -23,6 +37,7 @@ export default async function handler(req, res) {
 - 날짜는 "결혼 전이면 2022년쯤"처럼 연도·계절 수준도 충분하다고 안내한다.
 - 연도 없이 월/일만 말하면 오늘(${todayKST}) 기준으로 가장 가까운 과거 또는 현재 연도로 추출한다.
 - 사용자가 "오늘"이라고 했으면 date는 반드시 ${todayKST}이다. cost는 원 단위 정수만("원"·콤마 없이) 쓴다.
+- 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 충분한 정보가 모이면 아래 JSON을 반환한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 
@@ -53,7 +68,7 @@ export default async function handler(req, res) {
 - date: YYYY-MM-DD 형식. 모호하면 추정값 제안 (예: "겨울쯤"→해당 연도 12-01). 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로 (예: "2023년 겨울쯤"). 확실하면 null.
 - category: 반드시 아래 6개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
-- title: 한 줄 제목 (예: "혈압약 처방", "정기 검진")
+- title: 한 줄 제목 (예: "혈압약 처방", "갑상선 초음파 검사", "피검사 예정")
 - hospital: 병원명. 없으면 null.
 - body: 상세 메모. 없으면 null.
 - cost: 원 단위 정수만. "원"·콤마·문자 없이 숫자만 쓴다 (예: 15000). 없으면 null.
@@ -82,6 +97,7 @@ export default async function handler(req, res) {
 - 단 1건의 기록이면 intent를 "single"로 하고 extracted에 넣는다.
 - 날짜가 모호하면 대략적인 날짜를 추정해 date에 넣고 date_note에 원문을 기록한다.
 - 한 번에 하나씩만 질문한다.
+- 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 - 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.${contextBlock}`;
 
@@ -158,6 +174,15 @@ export default async function handler(req, res) {
       if (parsed.extracted) fixDates(parsed.extracted, recordMode);
       // 일괄(batch) 항목은 건마다 날짜가 다를 수 있어 비어 있는 날짜를 오늘로 채우지 않는다.
       if (Array.isArray(parsed.items)) parsed.items.forEach(it => fixDates(it, false));
+
+      // ── 응답 방어: 검사·검진 기록인데 구체적인 검사 종류가 없으면 바로 확정하지 않고 검사 종류를 묻는다 ──
+      const singleItem = !parsed.extracted && Array.isArray(parsed.items) && parsed.items.length === 1 ? parsed.items[0] : null;
+      const target = parsed.extracted || singleItem;
+      if (target && !parsed.question && isExamKindMissing(target, userText)) {
+        if (!Array.isArray(parsed.missing)) parsed.missing = [];
+        if (!parsed.missing.includes(EXAM_KIND_MISSING)) parsed.missing.push(EXAM_KIND_MISSING);
+        parsed.question = EXAM_KIND_QUESTION;
+      }
     }
 
     return res.status(200).json(parsed);

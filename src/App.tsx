@@ -60,7 +60,30 @@ function formatHeaderDate(iso:string){
   return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
 }
 
-const STARTERS=['진료를 다녀왔어요','지난 기록을 정리할래요','검사 예약이 있어요','지난 기록 요약해줘'];
+const STARTERS=['진료를 다녀왔어요','예전에 다녀온 진료 추가하기','검사 예약이 있어요','저장된 내 기록 요약해줘'];
+const PAST_STARTER='예전에 다녀온 진료 추가하기';
+// 구체적인 검사 종류(예: 피검사, 초음파, 건강검진)가 제목·본문에 들어 있는지 판별한다.
+const EXAM_SPECIFIC_RE=/피\s*검사|혈액\s*검사|채혈|초음파|MRI|MRA|CT|PET|엑스레이|X-?ray|내시경|건강\s*검진|종합\s*검진|종합\s*건강\s*검진|소변\s*검사|요\s*검사|심전도|맘모그래피|유방\s*촬영|조직\s*검사|세포\s*검사|자궁경부|골밀도|폐기능|청력\s*검사|시력\s*검사|혈당\s*검사|콜레스테롤|간기능|신기능|알레르기\s*검사|유전자\s*검사|정밀\s*검사|홀터|Holter/i;
+// 당일 홈 '검사결과 기록하기' 버튼 대상: 예정 상태이면서 검사·검진 기록인 것.
+const isExamPlanned=(r:RecordItem)=>r.planned===true&&(r.category==='검사·치료'||/검사|검진/.test(`${r.title} ${r.body||''}`));
+type ExamExtract={title?:string|null;hospital?:string|null;body?:string|null;cost?:string|number|null;category?:string|null;date?:string|null;dateNote?:string|null};
+// 예정 검사 기록(r.id)을 '다녀온' 결과 기록으로 전환한다. 기존 메모와 새 결과를 합치고 원문·첨부는 보존한다.
+function mergeExamResult(base:RecordItem,ex:ExamExtract,userText:string,photos:RecordItem['photos']):RecordItem{
+  const exTitle=(ex.title||'').trim();
+  const baseHas=EXAM_SPECIFIC_RE.test(base.title||'');
+  const exHas=EXAM_SPECIFIC_RE.test(exTitle);
+  let title=base.title||'';
+  if(exTitle&&exTitle!==title&&(!baseHas||exHas))title=exTitle;
+  const exBody=(ex.body||'').trim();
+  const resultText=exBody||userText.trim();
+  const baseBody=(base.body||'').trim();
+  const body=baseBody&&resultText?(resultText.includes(baseBody)?resultText:`${baseBody}\n${resultText}`):(baseBody||resultText);
+  const cost=costValue(ex.cost)||base.cost;
+  const hospital=(ex.hospital||'').trim()||base.hospital;
+  const category=(base.category||(ex.category as Category)||'검사·치료') as Category;
+  const original=[(base.original||'').trim(),userText.trim()].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n');
+  return {...base,title,hospital,body,category,date:(ex.date||base.date),dateNote:(ex.dateNote||base.dateNote),cost,planned:false,original:original||base.original,photos:[...(base.photos||[]),...photos]};
+}
 const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
 const friendlyChatError=(raw:string)=>{
   if(/high demand|overloaded|503|429|quota|resource/i.test(raw))return '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
@@ -355,6 +378,8 @@ export default function App(){
   const [errorDetailOpen,setErrorDetailOpen]=useState(false);
   const [draft,setDraft]=useState<RecordItem|null>(null);
   const [batchDrafts,setBatchDrafts]=useState<RecordItem[]>([]);
+  // 당일 예정 검사 기록에 결과를 기록하는 채팅 문맥(대상 기록). 일반 기록 채팅에서는 null.
+  const [examContext,setExamContext]=useState<RecordItem|null>(null);
   const [chatDate,setChatDate]=useState(today);
   const [chatPhotos,setChatPhotos]=useState<RecordItem['photos']>([]);
   const [showSource,setShowSource]=useState(false);
@@ -653,6 +678,7 @@ export default function App(){
   // Open chat
   const openChat=(date=today)=>{
     setChatDate(date);
+    setExamContext(null);
     setChatStep('greeting');setChatInput('');setDraft(null);setBatchDrafts([]);setChatPhotos([]);setShowSource(false);
     setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
     setHcDraft(null);setHcPartial(null);setNewMedSuggestion([]);
@@ -662,7 +688,14 @@ export default function App(){
     setChatOpen(true);
   };
 
-  const closeChat=()=>{setChatOpen(false);};
+  // 당일 예정 검사 기록에 결과를 기록하는 채팅 열기 — 대상 기록(r.id)에 결과를 이어서 저장한다.
+  const openExamResultChat=(rec:RecordItem)=>{
+    openChat(rec.date);
+    setChatMode('record');
+    setExamContext(rec);
+  };
+
+  const closeChat=()=>{setChatOpen(false);setExamContext(null);};
 
   // 건강카드 모드 전송 — 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문을 한 번 거친다.
   const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[]})=>{
@@ -719,11 +752,13 @@ export default function App(){
         if(res.items.length===1&&!res.extracted){
           const one=res.items[0];
           const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
-          const item:RecordItem={
-            id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
-            category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
-            body:one.body||'',original:text.trim(),cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
-          };
+          const item:RecordItem=examContext
+            ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
+            :{
+              id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
+              category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
+              body:one.body||'',original:text.trim(),cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
+            };
           setDraft(item);setChatMode('record');setChatStep('preview');return;
         }
         const batch:RecordItem[]=res.items.map(it=>{
@@ -749,25 +784,27 @@ export default function App(){
       }
       setChatExtracted(res.extracted);
       setChatQuestion(res.question);
-      if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body)){
+      if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body||examContext)){
         // 새 약 중 건강카드에 없는 것만 필터
         const newMeds=(res.new_medications||[]).filter((m:string)=>!healthCard.medications.includes(m));
         setNewMedSuggestion(newMeds);
         // 추출 완료 — preview 단계로
         const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
-        const item:RecordItem={
-          id:crypto.randomUUID(),
-          date:safe.date,
-          dateNote:safe.dateNote,
-          category:res.extracted.category||'일상·증상',
-          title:res.extracted.title||'',
-          hospital:res.extracted.hospital||'',
-          body:res.extracted.body||'',
-          original:text.trim(),
-          cost:costValue(res.extracted.cost),
-          planned:res.extracted.planned??false,
-          photos:chatPhotos,
-        };
+        const item:RecordItem=examContext
+          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:res.extracted.body,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
+          :{
+            id:crypto.randomUUID(),
+            date:safe.date,
+            dateNote:safe.dateNote,
+            category:res.extracted.category||'일상·증상',
+            title:res.extracted.title||'',
+            hospital:res.extracted.hospital||'',
+            body:res.extracted.body||'',
+            original:text.trim(),
+            cost:costValue(res.extracted.cost),
+            planned:res.extracted.planned??false,
+            photos:chatPhotos,
+          };
         setDraft(item);
         // 과거 기록(past) 대화에서도 추출이 끝나면 일반 기록 미리보기로 전환한다.
         setChatMode('record');
@@ -833,7 +870,7 @@ export default function App(){
     }finally{
       setChatBusy(false);
     }
-  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode]);
+  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext]);
 
   // Confirm save
   const handleConfirm=()=>{
@@ -845,9 +882,11 @@ export default function App(){
       return;
     }
     if(!draft)return;
+    const wasExam=!!examContext&&draft.id===examContext.id;
     if(saveRecord(draft)){
       setChatOpen(false);
-      setSnackbar('기록을 저장했어요!');
+      setExamContext(null);
+      setSnackbar(wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!');
       if(draft.date){
         setCalDate(draft.date);setHomeDate(draft.date);
         const[y,m,dayNum]=draft.date.split('-').map(Number);
@@ -956,6 +995,8 @@ export default function App(){
   // ── Home Screen ─────────────────────────────────────────────
   const HomeScreen=()=>{
     const DOW_KOR=['일','월','화','수','목','금','토'];
+    // 검사결과 기록하기 버튼은 오늘을 선택했고 당일 예정 검사 기록이 하나 이상 있을 때만 노출한다.
+    const examPlannedToday=homeDate===today?homeRecs.filter(isExamPlanned):[];
     return(
       <div style={scrollArea}>
 
@@ -1063,6 +1104,21 @@ export default function App(){
             />
           )}
         </div>
+
+        {/* 당일 예정 검사 결과 기록하기 — 오늘을 선택했고 당일 검사·검진 예정 기록이 있을 때만 */}
+        {examPlannedToday.length>0&&(
+          <div style={{paddingLeft:16,paddingRight:16,paddingTop:8}}>
+            <button data-exam-result-button="" aria-label="검사결과 기록하기"
+              onClick={()=>openExamResultChat(examPlannedToday[0])}
+              style={{width:'100%',height:48,display:'flex',alignItems:'center',justifyContent:'center',gap:8,
+                backgroundColor:'var(--color-primary-soft)',border:'1px solid var(--color-primary)',
+                borderRadius:'var(--radius-md)',fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-primary)',
+                cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+              {sym('biotech',20,'var(--color-primary)')}
+              검사결과 기록하기
+            </button>
+          </div>
+        )}
 
         {/* SectionDivider */}
         <div style={{height:1,backgroundColor:'#f0f0f0',marginTop:16}}/>
@@ -1885,8 +1941,16 @@ export default function App(){
 
         {/* ── Greeting / AI 대화 ─────────────────────── */}
         {chatStep==='greeting'&&<>
-          {/* AI 첫 안내 bubble */}
-          {chatMessages.length===0&&<>
+          {/* AI 첫 안내 bubble — 예정 검사 결과 기록 문맥이면 검사 안내를 먼저 보여준다 */}
+          {examContext?(
+            <div style={{position:'relative',paddingLeft:8}}>
+              <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
+              <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
+                <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>검사 결과를 기록할게요</span>
+                <span data-exam-result-guide="" style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{`오늘 예정된 [${examContext.title}] 검사 결과는 어땠나요? 결과나 의사 선생님 말씀을 편하게 적어주세요.`}</span>
+              </div>
+            </div>
+          ):chatMessages.length===0&&<>
             <div style={{position:'relative',paddingLeft:8}}>
               <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
               <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
@@ -1905,9 +1969,9 @@ export default function App(){
             {/* Starter chips — record 모드만 */}
             {chatMode==='record'&&STARTERS.map(chip=>(
               <button key={chip} onClick={()=>{
-                if(chip==='지난 기록을 정리할래요'){
+                if(chip===PAST_STARTER){
                   setChatMode('past');
-                  handleSend('지난 기록을 정리하고 싶어요. 질문해줘.','past');
+                  handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
                 } else {
                   handleSend(chip);
                 }

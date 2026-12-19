@@ -1,0 +1,151 @@
+// /api/chat — 검사·검진인데 검사 종류가 빠졌을 때 '검사 종류' 질문 규칙(프롬프트 + 응답 방어) 테스트
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const babel = require('@babel/core');
+const Module = require('node:module');
+
+function loadApi() {
+  const file = 'api/chat.js';
+  const out = babel.transformSync(fs.readFileSync(file, 'utf8'), {
+    filename: file,
+    babelrc: false,
+    configFile: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs'],
+  });
+  const mod = new Module(file);
+  mod._compile(out.code, file);
+  return mod.exports;
+}
+
+const api = loadApi();
+const handler = api.default;
+
+async function call(body, geminiReply, opts = {}) {
+  process.env.GEMINI_API_KEY = 'test-key';
+  const captured = [];
+  const originalFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    captured.push({url, request: JSON.parse(init.body)});
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(geminiReply)}]}}]}),
+    };
+  };
+  const out = {status: 200, body: null};
+  const res = {
+    status(code) {out.status = code; return res;},
+    json(payload) {out.body = payload; return res;},
+  };
+  try {
+    await handler({method: opts.method || 'POST', body}, res);
+  } finally {
+    global.fetch = originalFetch;
+  }
+  return {...out, captured};
+}
+
+const baseExtracted = {
+  date: null, date_note: null, category: '검사·치료', title: '검사 예정',
+  hospital: null, body: null, cost: null, planned: true,
+};
+function reply(extracted, extra = {}) {
+  return {
+    intent: 'single', summary: null, items: [], extracted,
+    missing: [], question: null, new_medications: [], ...extra,
+  };
+}
+
+(async () => {
+  // ── 상수 ──
+  assert.equal(api.EXAM_KIND_MISSING, '검사 종류');
+  assert.match(api.EXAM_KIND_QUESTION, /어떤 검사인지도 알려주시겠어요\?/);
+  assert.match(api.EXAM_KIND_QUESTION, /피검사, 초음파, 건강검진/);
+
+  // ── 1) SYSTEM 프롬프트에 검사 종류 질문 규칙 ──
+  const r1 = await call(
+    {messages: [{role: 'user', content: '내일 검사 예약이 있어요'}], mode: 'record', context: {records: [], healthCard: null}},
+    reply({...baseExtracted}),
+  );
+  assert.equal(r1.status, 200);
+  const systemPrompt = r1.captured[0].request.system_instruction.parts[0].text;
+  assert.match(systemPrompt, /검사 종류/);
+  assert.match(systemPrompt, /어떤 검사인지도 알려주시겠어요\? \(예: 피검사, 초음파, 건강검진\)/);
+  assert.match(systemPrompt, /피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진/);
+  assert.match(systemPrompt, /갑상선 초음파 검사/);
+  assert.match(systemPrompt, /missing에 "검사 종류"를 넣고/);
+  // 모델이 question 없이 확정해도 검사 종류를 묻도록 응답 방어
+  assert.equal(r1.body.question, api.EXAM_KIND_QUESTION, '검사 종류가 없으면 question으로 되묻는다');
+  assert.ok(r1.body.missing.includes('검사 종류'), 'missing에 검사 종류 포함');
+  assert.equal(r1.captured[0].request.contents[0].parts[0].text, '내일 검사 예약이 있어요');
+
+  // ── 2) PAST_SYSTEM 프롬프트에도 같은 규칙 + 응답 방어 ──
+  const r2 = await call(
+    {messages: [{role: 'user', content: '작년에 검진 받은 게 생각나는데 기록하고 싶어요'}], mode: 'past'},
+    reply({...baseExtracted, date: '2025-11-01', date_note: '작년쯤', planned: false}),
+  );
+  const pastPrompt = r2.captured[0].request.system_instruction.parts[0].text;
+  assert.match(pastPrompt, /과거 기억을 떠올릴 수 있도록/);
+  assert.match(pastPrompt, /검사 종류/);
+  assert.match(pastPrompt, /어떤 검사인지도 알려주시겠어요\? \(예: 피검사, 초음파, 건강검진\)/);
+  assert.equal(r2.body.question, api.EXAM_KIND_QUESTION, 'past 모드에서도 검사 종류를 되묻는다');
+  assert.ok(r2.body.missing.includes('검사 종류'));
+
+  // ── 3) 구체적인 검사 종류를 이미 말했으면 묻지 않는다 ──
+  const r3 = await call(
+    {messages: [{role: 'user', content: '내일 혈액검사 예약이 있어요'}], mode: 'record'},
+    reply({...baseExtracted, title: '혈액검사 예정'}),
+  );
+  assert.equal(r3.body.question, null, '혈액검사처럼 구체적인 종류가 있으면 확정');
+  assert.equal(r3.body.missing.includes('검사 종류'), false);
+  assert.equal(r3.body.extracted.title, '혈액검사 예정');
+
+  // ── 4) 검사 종류를 답한 다음 턴(대화 맥락)에서도 확정 ──
+  const r4 = await call(
+    {
+      messages: [
+        {role: 'user', content: '내일 검사 예약이 있어요'},
+        {role: 'assistant', content: api.EXAM_KIND_QUESTION},
+        {role: 'user', content: '갑상선 초음파야'},
+      ],
+      mode: 'record',
+    },
+    reply({...baseExtracted, title: '갑상선 초음파 검사'}),
+  );
+  assert.equal(r4.body.question, null, '검사 종류를 답하면 추가 질문 없음');
+  assert.equal(r4.body.extracted.title, '갑상선 초음파 검사');
+
+  // ── 5) 모델이 다른 질문(날짜 등)을 이미 한 경우에는 덮어쓰지 않는다 ──
+  const r5 = await call(
+    {messages: [{role: 'user', content: '검사 예약이 있어요'}], mode: 'record'},
+    reply({...baseExtracted, date: null}, {question: '예약 날짜가 언제인가요?', missing: ['날짜']}),
+  );
+  assert.equal(r5.body.question, '예약 날짜가 언제인가요?', '기존 질문 유지');
+  assert.deepEqual(r5.body.missing, ['날짜'], '모델이 질문 중이면 missing을 강제로 바꾸지 않는다');
+
+  // ── 6) 검사·검진이 아닌 기록에는 적용하지 않는다 ──
+  const r6 = await call(
+    {messages: [{role: 'user', content: '어제 두통이 심해서 진료 다녀왔어요'}], mode: 'record'},
+    reply({date: '2026-12-18', date_note: '어제', category: '일상·증상', title: '두통 진료', hospital: '내과', body: '두통', cost: null, planned: false}),
+  );
+  assert.equal(r6.body.question, null);
+  assert.equal(r6.body.missing.includes('검사 종류'), false);
+
+  // ── 7) items 1건(extracted 없음)으로 와도 검사 종류가 없으면 되묻는다 ──
+  const r7 = await call(
+    {messages: [{role: 'user', content: '오늘 검진 예약했어요'}], mode: 'record'},
+    {intent: 'single', summary: null, items: [{...baseExtracted, date: '2026-12-19', title: '검진 예정'}], extracted: null, missing: [], question: null, new_medications: []},
+  );
+  assert.equal(r7.body.question, api.EXAM_KIND_QUESTION);
+  assert.ok(r7.body.missing.includes('검사 종류'));
+
+  // ── 8) 건강검진은 구체적인 검사 종류로 인정한다 ──
+  const r8 = await call(
+    {messages: [{role: 'user', content: '다음 주 종합건강검진 예약이 있어요'}], mode: 'record'},
+    reply({...baseExtracted, title: '종합건강검진 예정'}),
+  );
+  assert.equal(r8.body.question, null);
+  assert.equal(r8.body.missing.includes('검사 종류'), false);
+
+  console.log('PASS: /api/chat — 검사·검진인데 검사 종류가 빠지면 missing "검사 종류" + question으로 되묻기(SYSTEM/PAST_SYSTEM 프롬프트 및 응답 방어)');
+})().catch(e => {console.error(e); process.exit(1);});
