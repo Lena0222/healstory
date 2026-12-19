@@ -62,6 +62,15 @@ export async function sendChat(
   return postJson('/api/chat', {messages, mode, context});
 }
 
+/**
+ * 녹음한 음성(MediaRecorder Blob의 base64)을 서버 /api/transcribe에서 한국어 텍스트로 받아쓴다.
+ * 무음·인식 불가면 빈 문자열을 돌려준다.
+ */
+export async function transcribeAudio(audioBase64: string, mimeType: string): Promise<string> {
+  const data = await postJson('/api/transcribe', {audioBase64, mimeType});
+  return typeof data?.text === 'string' ? data.text : '';
+}
+
 const strArr = (v: unknown): string[] => (
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map(x => x.trim()) : []
 );

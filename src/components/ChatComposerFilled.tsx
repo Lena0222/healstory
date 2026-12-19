@@ -6,6 +6,7 @@ import React from 'react';
 // Chat bar (single row): bg elevated-surface, border outline-variant, p=8, r=full
 //   add(48×48) · input(flex-1) · mic(48×48) · circle btn(48×48 primary)
 //   no text → graphic_eq; has text → arrow_upward
+// Mic states: idle(음성 입력) / listening(녹음 중지, 붉은 강조 링) / transcribing(음성 인식 중, 스피너)
 
 export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
   value?: string;
@@ -17,6 +18,7 @@ export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
   // 힌트 우측 닫기 버튼(48×48). 넘기면 닫기 버튼이 표시된다.
   onDismissHint?: () => void;
   isListening?: boolean;
+  isTranscribing?: boolean;
 };
 
 const S: React.CSSProperties = {
@@ -29,7 +31,7 @@ const S: React.CSSProperties = {
   userSelect:'none',
 };
 
-export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, style, ...props}: ChatComposerFilledProps) {
+export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, isTranscribing=false, style, ...props}: ChatComposerFilledProps) {
   const hasText = value.trim().length > 0;
   const taRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -44,6 +46,8 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
     if (!hasText) return;
     onSend?.(value);
   };
+
+  const micLabel = isListening ? '녹음 중지' : isTranscribing ? '음성 인식 중' : '음성 입력';
 
   return (
     <div
@@ -68,6 +72,29 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
           )}
         </div>
       )}
+      {(isListening || isTranscribing) && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-mic-status={isListening ? 'recording' : 'transcribing'}
+          style={{
+            display:'flex',alignItems:'center',gap:8,alignSelf:'flex-start',maxWidth:'100%',boxSizing:'border-box',
+            padding:'6px 12px',borderRadius:'var(--radius-full)',
+            backgroundColor:isListening?'var(--color-error-container)':'var(--color-primary-soft)',
+            color:isListening?'var(--color-error)':'var(--color-primary)',
+            fontSize:13,lineHeight:'18px',fontWeight:500,
+          }}
+        >
+          {isListening ? (
+            <span aria-hidden="true" data-mic-dot style={{width:8,height:8,borderRadius:'50%',backgroundColor:'var(--color-error)',flexShrink:0,animation:'pulse 1.1s ease-in-out infinite'}}/>
+          ) : (
+            <span aria-hidden="true" data-mic-spinner style={{width:14,height:14,border:'2px solid var(--color-primary)',borderTopColor:'transparent',borderRadius:'50%',animation:'spin .8s linear infinite',flexShrink:0,display:'inline-block'}}/>
+          )}
+          <span style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+            {isListening ? '녹음 중… 다시 누르면 중지' : '음성을 글로 바꾸는 중…'}
+          </span>
+        </div>
+      )}
       <div style={{
         backgroundColor:'var(--color-elevated-surface)',
         border:'1px solid var(--color-outline-variant)',
@@ -88,8 +115,29 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
           placeholder="건강 기록 남기기"
           style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0,resize:'none',maxHeight:120,overflowY:'auto',padding:'12px 4px',boxSizing:'border-box'}}
         />
-        <button onClick={onMic} aria-label="음성 입력" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:isListening?'var(--color-primary)':'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
-          <span style={{...S,fontVariationSettings:isListening?'"FILL" 1, "GRAD" 0, "opsz" 24':'"FILL" 0, "GRAD" 0, "opsz" 24'}}>{isListening?'mic':'mic'}</span>
+        <button
+          onClick={onMic}
+          disabled={isTranscribing}
+          aria-label={micLabel}
+          aria-pressed={isListening}
+          data-mic-button
+          data-recording={isListening?'true':'false'}
+          data-transcribing={isTranscribing?'true':'false'}
+          style={{
+            width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',flexShrink:0,
+            border:'none',
+            background:isListening?'var(--color-error-container)':'transparent',
+            color:isListening?'var(--color-error)':isTranscribing?'var(--color-primary)':'var(--color-on-surface)',
+            cursor:isTranscribing?'not-allowed':'pointer',
+            boxShadow:isListening?'0 0 0 2px var(--color-error)':'none',
+            WebkitTapHighlightColor:'transparent',
+          }}
+        >
+          {isTranscribing ? (
+            <span aria-hidden="true" style={{width:20,height:20,border:'2px solid var(--color-primary)',borderTopColor:'transparent',borderRadius:'50%',animation:'spin .8s linear infinite',display:'inline-block'}}/>
+          ) : (
+            <span style={{...S,fontVariationSettings:isListening?'"FILL" 1, "GRAD" 0, "opsz" 24':'"FILL" 0, "GRAD" 0, "opsz" 24'}}>mic</span>
+          )}
         </button>
         <button
           onClick={handleSend}

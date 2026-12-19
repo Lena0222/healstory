@@ -11,7 +11,7 @@ import {planAuthInit,resolveSessionRestore,canSwitchToDeviceMode} from './lib/au
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
 import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
-import {sendChat,extractHealthCard} from './lib/gemini';
+import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 import {uploadPhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
@@ -60,6 +60,25 @@ function formatHeaderDate(iso:string){
   return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
 }
 
+// 녹음 파일 MIME 크로스브라우저 선택: Chrome·Firefox·Android는 webm/opus, Safari·iOS는 mp4를 지원한다.
+const AUDIO_MIME_CANDIDATES=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
+function pickAudioMimeType(MR:any):string{
+  try{
+    if(MR&&typeof MR.isTypeSupported==='function'){
+      const supported=AUDIO_MIME_CANDIDATES.find(t=>{try{return MR.isTypeSupported(t);}catch{return false;}});
+      if(supported)return supported;
+    }
+  }catch{}
+  return '';
+}
+function blobToBase64(blob:Blob):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const r=new FileReader();
+    r.onload=()=>{const s=String(r.result||'');const i=s.indexOf(',');resolve(i>=0?s.slice(i+1):s);};
+    r.onerror=()=>reject(new Error('음성 데이터를 읽지 못했어요.'));
+    r.readAsDataURL(blob);
+  });
+}
 const STARTERS=['진료를 다녀왔어요','예전에 다녀온 진료 추가하기','검사 예약이 있어요','저장된 내 기록 요약해줘'];
 const PAST_STARTER='예전에 다녀온 진료 추가하기';
 // 구체적인 검사 종류(예: 피검사, 초음파, 건강검진)가 제목·본문에 들어 있는지 판별한다.
@@ -387,7 +406,39 @@ export default function App(){
   const fileRef=useRef<HTMLInputElement>(null);
   const csvFileRef=useRef<HTMLInputElement>(null);
   const [isListening,setIsListening]=useState(false);
-  const recognitionRef=useRef<any>(null);
+  const [isTranscribing,setIsTranscribing]=useState(false);
+  const mediaRecorderRef=useRef<any>(null);
+  const mediaStreamRef=useRef<any>(null);
+  const micChunksRef=useRef<Blob[]>([]);
+  const micMimeRef=useRef('');
+  const micCancelledRef=useRef(false);
+  // 녹음 스트림 정리: 마이크 트랙을 항상 stop()한다.
+  const stopMicTracks=()=>{
+    const stream=mediaStreamRef.current;
+    if(stream){try{stream.getTracks().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}}
+    mediaStreamRef.current=null;
+  };
+  // 진행 중인 녹음·변환을 취소하고 스트림을 정리한다(채팅 닫기 등).
+  const cancelMic=()=>{
+    micCancelledRef.current=true;
+    const rec=mediaRecorderRef.current;
+    mediaRecorderRef.current=null;
+    if(rec){try{rec.onstop=null;rec.onerror=null;if(rec.state!=='inactive')rec.stop();}catch{}}
+    micChunksRef.current=[];
+    stopMicTracks();
+    setIsListening(false);
+    setIsTranscribing(false);
+  };
+  // 채팅이 닫히면 녹음을 멈추고 마이크 스트림을 해제한다.
+  useEffect(()=>{if(!chatOpen)cancelMic();},[chatOpen]);
+  // 앱 언마운트 시에도 마이크 스트림이 남지 않게 한다.
+  useEffect(()=>()=>{
+    const rec=mediaRecorderRef.current;
+    if(rec){try{rec.onstop=null;if(rec.state!=='inactive')rec.stop();}catch{}}
+    const stream=mediaStreamRef.current;
+    if(stream){try{stream.getTracks().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}}
+    mediaStreamRef.current=null;
+  },[]);
 
   // Detail overlay
   const [detail,setDetail]=useState<RecordItem|null>(null);
@@ -710,7 +761,7 @@ export default function App(){
     setExamContext(rec);
   };
 
-  const closeChat=()=>{setChatOpen(false);setExamContext(null);};
+  const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);};
 
   // 건강카드 모드 전송 — 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문을 한 번 거친다.
   const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[]})=>{
@@ -936,28 +987,96 @@ export default function App(){
     setChatPhotos(p=>[...p,...loaded]);
   };
 
-  // Voice input (Web Speech API)
-  const handleMic=()=>{
-    const SR=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
-    if(!SR){setSnackbar('이 브라우저는 음성 입력을 지원하지 않아요.');return;}
-    if(isListening){
-      recognitionRef.current?.stop();
-      setIsListening(false);
+  // Voice input — MediaRecorder로 녹음 → 서버 /api/transcribe(Gemini)로 한국어 받아쓰기
+  const finishMicRecording=async()=>{
+    const recorder=mediaRecorderRef.current;
+    mediaRecorderRef.current=null;
+    stopMicTracks();
+    setIsListening(false);
+    if(micCancelledRef.current){micCancelledRef.current=false;micChunksRef.current=[];return;}
+    const chunks=micChunksRef.current;
+    micChunksRef.current=[];
+    const mimeType=(recorder&&recorder.mimeType)||micMimeRef.current||'audio/webm';
+    let blob:Blob;
+    try{blob=new Blob(chunks,{type:mimeType});}catch{blob=new Blob(chunks);}
+    if(!blob.size){
+      setSnackbar('음성이 인식되지 않았어요. 다시 말씀해 주세요.');
       return;
     }
-    const r=new SR();
-    recognitionRef.current=r;
-    r.lang='ko-KR';
-    r.interimResults=false;
-    r.maxAlternatives=1;
-    r.onresult=(e:any)=>{
-      const transcript=e.results[0][0].transcript;
-      setChatInput(prev=>prev?(prev+' '+transcript):transcript);
-    };
-    r.onerror=()=>setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
-    r.onend=()=>setIsListening(false);
-    r.start();
-    setIsListening(true);
+    setIsTranscribing(true);
+    try{
+      const audioBase64=await blobToBase64(blob);
+      const text=(await transcribeAudio(audioBase64,mimeType)).trim();
+      if(!text){
+        setSnackbar('음성이 인식되지 않았어요. 다시 말씀해 주세요.');
+        return;
+      }
+      // 녹음 전에 적어 둔 텍스트가 있으면 공백을 두고 이어 붙인다.
+      setChatInput(prev=>prev.trim()?`${prev.replace(/\s+$/,'')} ${text}`:text);
+    }catch(e:any){
+      setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
+    }finally{
+      setIsTranscribing(false);
+    }
+  };
+  const handleMic=async()=>{
+    if(isTranscribing)return;
+    if(isListening){
+      const rec=mediaRecorderRef.current;
+      if(rec){
+        try{rec.stop();}catch{mediaRecorderRef.current=null;stopMicTracks();setIsListening(false);}
+      }else{
+        stopMicTracks();setIsListening(false);
+      }
+      return;
+    }
+    const MR=(window as any).MediaRecorder;
+    const md=(navigator as any).mediaDevices;
+    if(!MR||!md||typeof md.getUserMedia!=='function'){
+      setSnackbar('이 브라우저는 음성 입력을 지원하지 않아요.');
+      return;
+    }
+    let stream:any=null;
+    try{
+      stream=await md.getUserMedia({audio:true});
+      mediaStreamRef.current=stream;
+      micCancelledRef.current=false;
+      const picked=pickAudioMimeType(MR);
+      let recorder:any;
+      try{recorder=picked?new MR(stream,{mimeType:picked}):new MR(stream);}
+      catch{recorder=new MR(stream);}
+      mediaRecorderRef.current=recorder;
+      micMimeRef.current=(recorder&&recorder.mimeType)||picked||'audio/webm';
+      micChunksRef.current=[];
+      recorder.ondataavailable=(e:any)=>{if(e&&e.data)micChunksRef.current.push(e.data);};
+      recorder.onstop=()=>{void finishMicRecording();};
+      recorder.onerror=()=>{
+        micCancelledRef.current=true;
+        mediaRecorderRef.current=null;
+        stopMicTracks();
+        micChunksRef.current=[];
+        setIsListening(false);
+        setIsTranscribing(false);
+        setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
+      };
+      recorder.start();
+      setIsListening(true);
+    }catch(err:any){
+      try{stream?.getTracks?.().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}
+      mediaStreamRef.current=null;
+      mediaRecorderRef.current=null;
+      setIsListening(false);
+      const name=err?.name||'';
+      if(name==='NotAllowedError'||name==='PermissionDeniedError'||name==='SecurityError'){
+        setSnackbar('마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.');
+      }else if(name==='NotFoundError'||name==='DevicesNotFoundError'){
+        setSnackbar('마이크를 찾을 수 없어요. 마이크가 연결돼 있는지 확인해 주세요.');
+      }else if(name==='NotReadableError'||name==='TrackStartError'){
+        setSnackbar('마이크를 사용할 수 없어요. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요.');
+      }else{
+        setSnackbar('마이크를 켜지 못했어요. 다시 시도해 주세요.');
+      }
+    }
   };
 
   // Calendar helpers
@@ -2276,6 +2395,7 @@ export default function App(){
         onAdd={()=>fileRef.current?.click()}
         onMic={handleMic}
         isListening={isListening}
+        isTranscribing={isTranscribing}
         hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
         onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}

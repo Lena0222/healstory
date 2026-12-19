@@ -51,7 +51,8 @@
     "test:auth": "node tests/authFlow.cjs && node tests/authFlowUi.cjs",
     "test:ui": "node tests/uiHintsUi.cjs",
     "test:chat": "node tests/chatApi.cjs && node tests/examResultUi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat"
+    "test:mic": "node tests/transcribeApi.cjs && node tests/micUi.cjs",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic"
   },
   "private": true
 }

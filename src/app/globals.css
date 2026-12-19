@@ -264,6 +264,11 @@ body {
   to { transform: rotate(360deg); }
 }
 
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.8); }
+}
+
 /* ── Typography utility classes ───────────────────────────── */
 .type-display-large  { font-size: var(--text-display-large-size);   line-height: var(--text-display-large-lh);   font-weight: var(--text-display-large-weight);  }
 .type-display-medium { font-size: var(--text-display-medium-size);  line-height: var(--text-display-medium-lh);  font-weight: var(--text-display-medium-weight); }
