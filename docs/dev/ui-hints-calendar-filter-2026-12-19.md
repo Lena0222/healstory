@@ -6,8 +6,10 @@
 |---|---|
 | `8738fe6` | fix: 첫 방문 힌트·캘린더 CategoryFilter·채팅 첫 기록 힌트 닫기·상단 빈 설정 아이콘 제거 |
 | `a740d6c` | fix: FAB 첫 방문 힌트가 온보딩·저장 방식 선택 중 시작되지 않고 메인 진입 때 표시되도록 보정 |
+| `027276f` | docs: 첫 방문 힌트·캘린더 CategoryFilter·채팅 힌트 닫기·상단바 정리 검증 기록 |
+| `51bd8e1` | fix: 첫 로드에 이미 기록이 있던 사용자는 모두 삭제해도 FAB 힌트를 다시 띄우지 않도록 보정 |
 
-`main` 푸시 → Vercel 자동 배포 성공(`Vercel: success`, `a740d6c` 2026-12-19T05:43:20Z, 배포 `https://vercel.com/lena18/health-record-app/25Usx3h73iYZ48mKx7CPMBHbHj2K`).
+`main` 푸시 → Vercel 자동 배포 성공(`51bd8e1` `Vercel: success`, 배포 `https://vercel.com/lena18/health-record-app/26bN33KF49JthAZfQtTrK1U3UQsj`). 직전 `a740d6c` 배포는 `https://vercel.com/lena18/health-record-app/25Usx3h73iYZ48mKx7CPMBHbHj2K`이며 실브라우저 검증은 `a740d6c` 배포에서 수행했다(`51bd8e1`은 기록이 있던 사용자가 모두 삭제하는 경우만 추가로 막는 변경).
 
 ## 1) 홈 FAB `'기억나는 내용을 남겨보세요'` 말풍선 — 첫 접속 1회만, 서서히 사라짐
 
