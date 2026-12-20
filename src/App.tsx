@@ -13,6 +13,8 @@ import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
+import {prepareAiAttachments,ATTACHMENT_DEFAULT_PROMPT,ATTACHMENT_SKIPPED_TOO_LARGE,MAX_PDF_BASE64_LENGTH,estimateBase64Length} from './lib/chatAttachments';
+import type {AiAttachment} from './lib/chatAttachments';
 import {parseNewMedications,formatMedicationEntry,parseMedicationEntry,isMedNameInCard,appendMedicationNote,MED_FREQ_LABEL} from './lib/medication';
 import type {MedSuggestion,MedFrequency} from './lib/medication';
 import {uploadPhoto,deletePhoto} from './lib/storage';
@@ -463,6 +465,8 @@ export default function App(){
   const [showSource,setShowSource]=useState(false);
   const chatEndRef=useRef<HTMLDivElement>(null);
   const fileRef=useRef<HTMLInputElement>(null);
+  // 채팅에 첨부한 파일의 원본(업로드 직후에도 서명 URL 대신 바로 AI 첨부로 쓸 수 있게). 저장소에는 남기지 않는다.
+  const chatPhotoFilesRef=useRef<WeakMap<object,File>>(new WeakMap());
   const csvFileRef=useRef<HTMLInputElement>(null);
   const [isListening,setIsListening]=useState(false);
   const [isTranscribing,setIsTranscribing]=useState(false);
@@ -982,9 +986,12 @@ export default function App(){
   // Send message → Gemini
   const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
     const effectiveMode=modeOverride||chatMode;
-    if(!text.trim()||chatBusy)return;
+    // 사진·PDF만 첨부한 상태에서 전송하면 AI가 바로 읽도록 기본 안내 문구로 보낸다.
+    const hasPhotoAttachments=chatPhotos.length>0&&effectiveMode!=='healthcard';
+    const content=text.trim()||(hasPhotoAttachments?ATTACHMENT_DEFAULT_PROMPT:'');
+    if(!content||chatBusy)return;
     if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
-    const userMsg:ChatMessage={role:'user',content:text.trim()};
+    const userMsg:ChatMessage={role:'user',content};
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
     setChatStep('greeting');
@@ -997,7 +1004,14 @@ export default function App(){
         records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
         healthCard,
       };
-      const res=await sendChat(nextMessages,effectiveMode==='past'?'past':'record',ctx);
+      // 첨부 사진·PDF를 AI 분석용 inline_data(mimeType+base64)로 변환 — 이미지는 1280px JPEG, PDF는 3MB 이하만.
+      let attachments:AiAttachment[]=[];
+      if(hasPhotoAttachments){
+        const prep=await prepareAiAttachments(chatPhotos,(p)=>chatPhotoFilesRef.current.get(p));
+        attachments=prep.attachments;
+        if(prep.notices.length)setSnackbar(prep.notices[0]);
+      }
+      const res=await sendChat(nextMessages,effectiveMode==='past'?'past':'record',ctx,attachments);
       const userText=nextMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
       if(res.summary){
         setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
@@ -1008,11 +1022,11 @@ export default function App(){
           const one=res.items[0];
           const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
           const item:RecordItem=examContext
-            ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
+            ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},content,chatPhotos)
             :{
               id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
               category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
-              body:one.body||'',original:text.trim(),cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
+              body:one.body||'',original:content,cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
             };
           setDraft(item);setChatMode('record');setChatStep('preview');return;
         }
@@ -1026,7 +1040,7 @@ export default function App(){
             title:it.title||'',
             hospital:it.hospital||'',
             body:it.body||'',
-            original:text.trim(),
+            original:content,
             cost:costValue(it.cost),
             planned:it.planned??false,
             photos:[],
@@ -1048,7 +1062,7 @@ export default function App(){
         // 추출 완료 — preview 단계로
         const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
         const item:RecordItem=examContext
-          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},text.trim(),chatPhotos)
+          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},content,chatPhotos)
           :{
             id:crypto.randomUUID(),
             date:safe.date,
@@ -1057,7 +1071,7 @@ export default function App(){
             title:res.extracted.title||'',
             hospital:res.extracted.hospital||'',
             body:extractedBody,
-            original:text.trim(),
+            original:content,
             cost:costValue(res.extracted.cost),
             planned:res.extracted.planned??false,
             photos:chatPhotos,
@@ -1165,20 +1179,30 @@ export default function App(){
     if(!files)return;
     const loaded:RecordItem['photos']=[];
     const tempId=draft?.id||crypto.randomUUID();
+    let pdfTooLarge=false;
     for(const f of Array.from(files)){
-      const okType=['image/jpeg','image/png','image/webp','application/pdf'].includes(f.type)||/\.(pdf|jpe?g|png|webp)$/i.test(f.name);
-      if(!okType||f.size>5000000){setSnackbar('PDF·JPG·JPEG·PNG·WebP, 5MB 이하 파일만 첨부할 수 있어요.');continue;}
+      const type=String(f.type||'').toLowerCase();
+      const okType=['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'].includes(type)||/\.(pdf|jpe?g|png|webp|heic|heif)$/i.test(f.name);
+      if(!okType||f.size>5000000){setSnackbar('PDF·JPG·PNG·WebP·HEIC, 5MB 이하 파일만 첨부할 수 있어요.');continue;}
+      const isPdfFile=type==='application/pdf'||/\.pdf$/i.test(f.name);
+      // PDF는 base64 기준 3MB를 넘으면 첨부만 하고 AI 자동 읽기는 건너뛴다.
+      if(isPdfFile&&estimateBase64Length(f.size)>MAX_PDF_BASE64_LENGTH)pdfTooLarge=true;
       if(isCloud){
         try{
           const uploaded=await uploadPhoto(f,tempId);
-          loaded.push({name:f.name,url:uploaded.url,path:uploaded.path});
+          const photo={name:f.name,url:uploaded.url,path:uploaded.path};
+          chatPhotoFilesRef.current.set(photo,f);
+          loaded.push(photo);
         }catch(e:any){setSnackbar('사진 업로드 실패: '+(e.message||'오류'));}
       }else{
         const url=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(f);});
-        loaded.push({name:f.name,url});
+        const photo={name:f.name,url};
+        chatPhotoFilesRef.current.set(photo,f);
+        loaded.push(photo);
       }
     }
     setChatPhotos(p=>[...p,...loaded]);
+    if(pdfTooLarge)setSnackbar(ATTACHMENT_SKIPPED_TOO_LARGE);
   };
 
   // Voice input — MediaRecorder로 녹음 → 서버 /api/transcribe(Gemini)로 한국어 받아쓰기
@@ -2641,9 +2665,10 @@ export default function App(){
 
         {/* Photos */}
         {chatPhotos.length>0&&(
+          <>
           <div style={{display:'flex',gap:'var(--spacing-xs)',flexWrap:'wrap'}}>
             {chatPhotos.map((p,i)=>(
-              <div key={i} style={{position:'relative'}}>
+              <div key={i} data-chat-photo={isPdf(p)?'pdf':'image'} style={{position:'relative'}}>
                 {isPdf(p)?(
                   <div style={{height:72,padding:'0 12px',borderRadius:'var(--radius-sm)',backgroundColor:'var(--color-surface-container)',display:'flex',alignItems:'center',gap:6,border:'1px solid var(--color-outline-variant)'}}>
                     {sym('picture_as_pdf',20,'var(--color-primary)')}
@@ -2653,10 +2678,17 @@ export default function App(){
                   <img src={p.url} alt={p.name} style={{width:72,height:72,borderRadius:'var(--radius-sm)',objectFit:'cover'}}/>
                 )}
                 <button onClick={()=>setChatPhotos(ph=>ph.filter((_,j)=>j!==i))}
+                  aria-label={`첨부 삭제 ${p.name}`}
                   style={{position:'absolute',top:-4,right:-4,width:20,height:20,borderRadius:'50%',border:'none',backgroundColor:'var(--color-on-surface)',color:'var(--color-surface)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',fontSize:12}}>✕</button>
               </div>
             ))}
           </div>
+          {chatMode!=='healthcard'&&(
+            <div data-chat-attachment-hint="" style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface-variant)'}}>
+              첨부한 사진·PDF는 전송하면 AI가 읽어 건강 기록으로 정리해요. (한 번에 최대 3개, PDF는 3MB까지)
+            </div>
+          )}
+          </>
         )}
 
         <div ref={chatEndRef}/>
@@ -2696,16 +2728,17 @@ export default function App(){
       )}
 
       {/* Composer */}
-      <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple hidden
+      <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden
         onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('파일을 읽지 못했어요.'));e.target.value='';}}/>
       <ChatComposerFilled
         value={chatInput}
         onChange={setChatInput}
-        onSend={chatMode==='healthcard'?handleHealthCardSend:handleSend}
+        onSend={(v)=>{if(chatMode==='healthcard'){void handleHealthCardSend(v);return;}handleSend(v||(chatPhotos.length?ATTACHMENT_DEFAULT_PROMPT:''));}}
         onAdd={()=>fileRef.current?.click()}
         onMic={handleMic}
         isListening={isListening}
         isTranscribing={isTranscribing}
+        hasAttachments={chatPhotos.length>0&&chatMode!=='healthcard'}
         hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
         onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}

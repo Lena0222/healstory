@@ -58,6 +58,10 @@ assert.match(ai, /민감한 개인식별정보는 직접 입력하지 마/);
 assert.match(ai, /동의하지 않아도 서비스는 이용할 수 있으며/);
 assert.match(ai, /직접 입력만으로 건강 기록을 남길 수 있/);
 assert.match(ai, /스토어 정식 출시 시에는 모델 학습에 활용되지 않는 유료 모델로 전환/);
+// 4-1) 첨부 사진·PDF 분석도 국외 이전 항목에 포함
+assert.match(privacy, /첨부한 사진·PDF 파일\(약봉투·처방전·진료비 영수증·검사 결과지 등\)/);
+assert.match(ai, /사진·PDF 첨부 분석: 채팅에 첨부한 사진·PDF 파일/);
+assert.match(docs.sensitive.sections.map(s => s.body).join('\n'), /채팅에 입력한 건강 기록 텍스트, 첨부한 사진·PDF 파일/);
 
 // 5) 문서 종류 5종 유지
 assert.deepEqual(Object.keys(docs).sort(), ['ai_transfer', 'license', 'privacy', 'sensitive', 'terms']);

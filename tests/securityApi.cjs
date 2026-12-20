@@ -151,6 +151,19 @@ function resetNet() {
     assert.equal(profileCall.headers.Authorization, 'Bearer token-ok', 'anon 키 환경에서는 사용자 토큰으로 본인 행 조회');
   }
 
+  // 첨부(attachments) 요청에도 같은 가드가 먼저 적용된다: 잘못된 토큰 401, 동의 false 403
+  resetNet();
+  net.profileRows = [{ai_transfer_agreed: false}];
+  net.gemini = goodChatReply;
+  r = await call(chatApi.default, {body: {...goodChatBody, attachments: [{mimeType: 'image/png', data: 'QUJD'}]}, headers: {authorization: 'Bearer token-ok'}});
+  assert.equal(r.status, 403, 'chat 첨부 요청도 동의 false → 403');
+  assert.equal(net.calls.some(c => c.url.includes('generativelanguage')), false, '첨부 403이면 Gemini 호출 없음');
+  resetNet();
+  net.gemini = goodChatReply;
+  r = await call(chatApi.default, {body: {...goodChatBody, attachments: [{mimeType: 'image/png', data: 'QUJD'}]}, headers: {authorization: 'Bearer expired-token'}});
+  assert.equal(r.status, 401, 'chat 첨부 요청도 잘못된 토큰 → 401');
+  assert.equal(net.calls.some(c => c.url.includes('generativelanguage')), false, '첨부 401이면 Gemini 호출 없음');
+
   // ── 4) 유효 토큰 + 동의 true → 200 / profiles 행 없음(레거시) → 허용 ──
   resetNet();
   net.profileRows = [{ai_transfer_agreed: true}];

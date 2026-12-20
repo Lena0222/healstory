@@ -39,6 +39,7 @@ export interface HealthCardExtraction extends HealthCard {
 }
 
 import {supabase} from './supabase';
+import type {AiAttachment} from './chatAttachments';
 
 // 모든 AI 호출은 서버 API(/api/*)를 거친다.
 // - 비밀 키(GEMINI_API_KEY)를 브라우저 번들에 넣지 않는다.
@@ -71,8 +72,12 @@ export async function sendChat(
   messages: ChatMessage[],
   mode: 'record' | 'past' = 'record',
   context?: { records?: any[]; healthCard?: HealthCard },
+  attachments?: AiAttachment[],
 ): Promise<ChatResponse> {
-  return postJson('/api/chat', {messages, mode, context});
+  const body: Record<string, unknown> = {messages, mode, context};
+  // 사진·PDF 첨부가 있을 때만 attachments를 싣는다([{ mimeType, data(base64) }], 최대 3개).
+  if (attachments && attachments.length) body.attachments = attachments;
+  return postJson('/api/chat', body);
 }
 
 /**

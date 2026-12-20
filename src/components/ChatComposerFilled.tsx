@@ -19,6 +19,8 @@ export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
   onDismissHint?: () => void;
   isListening?: boolean;
   isTranscribing?: boolean;
+  // 사진·PDF를 첨부한 상태: 텍스트가 비어도 전송 버튼(arrow_upward)으로 보낼 수 있다.
+  hasAttachments?: boolean;
 };
 
 const S: React.CSSProperties = {
@@ -31,8 +33,9 @@ const S: React.CSSProperties = {
   userSelect:'none',
 };
 
-export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, isTranscribing=false, style, ...props}: ChatComposerFilledProps) {
+export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, isTranscribing=false, hasAttachments=false, style, ...props}: ChatComposerFilledProps) {
   const hasText = value.trim().length > 0;
+  const canSend = hasText || hasAttachments;
   const taRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
@@ -43,7 +46,7 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
   }, [value]);
 
   const handleSend = () => {
-    if (!hasText) return;
+    if (!canSend) return;
     onSend?.(value);
   };
 
@@ -141,10 +144,12 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
         </button>
         <button
           onClick={handleSend}
-          aria-label={hasText ? '전송' : '음성 대화'}
+          aria-label={canSend ? '전송' : '음성 대화'}
+          data-send-button
+          data-can-send={canSend?'true':'false'}
           style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',borderRadius:'50%',backgroundColor:'var(--color-primary)',cursor:'pointer',flexShrink:0,WebkitTapHighlightColor:'transparent'}}
         >
-          <span style={{...S,color:'#fff'}}>{hasText ? 'arrow_upward' : 'graphic_eq'}</span>
+          <span style={{...S,color:'#fff'}}>{canSend ? 'arrow_upward' : 'graphic_eq'}</span>
         </button>
       </div>
     </div>

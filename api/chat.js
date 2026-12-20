@@ -6,9 +6,15 @@ import apiGuard from '../src/lib/apiGuard.cjs';
 export const MAX_CHAT_MESSAGES = 30;
 export const MAX_CHAT_MESSAGE_CHARS = 4000;
 export const MAX_CHAT_CONTEXT_CHARS = 30000;
+// 첨부 사진·PDF 분석: 최대 3개, base64 합계 약 4.5MB 이내(Vercel 요청 본문 한도) 
+export const MAX_CHAT_ATTACHMENTS = 3;
+export const MAX_CHAT_ATTACHMENTS_TOTAL_BASE64 = Math.floor(4.5 * 1024 * 1024);
+export const ALLOWED_ATTACHMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
+export const ATTACHMENT_DEFAULT_PROMPT = '첨부한 사진·문서 내용을 읽고 건강 기록으로 정리해 주세요.';
 export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
 export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
+export const SAFE_INVALID_ATTACHMENT_ERROR = '첨부 파일 형식이 올바르지 않아요. JPG·PNG·WebP·HEIC 이미지 또는 PDF만 보낼 수 있어요.';
 
 function safeGeminiMessage(status) {
   if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
@@ -83,6 +89,15 @@ function appendMedicationNote(body, meds) {
   return base ? `${base}\n${line}` : line;
 }
 
+// 첨부 이미지·PDF 판독 규칙 — SYSTEM·PAST_SYSTEM 공통
+const ATTACHMENT_RULES = `- 첨부 이미지·PDF 판독(약봉투, 처방전, 진료비 영수증·계산서, 검사 결과지): 사용자 메시지에 사진이나 PDF가 첨부되어 있으면 첨부된 파일을 직접 읽고 건강 기록으로 정리한다.
+  - 사진·문서에서 읽어낼 항목: 날짜(진료일·처방일·검사일·결제일), 병원명(약국명 포함), 진료·검사 내용, 검사 종류와 주요 수치(검사 결과지의 항목·수치·참고치·정상/이상 표시는 해석하지 말고 body에 원문 그대로), 처방약(new_medications에 [{ "name": "약이름", "frequency": "routine" | "occasional" }] 형식으로 빠짐없이 — 매일/장기 복용은 루틴, 필요 시·단기 복용은 간헐), 비용(cost — 영수증·계산서의 총 결제금액을 원 단위 정수만).
+  - 날짜는 문서에 인쇄된 날짜를 그대로 date로 쓴다. 문서에 연도가 있으면 그 연도를 사용한다. 날짜가 여러 개면 진료일·처방일을 우선한다.
+  - 첨부 문서에 날짜나 병원이 다른 진료·검사·처방이 2건 이상 있으면 intent를 "batch"로 하고 items 배열에 빠짐없이 모두 넣는다.
+  - 글씨가 흐리거나 잘려서 안 보이는 항목은 절대 추측해서 지어내지 말고, missing에 그 항목명을 넣고 question으로 한 번에 한 가지만 묻는다. (예: "첨부하신 사진에서 진료 날짜가 잘 안 보여요. 언제 방문하셨나요?")
+  - 첨부 파일에서 읽은 사실만 옮기고, 의학적 해석·진단·처방 판단·약 추천은 하지 않는다. 정상/이상 여부를 새로 판단하지 말고 문서에 적힌 내용만 기록한다.
+  - 사용자 텍스트가 첨부 파일과 무관하면 첨부 판독 결과를 억지로 만들지 않는다.`;
+
 const MED_RULES = `- new_medications: 진료·일정·증상 기록을 말할 때 복용한 약이나 처방받은 약이 언급되면 new_medications 배열에 [{ "name": "약이름", "frequency": "routine" | "occasional" }] 형식으로 빠짐없이 추출한다. 언급이 없으면 [].
   - 루틴화된 약(매일/꾸준히 먹는 약: 혈압약, 갑상선약, 당뇨약, 매일 먹는 영양제, 장기 처방약) → frequency: "routine" (라벨 "[루틴]")
   - 간헐적으로 먹는 약(아플 때만/단기/필요 시 먹는 약: 진통제, 두통약, 항생제 3일치, 감기약, 알레르기약) → frequency: "occasional" (라벨 "[간헐]")
@@ -108,18 +123,56 @@ export default async function handler(req, res) {
   const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
   if (!guard.ok) return;
 
-  const { messages, mode, context } = req.body || {};
+  const { messages, mode, context, attachments: rawAttachments } = req.body || {};
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages required' });
   }
   if (messages.length > MAX_CHAT_MESSAGES) {
     return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
   }
-  for (const m of messages) {
-    if (!m || typeof m.content !== 'string') {
+
+  // ── 첨부 사진·PDF 검증: 최대 3개, 허용 MIME·base64 형식, 총 base64 4.5MB 이내 ──
+  const attachments = [];
+  if (rawAttachments !== undefined && rawAttachments !== null) {
+    if (!Array.isArray(rawAttachments)) {
+      return res.status(400).json({ error: SAFE_INVALID_ATTACHMENT_ERROR });
+    }
+    if (rawAttachments.length > MAX_CHAT_ATTACHMENTS) {
+      return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
+    }
+    let totalBase64 = 0;
+    for (const att of rawAttachments) {
+      if (!att || typeof att !== 'object' || Array.isArray(att)) {
+        return res.status(400).json({ error: SAFE_INVALID_ATTACHMENT_ERROR });
+      }
+      const mimeType = typeof att.mimeType === 'string' ? att.mimeType.split(';')[0].trim().toLowerCase() : '';
+      if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(mimeType)) {
+        return res.status(400).json({ error: SAFE_INVALID_ATTACHMENT_ERROR });
+      }
+      if (typeof att.data !== 'string' || !att.data) {
+        return res.status(400).json({ error: SAFE_INVALID_ATTACHMENT_ERROR });
+      }
+      // data: 접두사 없는 순수 base64만 허용한다.
+      const data = att.data.replace(/\s+/g, '');
+      if (data.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        return res.status(400).json({ error: SAFE_INVALID_ATTACHMENT_ERROR });
+      }
+      totalBase64 += data.length;
+      if (totalBase64 > MAX_CHAT_ATTACHMENTS_TOTAL_BASE64) {
+        return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
+      }
+      attachments.push({ mimeType, data });
+    }
+  }
+
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    // 첨부가 있으면 사용자 메시지의 content는 비어 있어도 된다(기본 안내 문구로 채운다).
+    const emptyAllowed = attachments.length > 0 && !!m && m.role !== 'assistant' && (m.content === undefined || m.content === null);
+    if (!m || (typeof m.content !== 'string' && !emptyAllowed)) {
       return res.status(400).json({ error: 'messages required' });
     }
-    if (m.content.length > MAX_CHAT_MESSAGE_CHARS) {
+    if (typeof m.content === 'string' && m.content.length > MAX_CHAT_MESSAGE_CHARS) {
       return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
     }
   }
@@ -150,6 +203,7 @@ export default async function handler(req, res) {
 - 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 충분한 정보가 모이면 아래 JSON을 반환한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
+${ATTACHMENT_RULES}
 
 추출 필드와 응답 형식은 아래 동일:
 - date: YYYY-MM-DD. 모호하면 추정값. 전혀 모르면 null.
@@ -211,12 +265,26 @@ ${MED_RULES}
 - 한 번에 하나씩만 질문한다.
 - 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
+${ATTACHMENT_RULES}
 - 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.${contextBlock}`;
 
-  const contents = messages.map(m => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.content }],
-  }));
+  // 첨부 사진·PDF는 마지막 user 메시지의 parts에 inline_data로 붙인다.
+  // 사용자 텍스트가 비어 있으면 기본 안내 문구로 채워 Gemini가 바로 첨부를 판독하게 한다.
+  let lastUserIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i] && messages[i].role !== 'assistant') { lastUserIndex = i; break; }
+  }
+  const contents = messages.map((m, idx) => {
+    const rawText = typeof m.content === 'string' ? m.content : '';
+    const text = idx === lastUserIndex && attachments.length && !rawText.trim() ? ATTACHMENT_DEFAULT_PROMPT : rawText;
+    const parts = [{ text }];
+    if (idx === lastUserIndex && attachments.length) {
+      for (const att of attachments) {
+        parts.push({ inline_data: { mime_type: att.mimeType, data: att.data } });
+      }
+    }
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
 
   try {
     const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
@@ -258,7 +326,7 @@ ${MED_RULES}
     // ── 응답 방어: 비용 문자열 → 숫자, "오늘"인데 다른 연도로 추출된 날짜 → 오늘 ──
     const userText = (messages || [])
       .filter(m => m.role !== 'assistant')
-      .map(m => String(m.content || ''))
+      .map(m => (typeof m.content === 'string' && m.content.trim()) ? m.content : (attachments.length ? ATTACHMENT_DEFAULT_PROMPT : ''))
       .join(' ');
 
     const normalizeCost = (v) => {
