@@ -12,7 +12,9 @@ function safeGeminiMessage(status) {
   if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
   return SAFE_SERVER_ERROR;
 }
-export const TRANSCRIBE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
+// 음성 받아쓰기처럼 단순한 작업은 응답이 가장 빠른 Flash Lite를 최우선으로 두고,
+// 실패·과부하 시에만 상위 Flash 모델로 넘어간다.
+export const TRANSCRIBE_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
 export const DEFAULT_AUDIO_MIME = 'audio/webm';
 
 export const TRANSCRIBE_PROMPT = [
@@ -22,8 +24,10 @@ export const TRANSCRIBE_PROMPT = [
   '규칙:',
   '- 화자가 말한 내용을 요약하거나 해석하지 말고 들리는 그대로 받아적는다. 진단·원인·투약 권고를 덧붙이지 않는다.',
   '- 병원명, 약 이름, 날짜, 숫자는 들리는 대로 정확하게 적는다. (예: "온유내과", "갑상선 약", "12월 19일", "15000원")',
+  '- 음성이 들리지 않거나 무음·배경 잡음만 있으면 절대 단어를 추측하거나 지어내지 말고 빈 문자열 ""만 반환한다.',
+  '- 들리지 않는 단어를 상상해서 채우거나 인사말("감사합니다" 등)을 지어내지 않는다.',
   '- 인식된 텍스트만 출력한다. 불필요한 설명, 인사말, 따옴표, 마크다운, 코드펜스, 라벨을 붙이지 않는다.',
-  '- 무음이거나 알아들을 수 없으면 빈 문자열만 출력한다.',
+  '- 알아들을 수 없는 부분만 있으면 빈 문자열만 출력한다.',
 ].join('\n');
 
 // MediaRecorder의 mimeType에는 codec 파라미터가 붙는다(예: "audio/webm;codecs=opus").
@@ -55,6 +59,28 @@ export function cleanTranscriptText(raw) {
       }
     }
   }
+  return t;
+}
+
+// 무음·배경 잡음에서 모델이 지어내기 쉬운 의미 없는 문장(환각) 패턴.
+// 진짜 발화일 수 있는 내용은 건드리지 않도록 짧고 전형적인 패턴만 잡는다.
+export const SILENT_HALLUCINATION_PATTERNS = [
+  /^[\s.,!?~…·\-_()[\]{}<>"'“”‘’]+$/,
+  /^[(\[【]?\s*(무음|정적|소음|잡음|silence|no\s*speech|background\s*noise|inaudible)\s*[)\]】]?[.!]?$/i,
+  /^(네\s*)?(감사합니다|고맙습니다)[.!]?$/,
+  /(시청해\s*주셔서\s*감사합니다|구독과\s*좋아요|좋아요와\s*구독|다음\s*시간에\s*뵙겠습니다|자막\s*(제공|by)|이상입니다)[.!]?$/i,
+  /^(thank\s*you(\s*for\s*watching)?|thanks(\s*for\s*watching)?|please\s*subscribe)[.!]?$/i,
+  /^(빈\s*문자열|빈문자열|empty|none|null)[.!]?$/i,
+];
+export function isSilentHallucination(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return true;
+  return SILENT_HALLUCINATION_PATTERNS.some(re => re.test(t));
+}
+// 정리를 마친 뒤 무음 환각이면 빈 문자열로 바꿔 클라이언트가 입력창을 채우지 않게 한다.
+export function sanitizeTranscriptText(raw) {
+  const t = cleanTranscriptText(raw);
+  if (!t || isSilentHallucination(t)) return '';
   return t;
 }
 
@@ -143,7 +169,7 @@ export default async function handler(req, res) {
     // 무음·인식 불가 등으로 텍스트가 비어 있으면 빈 문자열을 내려준다.
     const parts = data?.candidates?.[0]?.content?.parts;
     const raw = Array.isArray(parts) ? parts.map(p => (typeof p?.text === 'string' ? p.text : '')).join('') : '';
-    const text = cleanTranscriptText(raw);
+    const text = sanitizeTranscriptText(raw);
 
     return res.status(200).json({ text });
   } catch (e) {

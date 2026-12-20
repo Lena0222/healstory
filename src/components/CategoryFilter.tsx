@@ -82,4 +82,48 @@ export function CategoryFilter({state='Default', label='산부인과', categoryC
   );
 }
 CategoryFilter.displayName = 'Category Filter';
+
+export type CategoryFilterItem = {name: string; color?: string};
+export type CategoryFilterBarProps = {
+  categories: CategoryFilterItem[];
+  selected?: string;
+  onSelect?: (name: string) => void;
+  allLabel?: string;
+  style?: React.CSSProperties;
+};
+
+// 카테고리 목록(예: catList)을 받아 항상 '전체' 다음에 받은 순서 그대로 렌더한다.
+// 내부에 고정 카테고리 배열을 두지 않으므로 사용자가 바꾼 순서·추가·삭제가 그대로 반영된다.
+export function CategoryFilterBar({categories, selected='전체', onSelect, allLabel='전체', style, ...props}: CategoryFilterBarProps) {
+  const items: CategoryFilterItem[] = [{name: allLabel, color: 'var(--color-on-surface-variant)'}, ...categories];
+  return (
+    <div
+      {...props}
+      data-category-filter-bar=""
+      style={{
+        backgroundColor: 'var(--color-elevated-surface)',
+        padding: '0 16px',
+        overflowX: 'auto',
+        display: 'flex',
+        gap: 4,
+        scrollbarWidth: 'none' as any,
+        WebkitOverflowScrolling: 'touch' as any,
+        ...style,
+      }}
+    >
+      {items.map(c => (
+        <CategoryFilter
+          key={c.name}
+          label={c.name}
+          data-category-tab={c.name}
+          state={selected === c.name ? 'Selected' : 'Default'}
+          categoryColor={c.color || 'var(--color-on-surface-variant)'}
+          onClick={() => onSelect?.(c.name)}
+        />
+      ))}
+    </div>
+  );
+}
+CategoryFilterBar.displayName = 'Category Filter Bar';
+
 export default CategoryFilter;

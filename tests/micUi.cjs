@@ -95,14 +95,17 @@ class FakeRecorder {
   constructor(stream, opts) {
     assert.ok(stream instanceof FakeStream, '생성자에 스트림 전달');
     this.stream = stream;
+    this.opts = opts || {};
     this.mimeType = (opts && opts.mimeType) || '';
+    this.audioBitsPerSecond = (opts && opts.audioBitsPerSecond) || 0;
+    this.timeslice = null;
     this.state = 'inactive';
     this.ondataavailable = null;
     this.onstop = null;
     this.onerror = null;
     FakeRecorder.instances.push(this);
   }
-  start() {this.state = 'recording';}
+  start(timeslice) {this.state = 'recording'; this.timeslice = timeslice === undefined ? null : timeslice;}
   stop() {
     if (this.state === 'inactive') return;
     this.state = 'inactive';
@@ -164,11 +167,17 @@ function byLabel(label) {return allButtons().find(b => b.getAttribute('aria-labe
 function click(el) {assert.ok(el, '요소를 찾을 수 없음'); el.dispatchEvent(new window.MouseEvent('click', {bubbles: true}));}
 async function settle(ms = 30) {await act(async () => {await new Promise(r => setTimeout(r, ms));});}
 async function tap(el) {await act(async () => {click(el);}); await settle();}
-function makeChunk(textBytes) {
-  // Blob을 FileReader로 읽어 base64로 만들 수 있어야 하므로 실제 바이트를 담는다.
-  const bytes = new Uint8Array(textBytes.length);
+function makeChunkBytes(textBytes, padTo = 2048) {
+  // 실제 녹음처럼 최소 크기 이상의 바이트를 담는다(무음 크기 방어 기준 1024바이트 이상).
+  const len = Math.max(textBytes.length, padTo);
+  const bytes = new Uint8Array(len);
   for (let i = 0; i < textBytes.length; i++) bytes[i] = textBytes.charCodeAt(i);
-  return new window.Blob([bytes], {type: 'audio/webm'});
+  for (let i = textBytes.length; i < len; i++) bytes[i] = (i * 31 + 7) % 251;
+  return bytes;
+}
+function makeChunk(textBytes, padTo = 2048) {
+  // Blob을 FileReader로 읽어 base64로 만들 수 있어야 하므로 실제 바이트를 담는다.
+  return new window.Blob([makeChunkBytes(textBytes, padTo)], {type: 'audio/webm'});
 }
 let reactRoot;
 async function mount(waitMs = 1750) {
@@ -187,7 +196,29 @@ function reset() {
   transcribeCalls.length = 0;
   transcribeResponder = null;
   FakeRecorder.instances.length = 0;
+  try {delete window.AudioContext;} catch {window.AudioContext = undefined;}
+  try {delete window.webkitAudioContext;} catch {window.webkitAudioContext = undefined;}
 }
+// AnalyserNode를 흉내 낸 가짜 AudioContext — amplitude 0이면 무음, >0.015면 음성 피크.
+function setAudioContextEnv(amplitude) {
+  class FakeAnalyser {
+    constructor() {this.fftSize = 2048;}
+    getFloatTimeDomainData(buf) {
+      for (let i = 0; i < buf.length; i++) buf[i] = amplitude ? (i % 2 ? amplitude : -amplitude) : 0;
+    }
+  }
+  class FakeAudioContext {
+    constructor() {this.closed = false;}
+    createMediaStreamSource() {return {connect() {}};}
+    createAnalyser() {return new FakeAnalyser();}
+    resume() {}
+    close() {this.closed = true;}
+  }
+  window.AudioContext = FakeAudioContext;
+  return FakeAudioContext;
+}
+// 무음/짧은 녹음 방어 기준(0.6초)을 넘기기 위해 실제로 조금 기다린다.
+async function recordFor(ms = 660) {await settle(ms);}
 function deviceMode() {
   window.localStorage.setItem('storage_mode', 'device');
   window.localStorage.setItem('healstory.first_run.done', '1');
@@ -227,8 +258,14 @@ function removeRecorderEnv() {
   assert.equal(FakeRecorder.instances.length, 1, 'MediaRecorder 생성');
   const rec1 = FakeRecorder.instances[0];
   assert.equal(rec1.mimeType, 'audio/webm;codecs=opus', 'isTypeSupported 첫 후보 선택');
+  assert.equal(rec1.audioBitsPerSecond, 32000, '전사용 낮은 비트레이트(32kbps) 설정');
+  assert.equal(rec1.timeslice, 250, '250ms 청크 단위로 녹음 데이터 수집');
   assert.equal(rec1.state, 'recording');
   assert.equal(byLabel('녹음 중지'), mic, '녹음 중 aria-label 전환');
+  // 음성 녹음 중 마이크(녹음 컨트롤)와 보내기 버튼 사이 간격은 8px 이상
+  const actions1 = document.querySelector('[data-composer-actions]');
+  assert.ok(actions1, '마이크·보내기 버튼 감싸는 영역');
+  assert.equal(actions1.style.gap, '8px', '녹음 컨트롤 ↔ 보내기 버튼 간격 8px');
   assert.equal(mic.getAttribute('data-recording'), 'true');
   assert.match(mic.getAttribute('style') || '', /box-shadow:\s*0 0 0 2px/, '녹음 중 강조 링');
   assert.ok(document.querySelector('[data-mic-status="recording"]'), '녹음 중 상태 배지');
@@ -238,17 +275,18 @@ function removeRecorderEnv() {
   const stream1 = rec1.stream;
   assert.ok(stream1.tracks.every(t => !t.stopped), '녹음 중에는 트랙 유지');
 
-  // 녹음 중지 → 변환 중(응답을 잡아 두어 '변환 중' 상태를 확정적으로 본다)
+  // 0.6초 이상 녹음 후 중지 → 변환 중(응답을 잡아 두어 '변환 중' 상태를 확정적으로 본다)
   let releaseTranscribe;
   const pendingTranscribe = new Promise(resolve => {releaseTranscribe = resolve;});
   transcribeResponder = () => pendingTranscribe;
   rec1.pendingChunk = makeChunk('fakeaudio');
+  await recordFor();
   await tap(mic);
   await settle(150);
   assert.equal(rec1.state, 'inactive');
   assert.ok(stream1.tracks.every(t => t.stopped), '녹음 종료 시 모든 트랙 stop()');
   assert.equal(transcribeCalls.length, 1, '/api/transcribe 호출');
-  assert.equal(transcribeCalls[0].body.audioBase64, 'ZmFrZWF1ZGlv', 'Blob base64 변환');
+  assert.equal(transcribeCalls[0].body.audioBase64, Buffer.from(makeChunkBytes('fakeaudio')).toString('base64'), 'Blob base64 변환');
   assert.equal(transcribeCalls[0].body.mimeType, 'audio/webm;codecs=opus', '원본 mimeType 전달');
   assert.equal(byLabel('음성 인식 중') ? true : false, true, '변환 중 aria-label');
   assert.equal(mic.getAttribute('data-transcribing'), 'true', '변환 중 data 표시');
@@ -280,7 +318,7 @@ function removeRecorderEnv() {
   await tap(byLabel('음성 입력'));
   const rec2 = FakeRecorder.instances[1];
   rec2.pendingChunk = makeChunk('fakeaudio2');
-  await settle(20);
+  await recordFor();
   await tap(byLabel('녹음 중지'));
   await settle(120);
   assert.equal(transcribeCalls.length, 2);
@@ -298,9 +336,10 @@ function removeRecorderEnv() {
   await openChat();
   await tap(byLabel('음성 입력'));
   FakeRecorder.instances[0].pendingChunk = makeChunk('emptyvoice');
+  await recordFor();
   await tap(byLabel('녹음 중지'));
   await settle(120);
-  assert.match(text(), /음성이 인식되지 않았어요/, '빈 음성 스낵바');
+  assert.match(text(), /음성이 들리지 않았어요\. 다시 말씀해 주세요\./, '빈 음성 스낵바');
   assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]').value, '', '입력창 변화 없음');
   await unmount();
 
@@ -315,6 +354,7 @@ function removeRecorderEnv() {
   await openChat();
   await tap(byLabel('음성 입력'));
   FakeRecorder.instances[0].pendingChunk = makeChunk('api-fail');
+  await recordFor();
   await tap(byLabel('녹음 중지'));
   await settle(120);
   assert.match(text(), /음성 인식에 실패했어요/, 'API 실패 스낵바');
@@ -388,6 +428,7 @@ function removeRecorderEnv() {
   const rec8 = FakeRecorder.instances[0];
   assert.equal(rec8.mimeType, 'audio/mp4', 'Safari 계열 mp4 선택');
   rec8.pendingChunk = makeChunk('mp4audio');
+  await recordFor();
   await tap(byLabel('녹음 중지'));
   await settle(120);
   assert.equal(transcribeCalls[0].body.mimeType, 'audio/mp4');
@@ -409,10 +450,84 @@ function removeRecorderEnv() {
   const rec9 = FakeRecorder.instances[0];
   assert.equal(rec9.mimeType, '', '옵션 없이 생성');
   rec9.pendingChunk = makeChunk('plain');
+  await recordFor();
   await tap(byLabel('녹음 중지'));
   await settle(120);
   assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]').value, '호환 환자');
   await unmount();
 
-  console.log('PASS: micUi — MediaRecorder 녹음 시작/중지·변환 중 표시·입력창 채움·이어 붙이기, 빈 음성/API 실패/권한 거부/미지원 스낵바, 닫기 시 트랙 정리·취소, Safari mp4 MIME, isTypeSupported 미제공 동작');
+  // ════════════════════════════════════════════════════════════
+  // 10) 0.6초 미만 짧은 녹음 → 서버로 보내지 않고 안내(무음 환각 방지)
+  // ════════════════════════════════════════════════════════════
+  reset();
+  deviceMode();
+  setRecorderEnv();
+  transcribeResponder = () => ({text: '지어낸 문장'});
+  await mount();
+  await openChat();
+  await tap(byLabel('음성 입력'));
+  FakeRecorder.instances[0].pendingChunk = makeChunk('tooshort');
+  await tap(byLabel('녹음 중지'));
+  await settle(40);
+  assert.equal(transcribeCalls.length, 0, '짧은 녹음은 /api/transcribe 호출 안 함');
+  assert.match(text(), /음성이 들리지 않았어요\. 다시 말씀해 주세요\./, '짧은 녹음 안내 스낵바');
+  assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]').value, '', '입력창 변화 없음');
+  assert.equal(byLabel('음성 입력') ? true : false, true, '버튼 정상 복귀');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 11) 오디오 데이터가 무음 수준으로 작음 → 서버로 보내지 않고 안내
+  // ════════════════════════════════════════════════════════════
+  reset();
+  deviceMode();
+  setRecorderEnv();
+  transcribeResponder = () => ({text: '지어낸 문장'});
+  await mount();
+  await openChat();
+  await tap(byLabel('음성 입력'));
+  FakeRecorder.instances[0].pendingChunk = makeChunk('tiny', 128);
+  await recordFor();
+  await tap(byLabel('녹음 중지'));
+  await settle(40);
+  assert.equal(transcribeCalls.length, 0, '무음 수준 크기는 API 호출 안 함');
+  assert.match(text(), /음성이 들리지 않았어요\. 다시 말씀해 주세요\./, '무음 크기 안내 스낵바');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 12) AnalyserNode PCM 피크 — 무음이면 전송 안 함, 음성이 감지되면 전송
+  // ════════════════════════════════════════════════════════════
+  reset();
+  deviceMode();
+  setRecorderEnv();
+  setAudioContextEnv(0);
+  transcribeResponder = () => ({text: '지어낸 문장'});
+  await mount();
+  await openChat();
+  await tap(byLabel('음성 입력'));
+  FakeRecorder.instances[0].pendingChunk = makeChunk('silentpeak');
+  await recordFor();
+  await tap(byLabel('녹음 중지'));
+  await settle(40);
+  assert.equal(transcribeCalls.length, 0, 'AnalyserNode 피크 0(무음) → API 호출 안 함');
+  assert.match(text(), /음성이 들리지 않았어요\. 다시 말씀해 주세요\./, '무음 피크 안내 스낵바');
+  assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]').value, '', '입력창 변화 없음');
+  await unmount();
+
+  reset();
+  deviceMode();
+  setRecorderEnv();
+  setAudioContextEnv(0.2);
+  transcribeResponder = () => ({text: '어제 피검사 다녀왔어요'});
+  await mount();
+  await openChat();
+  await tap(byLabel('음성 입력'));
+  FakeRecorder.instances[0].pendingChunk = makeChunk('voicepeak');
+  await recordFor();
+  await tap(byLabel('녹음 중지'));
+  await settle(120);
+  assert.equal(transcribeCalls.length, 1, '음성 피크 감지 → API 호출');
+  assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]').value, '어제 피검사 다녀왔어요');
+  await unmount();
+
+  console.log('PASS: micUi — MediaRecorder 녹음 시작/중지·변환 중 표시·입력창 채움·이어 붙이기, 비트레이트 32kbps·250ms 청크·마이크↔전송 8px 간격, 빈 음성/API 실패/권한 거부/미지원 스낵바, 닫기 시 트랙 정리·취소, Safari mp4 MIME, isTypeSupported 미제공 동작, 짧은 녹음·무음 크기·AnalyserNode 무음 피크 전송 차단과 음성 피크 전송');
 })().catch(e => {console.error(e); process.exit(1);});

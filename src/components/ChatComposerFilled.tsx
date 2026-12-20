@@ -118,6 +118,7 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
           placeholder="건강 기록 남기기"
           style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0,resize:'none',maxHeight:120,overflowY:'auto',padding:'12px 4px',boxSizing:'border-box'}}
         />
+        <div data-composer-actions style={{display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
         <button
           onClick={onMic}
           disabled={isTranscribing}
@@ -151,6 +152,7 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
         >
           <span style={{...S,color:'#fff'}}>{canSend ? 'arrow_upward' : 'graphic_eq'}</span>
         </button>
+        </div>
       </div>
     </div>
   );

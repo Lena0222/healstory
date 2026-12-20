@@ -56,7 +56,9 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
 (async () => {
   // ── 상수 ──
   assert.equal(api.MAX_AUDIO_BASE64_LENGTH, Math.floor(4.5 * 1024 * 1024)); // P0-7: 4.5MB 이내
-  assert.deepEqual(api.TRANSCRIBE_MODELS, ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview']);
+  // 응답이 가장 빠른 Flash Lite를 최우선으로, 상위 Flash 모델은 실패 시 폴백으로 둔다.
+  assert.deepEqual(api.TRANSCRIBE_MODELS, ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview']);
+  assert.equal(api.TRANSCRIBE_MODELS[0], 'gemini-2.5-flash-lite', 'Flash Lite 최우선');
 
   // ── cleanAudioMimeType: codec 파라미터 제거, 이상한 값은 기본값 ──
   assert.equal(api.cleanAudioMimeType('audio/webm;codecs=opus'), 'audio/webm');
@@ -112,7 +114,7 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.deepEqual(r6.body, {text: '어제 내과 다녀왔어요'});
   assert.equal(r6.captured.length, 1);
   const req6 = r6.captured[0];
-  assert.match(req6.url, /models\/gemini-2\.5-flash:generateContent/);
+  assert.match(req6.url, /models\/gemini-2\.5-flash-lite:generateContent/);
   assert.match(req6.url, /key=test-key/);
   const parts6 = req6.request.contents[0].parts;
   assert.equal(parts6[0].inlineData.mimeType, 'audio/webm', 'codec 파라미터 없이 전달');
@@ -123,6 +125,10 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.match(prompt, /병원명, 약 이름, 날짜, 숫자/);
   assert.match(prompt, /빈 문자열/);
   assert.match(prompt, /진단·원인·투약 권고를 덧붙이지 않는다/);
+  // 무음·잡음에서 추측·환각하지 말고 빈 문자열만 반환하라고 명시한다.
+  assert.match(prompt, /무음·배경 잡음/);
+  assert.match(prompt, /단어를 추측하거나 지어내지 말고/);
+  assert.match(prompt, /빈 문자열 ""만 반환/);
 
   // ── 7) mimeType이 오면 정리해서 전달한다 ──
   const r7 = await call(
@@ -141,6 +147,25 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
 
   const r9b = await call({audioBase64: 'QUJD'}, {response: okText('```\n어제 치과 다녀왔어요\n```')});
   assert.equal(r9b.body.text, '어제 치과 다녀왔어요');
+
+  // ── 9-2) 무음 환각 패턴은 빈 문자열로 방어한다 ──
+  assert.equal(api.isSilentHallucination('감사합니다.'), true);
+  assert.equal(api.isSilentHallucination('시청해 주셔서 감사합니다'), true);
+  assert.equal(api.isSilentHallucination('구독과 좋아요'), true);
+  assert.equal(api.isSilentHallucination('...'), true);
+  assert.equal(api.isSilentHallucination('[무음]'), true);
+  assert.equal(api.isSilentHallucination('어제 내과 다녀왔어요'), false);
+  assert.equal(api.isSilentHallucination('어제 감사합니다 했어요'), false);
+  assert.equal(api.sanitizeTranscriptText('"감사합니다."'), '');
+  assert.equal(api.sanitizeTranscriptText('```\n[무음]\n```'), '');
+  assert.equal(api.sanitizeTranscriptText('  어제 내과 다녀왔어요  '), '어제 내과 다녀왔어요');
+  // API 응답에서도 무음 환각 2건을 빈 문자열로 방어한다(나머지 패턴은 위 순수 함수 검증).
+  for (const halluc of ['감사합니다.', '[무음]']) {
+    const rh = await call({audioBase64: 'QUJD'}, {response: okText(halluc)});
+    assert.equal(rh.status, 200);
+    assert.equal(rh.body.text, '', `무음 환각(${halluc}) → 빈 문자열`);
+  }
+  assert.equal(api.sanitizeTranscriptText('어제 감사합니다 했어요'), '어제 감사합니다 했어요', '실제 발화 문장은 유지');
 
   // ── 10) 무음·인식 불가 → 빈 문자열 200 ──
   const r10 = await call({audioBase64: 'QUJD'}, {response: okText('')});
@@ -166,8 +191,8 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r11.status, 200);
   assert.equal(r11.body.text, '폴백 성공');
   assert.equal(r11.captured.length, 2);
-  assert.match(r11.captured[0].url, /gemini-2\.5-flash:/);
-  assert.match(r11.captured[1].url, /gemini-2\.5-flash-lite:/);
+  assert.match(r11.captured[0].url, /gemini-2\.5-flash-lite:/);
+  assert.match(r11.captured[1].url, /gemini-2\.5-flash:/);
 
   // ── 12) 429·404도 fallback, 모두 실패하면 마지막 상태로 에러 ──
   const r12 = await call(

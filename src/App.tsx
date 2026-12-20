@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useRef,useCallback} from 'react';
 import {RecordItem,Category,categories,key,iso,dateLabel,blank,parseEntry} from './model';
-import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
+import {TopAppBar,GNB,RecordFab,CategoryFilter,CategoryFilterBar,ListItem,Card,Badge,
   ChatComposerFilled,
   RecordPreview,RecordReviewActions,RecordField,RecordEditField,
   Snackbar,Dialog,
@@ -83,6 +83,13 @@ function blobToBase64(blob:Blob):Promise<string>{
     r.readAsDataURL(blob);
   });
 }
+// 무음·짧은 녹음은 서버로 보내지 않아 무음에서의 AI 환각(임의 문장 생성)을 막는다.
+const MIC_MIN_RECORDING_MS=600;
+const MIC_MIN_AUDIO_BYTES=1024;
+const MIC_PEAK_THRESHOLD=0.01;
+const MIC_AUDIO_BITS_PER_SECOND=32000;
+const MIC_TIMESLICE_MS=250;
+const MIC_NO_VOICE_MESSAGE='음성이 들리지 않았어요. 다시 말씀해 주세요.';
 const STARTERS=['진료를 다녀왔어요','예전에 다녀온 진료 추가하기','검사 예약이 있어요','저장된 내 기록 요약해줘'];
 const PAST_STARTER='예전에 다녀온 진료 추가하기';
 // 구체적인 검사 종류(예: 피검사, 초음파, 건강검진)가 제목·본문에 들어 있는지 판별한다.
@@ -145,7 +152,7 @@ const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.React
 );
 
 // ── Layout shells ─────────────────────────────────────────────
-const shell:React.CSSProperties={width:'100%',maxWidth:390,margin:'0 auto',minHeight:'100vh',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
+const shell:React.CSSProperties={width:'100%',maxWidth:390,margin:'0 auto',minHeight:'var(--app-vh)',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
 const scrollArea:React.CSSProperties={flex:1,overflowY:'auto',paddingBottom:160};
 const fixedBottom:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,zIndex:40};
 const fabWrap:React.CSSProperties={position:'fixed',bottom:96,right:'max(16px, calc(50% - 195px + 16px))',zIndex:41,display:'flex',flexDirection:'column',alignItems:'flex-end'};
@@ -156,12 +163,15 @@ const hcCard:React.CSSProperties={backgroundColor:'var(--color-elevated-surface)
 const hcSym=(g:string)=>(
   <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:24,lineHeight:'24px',fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none',color:'var(--color-primary)',flexShrink:0}}>{g}</span>
 );
-function HcHeader({glyph,section,status,hi=false}:{glyph:string;section:string;status:string;hi?:boolean}){
+function HcHeader({glyph,section,status,hi=false,tone}:{glyph:string;section:string;status:string;hi?:boolean;tone?:'primary'|'success'|'neutral'}){
+  const badgeTone=tone||(hi?'primary':'neutral');
+  const badgeBg=badgeTone==='success'?'var(--color-success-container)':badgeTone==='primary'?'var(--color-primary-container)':'var(--color-surface-container)';
+  const badgeColor=badgeTone==='success'?'var(--color-success)':badgeTone==='primary'?'var(--color-primary)':'var(--color-on-surface-variant)';
   return(
     <div style={{display:'flex',alignItems:'center',gap:8}}>
       {hcSym(glyph)}
       <span style={{flex:1,fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>{section}</span>
-      <span style={{padding:'4px 12px',borderRadius:9999,backgroundColor:hi?'var(--color-primary-container)':'var(--color-surface-container)',color:hi?'var(--color-primary)':'var(--color-on-surface-variant)',fontSize:14,lineHeight:'20px',fontWeight:500,whiteSpace:'nowrap'}}>
+      <span data-hc-badge={badgeTone} style={{padding:'4px 12px',borderRadius:9999,backgroundColor:badgeBg,color:badgeColor,fontSize:14,lineHeight:'20px',fontWeight:500,whiteSpace:'nowrap'}}>
         {status}
       </span>
     </div>
@@ -345,6 +355,16 @@ export default function App(){
   const [catList,setCatList]=useState<{name:string,color:string}[]>(loadCatList);
   // localStorage 복원·저장은 새로고침 뒤에도 순서·삭제·추가를 유지한다.
   useEffect(()=>{try{localStorage.setItem(CAT_STORAGE_KEY,JSON.stringify(catList));}catch{}}, [catList]);
+  // 상태 변경과 같은 시점에 저장해, 순서 변경 직후 새로고침해도 바뀐 순서가 남아 있게 한다.
+  const updateCatList=(updater:(prev:{name:string,color:string}[])=>{name:string,color:string}[])=>{
+    setCatList(prev=>{
+      const next=updater(prev);
+      try{localStorage.setItem(CAT_STORAGE_KEY,JSON.stringify(next));}catch{}
+      return next;
+    });
+  };
+  // 카테고리 색상은 사용자가 바꾼 catList를 우선하고, 없으면 기본색으로 보완한다.
+  const catColor=(cat:string)=>catList.find(c=>c.name===cat)?.color||CAT_COLORS[cat]||'var(--color-primary)';
   const [showCatSheet,setShowCatSheet]=useState(false);
   const [showAddCat,setShowAddCat]=useState(false);
   const [addCatName,setAddCatName]=useState('');
@@ -475,11 +495,70 @@ export default function App(){
   const micChunksRef=useRef<Blob[]>([]);
   const micMimeRef=useRef('');
   const micCancelledRef=useRef(false);
+  const micStartRef=useRef(0);
+  const micPeakRef=useRef(0);
+  const micHasAnalyserRef=useRef(false);
+  const micMonitorTimerRef=useRef<any>(null);
+  const micAudioContextRef=useRef<any>(null);
   // 녹음 스트림 정리: 마이크 트랙을 항상 stop()한다.
   const stopMicTracks=()=>{
     const stream=mediaStreamRef.current;
     if(stream){try{stream.getTracks().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}}
     mediaStreamRef.current=null;
+  };
+  const stopMicMonitor=()=>{
+    if(micMonitorTimerRef.current){try{clearInterval(micMonitorTimerRef.current);}catch{}}
+    micMonitorTimerRef.current=null;
+    const ctx=micAudioContextRef.current;
+    micAudioContextRef.current=null;
+    if(ctx){try{ctx.onstatechange=null;}catch{} try{ctx.close&&ctx.close();}catch{}}
+    micHasAnalyserRef.current=false;
+  };
+  // 녹음 중 실제 음성 피크를 AnalyserNode로 측정한다(지원하지 않는 환경은 건너뛴다).
+  const startMicMonitor=(stream:any)=>{
+    stopMicMonitor();
+    micPeakRef.current=0;
+    try{
+      const AC=(window as any).AudioContext||(window as any).webkitAudioContext;
+      if(!AC||!stream)return;
+      const ctx=new AC();
+      const source=ctx.createMediaStreamSource(stream);
+      const analyser=ctx.createAnalyser();
+      analyser.fftSize=2048;
+      source.connect(analyser);
+      micAudioContextRef.current=ctx;
+      // AudioContext가 실제로 running일 때만 피크 판정에 쓴다(미지원·일시정지 환경에서
+      // 0값을 무음으로 오인해 정상 녹음을 막지 않도록).
+      const markRunning=()=>{if(micAudioContextRef.current===ctx)micHasAnalyserRef.current=true;};
+      if(!ctx.state||ctx.state==='running'){
+        markRunning();
+      }else{
+        try{
+          const resumed=ctx.resume&&ctx.resume();
+          if(resumed&&typeof resumed.then==='function')resumed.then(markRunning).catch(()=>{});
+        }catch{}
+        try{ctx.onstatechange=()=>{if(ctx.state==='running')markRunning();};}catch{}
+      }
+      const buf=new Float32Array(analyser.fftSize||2048);
+      const tick=()=>{
+        try{
+          let peak=0;
+          if(typeof analyser.getFloatTimeDomainData==='function'){
+            analyser.getFloatTimeDomainData(buf);
+            for(let i=0;i<buf.length;i++){const v=Math.abs(buf[i]);if(v>peak)peak=v;}
+          }else if(typeof analyser.getByteTimeDomainData==='function'){
+            const b=new Uint8Array(analyser.fftSize||2048);
+            analyser.getByteTimeDomainData(b);
+            for(let i=0;i<b.length;i++){const v=Math.abs((b[i]-128)/128);if(v>peak)peak=v;}
+          }
+          if(peak>micPeakRef.current)micPeakRef.current=peak;
+        }catch{}
+      };
+      tick();
+      micMonitorTimerRef.current=setInterval(tick,100);
+    }catch{
+      stopMicMonitor();
+    }
   };
   // 진행 중인 녹음·변환을 취소하고 스트림을 정리한다(채팅 닫기 등).
   const cancelMic=()=>{
@@ -488,6 +567,8 @@ export default function App(){
     mediaRecorderRef.current=null;
     if(rec){try{rec.onstop=null;rec.onerror=null;if(rec.state!=='inactive')rec.stop();}catch{}}
     micChunksRef.current=[];
+    stopMicMonitor();
+    micStartRef.current=0;
     stopMicTracks();
     setIsListening(false);
     setIsTranscribing(false);
@@ -501,6 +582,11 @@ export default function App(){
     const stream=mediaStreamRef.current;
     if(stream){try{stream.getTracks().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}}
     mediaStreamRef.current=null;
+    if(micMonitorTimerRef.current){try{clearInterval(micMonitorTimerRef.current);}catch{}}
+    micMonitorTimerRef.current=null;
+    const ctx=micAudioContextRef.current;
+    micAudioContextRef.current=null;
+    if(ctx){try{ctx.close&&ctx.close();}catch{}}
   },[]);
 
   // Detail overlay
@@ -1209,6 +1295,11 @@ export default function App(){
   const finishMicRecording=async()=>{
     const recorder=mediaRecorderRef.current;
     mediaRecorderRef.current=null;
+    const durationMs=micStartRef.current?Date.now()-micStartRef.current:0;
+    const analyserUsed=micHasAnalyserRef.current;
+    const peak=micPeakRef.current;
+    micStartRef.current=0;
+    stopMicMonitor();
     stopMicTracks();
     setIsListening(false);
     if(micCancelledRef.current){micCancelledRef.current=false;micChunksRef.current=[];return;}
@@ -1217,8 +1308,12 @@ export default function App(){
     const mimeType=(recorder&&recorder.mimeType)||micMimeRef.current||'audio/webm';
     let blob:Blob;
     try{blob=new Blob(chunks,{type:mimeType});}catch{blob=new Blob(chunks);}
-    if(!blob.size){
-      setSnackbar('음성이 인식되지 않았어요. 다시 말씀해 주세요.');
+    // 무음·짧은 녹음은 서버(Gemini)로 보내지 않는다 — 무음에서 문장을 지어내는 환각 방지.
+    const tooShort=durationMs<MIC_MIN_RECORDING_MS;
+    const tooSmall=blob.size<MIC_MIN_AUDIO_BYTES;
+    const silentPeak=analyserUsed&&peak<MIC_PEAK_THRESHOLD;
+    if(tooShort||tooSmall||silentPeak){
+      setSnackbar(MIC_NO_VOICE_MESSAGE);
       return;
     }
     setIsTranscribing(true);
@@ -1226,7 +1321,7 @@ export default function App(){
       const audioBase64=await blobToBase64(blob);
       const text=(await transcribeAudio(audioBase64,mimeType)).trim();
       if(!text){
-        setSnackbar('음성이 인식되지 않았어요. 다시 말씀해 주세요.');
+        setSnackbar(MIC_NO_VOICE_MESSAGE);
         return;
       }
       // 녹음 전에 적어 둔 텍스트가 있으면 공백을 두고 이어 붙인다.
@@ -1243,9 +1338,9 @@ export default function App(){
     if(isListening){
       const rec=mediaRecorderRef.current;
       if(rec){
-        try{rec.stop();}catch{mediaRecorderRef.current=null;stopMicTracks();setIsListening(false);}
+        try{rec.stop();}catch{mediaRecorderRef.current=null;stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);}
       }else{
-        stopMicTracks();setIsListening(false);
+        stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);
       }
       return;
     }
@@ -1262,8 +1357,14 @@ export default function App(){
       micCancelledRef.current=false;
       const picked=pickAudioMimeType(MR);
       let recorder:any;
-      try{recorder=picked?new MR(stream,{mimeType:picked}):new MR(stream);}
-      catch{recorder=new MR(stream);}
+      // 음성 품질에 충분한 낮은 비트레이트로 전송 크기를 줄이고, 청크를 주기적으로 받아 둔다.
+      const opts:any={audioBitsPerSecond:MIC_AUDIO_BITS_PER_SECOND};
+      if(picked)opts.mimeType=picked;
+      try{recorder=new MR(stream,opts);}
+      catch{
+        try{recorder=picked?new MR(stream,{mimeType:picked}):new MR(stream);}
+        catch{recorder=new MR(stream);}
+      }
       mediaRecorderRef.current=recorder;
       micMimeRef.current=(recorder&&recorder.mimeType)||picked||'audio/webm';
       micChunksRef.current=[];
@@ -1272,18 +1373,24 @@ export default function App(){
       recorder.onerror=()=>{
         micCancelledRef.current=true;
         mediaRecorderRef.current=null;
+        stopMicMonitor();
+        micStartRef.current=0;
         stopMicTracks();
         micChunksRef.current=[];
         setIsListening(false);
         setIsTranscribing(false);
         setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
       };
-      recorder.start();
+      micStartRef.current=Date.now();
+      startMicMonitor(stream);
+      try{recorder.start(MIC_TIMESLICE_MS);}catch{recorder.start();}
       setIsListening(true);
     }catch(err:any){
       try{stream?.getTracks?.().forEach((t:any)=>{try{t.stop();}catch{}});}catch{}
       mediaStreamRef.current=null;
       mediaRecorderRef.current=null;
+      stopMicMonitor();
+      micStartRef.current=0;
       setIsListening(false);
       const name=err?.name||'';
       if(name==='NotAllowedError'||name==='PermissionDeniedError'||name==='SecurityError'){
@@ -1333,15 +1440,15 @@ export default function App(){
   const calDayRecs=filtRecs.filter(r=>r.date===calDate);
 
   if(!ready||!splashDone)return(
-    <div style={{...shell,backgroundColor:'#b5a0cf',alignItems:'center',justifyContent:'center',position:'relative',overflow:'hidden'}}>
+    <div data-splash-view="" style={{...shell,height:'var(--app-vh)',backgroundColor:'#b5a0cf',alignItems:'center',justifyContent:'center',position:'relative',overflow:'hidden'}}>
       {/* Mascot */}
-      <img src="/assets/splash_mascot.png" alt="" style={{position:'absolute',left:91,top:287,width:190,height:176,objectFit:'cover',pointerEvents:'none'}}/>
+      <img src="/assets/splash_mascot.png" alt="" style={{width:190,height:176,objectFit:'cover',pointerEvents:'none',flexShrink:0}}/>
       {/* Healstory wordmark */}
-      <img src="/assets/splash_logo.png" alt="Healstory" style={{position:'absolute',left:63,top:449,width:264,height:88,objectFit:'cover',pointerEvents:'none'}}/>
+      <img src="/assets/splash_logo.png" alt="Healstory" style={{width:264,height:88,objectFit:'cover',pointerEvents:'none',flexShrink:0,marginTop:-8}}/>
       {/* Tagline */}
-      <p style={{position:'absolute',top:537,left:48,width:294,textAlign:'center',fontSize:16,lineHeight:'30px',fontWeight:500,color:'rgba(255,255,255,0.72)',margin:0,fontFamily:'var(--font-sans)'}}>나의 건강 기록을 차분히 모으는 곳</p>
+      <p style={{width:294,textAlign:'center',fontSize:16,lineHeight:'30px',fontWeight:500,color:'rgba(255,255,255,0.72)',margin:'8px 0 0',fontFamily:'var(--font-sans)'}}>나의 건강 기록을 차분히 모으는 곳</p>
       {/* Loading hint */}
-      <p style={{position:'absolute',top:868,left:24,width:342,textAlign:'center',fontSize:14,lineHeight:'24px',fontWeight:400,color:'rgba(255,255,255,0.5)',margin:0,fontFamily:'var(--font-sans)'}}>잠시만 기다려 주세요</p>
+      <p style={{position:'absolute',bottom:'calc(32px + env(safe-area-inset-bottom))',left:24,right:24,textAlign:'center',fontSize:14,lineHeight:'24px',fontWeight:400,color:'rgba(255,255,255,0.5)',margin:0,fontFamily:'var(--font-sans)'}}>잠시만 기다려 주세요</p>
     </div>
   );
 
@@ -1401,7 +1508,7 @@ export default function App(){
                 <div style={{display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
                   {dayRecs.length>0&&(
                     <div style={{display:'flex',alignItems:'center',height:24,padding:'0 4px',borderRadius:4,
-                      backgroundColor:CAT_COLORS[dayRecs[0].category]||'var(--color-primary)',overflow:'hidden'}}>
+                      backgroundColor:catColor(dayRecs[0].category),overflow:'hidden'}}>
                       <span style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-primary)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
                         {dayRecs[0].title}
                       </span>
@@ -1516,8 +1623,6 @@ export default function App(){
   const CalendarScreen=()=>{
     const days=monthDays();
     const DOW=['일','월','화','수','목','금','토'];
-    const CAL_ROW1=['전체','일상·증상','여성 건강'];
-    const CAL_ROW2=['치과·교정','검사·치료'];
 
     // Group into weeks
     const weeks:typeof days[]=[];
@@ -1538,22 +1643,11 @@ export default function App(){
       <span style={{fontFamily:"'Material Symbols Rounded'",fontSize:size,lineHeight:`${size}px`,fontWeight:400,fontVariationSettings:'"FILL" 0, "GRAD" 0, "opsz" 24',fontStyle:'normal',userSelect:'none' as const,color,flexShrink:0}}>{g}</span>
     );
 
-    // 카테고리 필터 — Figma 등록 CategoryFilter(99:26) 컴포넌트 사용
-    const calFilter=(cat:string)=>(
-      <CategoryFilter key={cat} label={cat}
-        state={calCat===cat?'Selected':'Default'}
-        categoryColor={catList.find(c=>c.name===cat)?.color||CAT_COLORS[cat]||'var(--color-on-surface-variant)'}
-        onClick={()=>setCalCat(cat)}
-      />
-    );
-
     return(
       <div style={scrollArea}>
 
-        {/* Category filter */}
-        <div style={{backgroundColor:'var(--color-elevated-surface)',padding:'0 16px',overflowX:'auto',display:'flex',gap:4,scrollbarWidth:'none' as any,WebkitOverflowScrolling:'touch' as any}}>
-          {['전체',...catList.map(c=>c.name)].map(calFilter)}
-        </div>
+        {/* Category filter — 사용자가 관리하는 catList 순서 그대로 '전체' 다음에 렌더한다 */}
+        <CategoryFilterBar categories={catList} selected={calCat} onSelect={setCalCat}/>
 
         {/* Month nav */}
         <div style={{display:'flex',alignItems:'center',height:44,padding:'0 16px',backgroundColor:'var(--color-elevated-surface)'}}>
@@ -1626,7 +1720,7 @@ export default function App(){
                     <div style={{width:'100%',flex:1,display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
                       {recs.length>0&&(
                         <div style={{width:'100%',minWidth:0,height:24,borderRadius:4,padding:'0 4px',display:'flex',alignItems:'center',
-                          backgroundColor:CAT_COLORS[recs[0].category]||'var(--color-primary)',overflow:'hidden'}}>
+                          backgroundColor:catColor(recs[0].category),overflow:'hidden'}}>
                           <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
                             {recs[0].title}
                           </span>
@@ -1662,7 +1756,7 @@ export default function App(){
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
-                  <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:CAT_COLORS[r.category]||'var(--color-primary)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                  <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
                     {r.hospital||r.category}
                   </div>
                 </div>
@@ -1696,7 +1790,7 @@ export default function App(){
                 style={{width:'100%',display:'flex',flexDirection:'column',gap:4,padding:'14px 16px',
                   backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
-                <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:CAT_COLORS[r.category]||'var(--color-primary)'}}>
+                <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category)}}>
                   {short(r.date)} · 예정
                 </span>
                 <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{r.title}</span>
@@ -1728,7 +1822,7 @@ export default function App(){
                   backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:CAT_COLORS[r.category]||'var(--color-primary)'}}>
+                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category)}}>
                     {r.date?dateLabel(r.date):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
@@ -1804,13 +1898,22 @@ export default function App(){
       ['clinical_notes','진단·부작용',healthCard.conditions],
       ['family_restroom','가족력',healthCard.familyHistory],
     ];
+    // 내 진료 기록 — 일자 나열 대신 카테고리(진료과)별로 묶고, 각 그룹 안은 최신순으로 보여준다.
+    const hcRecordGroups=(()=>{
+      const sorted=[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+      const map=new Map<string,RecordItem[]>();
+      for(const r of sorted){const cat=r.category||'기타'; if(!map.has(cat))map.set(cat,[]); map.get(cat)!.push(r);}
+      return [...map.entries()].map(([category,items])=>({category,items,latest:items[0]?.date||''}))
+        .sort((a,b)=>b.latest.localeCompare(a.latest)||a.category.localeCompare(b.category));
+    })();
+    const hcCatColor=(cat:string)=>catColor(cat);
     return(
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
           <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
             {/* ── 기본 건강카드 (실제 저장 데이터) ───────────── */}
             <div style={hcCard}>
-              <HcHeader glyph="id_card" section="기본 건강카드" status={hasBasicCard?'등록됨':'미등록'} hi={hasBasicCard}/>
+              <HcHeader glyph="id_card" section="기본 건강카드" status={hasBasicCard?'등록됨':'미등록'} tone={hasBasicCard?'success':'neutral'}/>
               {hasBasicCard?(
                 <div style={{display:'flex',flexDirection:'column',gap:12}}>
                   {hcGroups.map(([glyph,label,items],gi)=>(
@@ -1860,20 +1963,31 @@ export default function App(){
             <div style={hcCard}>
               <HcHeader glyph="timeline" section="내 진료 기록" status={`기록 ${records.length}건`} hi={records.length>0}/>
               {records.length>0?(
-                <div style={{display:'flex',flexDirection:'column',gap:12}}>
-                  {[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5).map((r,i)=>(
-                    <div key={r.id}>
-                      {i>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:12}}/>}
-                      <button onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
-                        style={{width:'100%',display:'flex',alignItems:'center',gap:12,background:'none',border:'none',padding:0,cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-                        <div style={{flex:1,minWidth:0}}>
-                          <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
-                          <div style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>
-                            {r.date?dateLabel(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
+                <div data-record-groups="" style={{display:'flex',flexDirection:'column',gap:16}}>
+                  {hcRecordGroups.map(g=>(
+                    <div key={g.category} data-record-group={g.category} style={{display:'flex',flexDirection:'column',gap:8}}>
+                      <div style={{display:'flex',alignItems:'center',gap:6}}>
+                        <span aria-hidden="true" style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:hcCatColor(g.category),flexShrink:0}}/>
+                        <span style={{fontSize:14,lineHeight:'20px',fontWeight:600,color:'var(--color-on-surface)'}}>{g.category}</span>
+                        <span data-record-group-count={g.items.length} style={{fontSize:12,lineHeight:'16px',fontWeight:500,color:'var(--color-on-surface-muted)'}}>{g.items.length}건</span>
+                      </div>
+                      <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                        {g.items.map((r,i)=>(
+                          <div key={r.id}>
+                            {i>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:8}}/>}
+                            <button data-record-item={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                              style={{width:'100%',display:'flex',alignItems:'center',gap:12,background:'none',border:'none',padding:0,cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                              <div style={{flex:1,minWidth:0}}>
+                                <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                                <div style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>
+                                  {r.date?dateLabel(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
+                                </div>
+                              </div>
+                              {sym('chevron_right',20,'var(--color-outline-variant)')}
+                            </button>
                           </div>
-                        </div>
-                        {sym('chevron_right',20,'var(--color-outline-variant)')}
-                      </button>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1921,6 +2035,29 @@ export default function App(){
     const updated={...healthCard,[field]:healthCard[field].filter((_:string,i:number)=>i!==idx)};
     setHealthCard(updated);
     upsertHealthCard(updated).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
+  };
+  // 수정 화면에서 추가 버튼을 누르지 않고 입력칸에 남아 있는 항목도 저장한다.
+  const mergeHcPendingInputs=(card:HealthCard):HealthCard=>{
+    const next:HealthCard={medications:[...card.medications],allergies:[...card.allergies],conditions:[...card.conditions],familyHistory:[...card.familyHistory]};
+    (['medications','allergies','conditions','familyHistory'] as const).forEach(f=>{
+      const rawVal=(hcEditInput[f]||'').trim();
+      if(!rawVal)return;
+      const val=f==='allergies'?formatAllergyEntry(rawVal,hcAllergyType):rawVal;
+      if(!next[f].includes(val))next[f]=[...next[f],val];
+    });
+    return next;
+  };
+  const saveBasicInfo=()=>{
+    if(hcSaving)return;
+    const updated=mergeHcPendingInputs(healthCard);
+    setHealthCard(updated);
+    setHcEditInput({medications:'',allergies:'',conditions:'',familyHistory:''});
+    setHcAllergyType('');
+    setHcSaving(true);
+    Promise.resolve(upsertHealthCard(updated))
+      .then(()=>{setCommonInfoOpen(false);setScreen('healthcard');setSnackbar('저장이 완료됐어요');})
+      .catch(()=>setSnackbar('저장 중 오류가 생겼어요.'))
+      .finally(()=>setHcSaving(false));
   };
 
   const renderHcEditSection=(field:keyof typeof healthCard,label:string,glyph:string,placeholder:string)=>(
@@ -1984,7 +2121,7 @@ export default function App(){
 
   const CommonInfoOverlay=()=>(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>setCommonInfoOpen(false)} hideAction/>
+      <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>{setCommonInfoOpen(false);setScreen('healthcard');}} hideAction/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
           <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
@@ -1995,7 +2132,7 @@ export default function App(){
           {renderHcEditSection('allergies','알레르기','warning','예: 새우, 유제품, 나이아신아마이드')}
           {renderHcEditSection('conditions','진단·부작용','clinical_notes','진단명 또는 부작용 입력')}
           {renderHcEditSection('familyHistory','가족력','family_restroom','예: 부 - 고혈압, 모 - 당뇨')}
-          <HcBtn label="건강카드로 돌아가기" onClick={()=>setCommonInfoOpen(false)}/>
+          <HcBtn label={hcSaving?'저장 중…':'저장하기'} onClick={saveBasicInfo}/>
         </div>
       </div>
     </div>
@@ -2419,16 +2556,6 @@ export default function App(){
             ))}
           </>}
 
-          {/* 직접 입력하기 — AI 호출 없이 수동 기록 작성 (record/past 모드) */}
-          {chatMode!=='healthcard'&&(
-            <button data-manual-entry-chat="" aria-label="직접 입력하기" onClick={openManual}
-              style={{alignSelf:'center',minHeight:40,padding:'0 12px',background:'none',border:'none',
-                color:'var(--color-on-surface-variant)',fontSize:14,fontWeight:500,cursor:'pointer',
-                fontFamily:'inherit',textDecoration:'underline',textUnderlineOffset:3,WebkitTapHighlightColor:'transparent'}}>
-              AI 없이 직접 입력하기
-            </button>
-          )}
-
           {/* 대화 메시지 목록 */}
           {chatMessages.map((msg,i)=>(
             <div key={i} style={{display:'flex',justifyContent:msg.role==='user'?'flex-end':'flex-start'}}>
@@ -2628,7 +2755,7 @@ export default function App(){
               {batchDrafts.map((it,idx)=>(
                 <div key={it.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'10px 12px',borderRadius:12,backgroundColor:'var(--color-surface-container)'}}>
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:13,fontWeight:500,color:CAT_COLORS[it.category]||'var(--color-primary)'}}>
+                    <div style={{fontSize:13,fontWeight:500,color:catColor(it.category)}}>
                       {it.date?dateLabel(it.date):'날짜 미확인'} · {it.category}
                     </div>
                     <div style={{fontSize:15,fontWeight:600,color:'var(--color-on-surface)'}}>{it.title}</div>
@@ -2724,6 +2851,20 @@ export default function App(){
               닫기
             </button>
           </div>
+        </div>
+      )}
+
+      {/* AI 없이 직접 입력 — 입력창 위 작은 보조 칩(본문 흐름을 가리지 않는다, record/past 모드) */}
+      {chatStep==='greeting'&&chatMode!=='healthcard'&&(
+        <div style={{display:'flex',justifyContent:'flex-end',padding:'0 16px 6px',flexShrink:0}}>
+          <button data-manual-entry-chat="" aria-label="직접 입력하기" onClick={openManual}
+            style={{display:'inline-flex',alignItems:'center',gap:4,minHeight:36,padding:'0 12px',
+              backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
+              borderRadius:9999,color:'var(--color-on-surface-variant)',fontSize:13,lineHeight:'18px',fontWeight:500,
+              cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+            {sym('edit_note',16,'var(--color-on-surface-variant)')}
+            AI 없이 직접 입력하기
+          </button>
         </div>
       )}
 
@@ -2940,43 +3081,50 @@ export default function App(){
     const slide=ONBOARDING_SLIDES[onboardIdx];
     const isLast=onboardIdx===ONBOARDING_SLIDES.length-1;
     return(
-      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+      <div data-onboarding-view="" style={{position:'relative',width:'100%',height:'var(--app-vh)',maxHeight:'var(--app-vh)',minHeight:0,display:'flex',flexDirection:'column',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
         {/* Skip */}
-        <button onClick={()=>{
-            if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
-            else setAuthFlow('storage');
-          }}
-          style={{position:'absolute',top:52,right:16,background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'4px 8px',zIndex:2}}>
-          건너뛰기
-        </button>
-        {/* Illustration */}
-        <img src={slide.img} alt="" style={{position:'absolute',top:80,left:0,width:390,height:400,objectFit:'cover',pointerEvents:'none'}}/>
-        {/* Title */}
-        <div style={{position:'absolute',top:516,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>
-          {slide.title}
-        </div>
-        {/* Desc */}
-        <div style={{position:'absolute',top:566,left:24,right:24,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>
-          {slide.desc}
-        </div>
-        {/* Dots */}
-        <div style={{position:'absolute',top:660,left:0,right:0,display:'flex',justifyContent:'center',gap:8}}>
-          {ONBOARDING_SLIDES.map((_,i)=>(
-            <div key={i} style={{width:i===onboardIdx?8:6,height:i===onboardIdx?8:6,borderRadius:'50%',backgroundColor:i===onboardIdx?'var(--color-primary)':'#BDBDBD',transition:'all .2s',alignSelf:'center'}}/>
-          ))}
-        </div>
-        {/* Button */}
-        <button style={{...authPrimaryBtn,top:720}}
-          onClick={()=>{
-            if(isLast){
+        <div style={{display:'flex',justifyContent:'flex-end',flexShrink:0,padding:'4px 8px 0'}}>
+          <button onClick={()=>{
               if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
               else setAuthFlow('storage');
-            } else {
-              setOnboardIdx(i=>i+1);
-            }
-          }}>
-          {slide.btn}
-        </button>
+            }}
+            style={{minHeight:44,background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'0 8px'}}>
+            건너뛰기
+          </button>
+        </div>
+        {/* 상단 콘텐츠 — 화면이 짧으면 이 영역만 스크롤된다 */}
+        <div data-onboarding-content="" style={{flex:1,minHeight:0,overflowY:'auto',display:'flex',flexDirection:'column',alignItems:'center',padding:'8px 24px 12px',boxSizing:'border-box'}}>
+          {/* Illustration */}
+          <img src={slide.img} alt="" style={{width:'100%',maxWidth:342,height:'auto',aspectRatio:'390 / 400',objectFit:'cover',flexShrink:0,pointerEvents:'none'}}/>
+          {/* Title */}
+          <div style={{width:'100%',marginTop:16,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>
+            {slide.title}
+          </div>
+          {/* Desc */}
+          <div style={{width:'100%',marginTop:8,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>
+            {slide.desc}
+          </div>
+          {/* Dots */}
+          <div style={{display:'flex',justifyContent:'center',gap:8,marginTop:'auto',paddingTop:16}}>
+            {ONBOARDING_SLIDES.map((_,i)=>(
+              <div key={i} style={{width:i===onboardIdx?8:6,height:i===onboardIdx?8:6,borderRadius:'50%',backgroundColor:i===onboardIdx?'var(--color-primary)':'#BDBDBD',transition:'all .2s',alignSelf:'center',flexShrink:0}}/>
+            ))}
+          </div>
+        </div>
+        {/* 하단 CTA — 항상 뷰포트 안에 고정한다 */}
+        <div data-onboarding-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)'}}>
+          <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+            onClick={()=>{
+              if(isLast){
+                if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
+                else setAuthFlow('storage');
+              } else {
+                setOnboardIdx(i=>i+1);
+              }
+            }}>
+            {slide.btn}
+          </button>
+        </div>
       </div>
     );
   };
@@ -2985,60 +3133,65 @@ export default function App(){
     const selCard:React.CSSProperties={border:'2px solid var(--color-primary)',backgroundColor:'var(--color-surface-container)'};
     const unselCard:React.CSSProperties={border:'1px solid #ddd5e9',backgroundColor:'#ede8f5'};
     const iconCircle:React.CSSProperties={width:40,height:40,borderRadius:20,backgroundColor:'rgba(91,111,166,0.12)',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'};
+    const cardBase:React.CSSProperties={position:'relative',width:'100%',borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',flexShrink:0};
     return(
-      <div style={{position:'relative',width:'100%',height:'100vh',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-        {/* Title */}
-        <div style={{position:'absolute',top:66,left:24,right:24,fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>
-          어디에 기록을<br/>저장할까요?
+      <div data-storage-view="" style={{position:'relative',width:'100%',height:'var(--app-vh)',maxHeight:'var(--app-vh)',minHeight:0,display:'flex',flexDirection:'column',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',display:'flex',flexDirection:'column',gap:12,padding:'32px 16px 12px',boxSizing:'border-box'}}>
+          {/* Title */}
+          <div style={{fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>
+            어디에 기록을<br/>저장할까요?
+          </div>
+          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            저장 방식은 나중에 변경할 수 있어요
+          </div>
+          {/* Device card */}
+          <button onClick={()=>setStorageChoice('device')}
+            style={{...cardBase,height:190,...(storageChoice==='device'?selCard:unselCard)}}>
+            <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
+              {sym('smartphone',22,'#5b6fa6')}
+            </div>
+            <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>기기</div>
+            <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>이 기기에 저장</div>
+            <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>
+              계정 없이 바로 시작해요. 기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸면 기록을 잃을 수 있어요.
+            </div>
+          </button>
+          {/* Account card */}
+          <button onClick={()=>setStorageChoice('account')}
+            style={{...cardBase,height:176,...(storageChoice==='account'?selCard:unselCard)}}>
+            <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
+              {sym('cloud',22,'#5b6fa6')}
+            </div>
+            <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>클라우드</div>
+            <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>계정으로 저장</div>
+            <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface)'}}>
+              이메일 계정으로 로그인하면 이후 기록을 클라우드에 저장해요. 기존 기기 기록은 직접 선택하기 전까지 옮기지 않아요.
+            </div>
+          </button>
+          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            저장 방식을 선택하면 다음 단계로 이동해요.
+          </div>
+          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            저장 방식은 프로필에서 확인할 수 있어요.
+          </div>
         </div>
-        <div style={{position:'absolute',top:144,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-          저장 방식은 나중에 변경할 수 있어요
-        </div>
-        {/* Device card */}
-        <button onClick={()=>setStorageChoice('device')}
-          style={{position:'absolute',top:182,left:16,width:358,height:190,borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',...(storageChoice==='device'?selCard:unselCard)}}>
-          <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
-            {sym('smartphone',22,'#5b6fa6')}
-          </div>
-          <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>기기</div>
-          <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>이 기기에 저장</div>
-          <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>
-            계정 없이 바로 시작해요. 기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸면 기록을 잃을 수 있어요.
-          </div>
-        </button>
-        {/* Account card */}
-        <button onClick={()=>setStorageChoice('account')}
-          style={{position:'absolute',top:392,left:16,width:358,height:176,borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',...(storageChoice==='account'?selCard:unselCard)}}>
-          <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
-            {sym('cloud',22,'#5b6fa6')}
-          </div>
-          <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>클라우드</div>
-          <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>계정으로 저장</div>
-          <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface)'}}>
-            이메일 계정으로 로그인하면 이후 기록을 클라우드에 저장해요. 기존 기기 기록은 직접 선택하기 전까지 옮기지 않아요.
-          </div>
-        </button>
-        {/* 선택 후 계속 button */}
-        <button
-          disabled={!storageChoice}
-          onClick={()=>{
-            if(storageChoice==='device'){
-              localStorage.setItem('storage_mode','device');
-              localStorage.setItem(FIRST_RUN_KEY,'1');
-              setDeviceMode(true);
-              setSession(null);
-            } else {
-              setAuthFlow('login');
-            }
-          }}
-          style={{...authPrimaryBtn,top:612,opacity:storageChoice?1:0.38,cursor:storageChoice?'pointer':'default'}}>
-          선택 후 계속
-        </button>
-        <div style={{position:'absolute',top:684,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-          저장 방식을 선택하면 다음 단계로 이동해요.
-        </div>
-        <div style={{position:'absolute',top:744,left:24,right:24,fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-          저장 방식은 프로필에서 확인할 수 있어요.
+        {/* 선택 후 계속 button — 항상 뷰포트 안에 고정 */}
+        <div data-storage-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)'}}>
+          <button
+            disabled={!storageChoice}
+            onClick={()=>{
+              if(storageChoice==='device'){
+                localStorage.setItem('storage_mode','device');
+                localStorage.setItem(FIRST_RUN_KEY,'1');
+                setDeviceMode(true);
+                setSession(null);
+              } else {
+                setAuthFlow('login');
+              }
+            }}
+            style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block',opacity:storageChoice?1:0.38,cursor:storageChoice?'pointer':'default'}}>
+            선택 후 계속
+          </button>
         </div>
       </div>
     );
@@ -3047,7 +3200,7 @@ export default function App(){
   const LoginView=()=>{
     const noticeShift=authNotice?40:0;
     return(
-    <div style={{width:'100%',height:'100vh',maxHeight:'100vh',overflowY:'auto',backgroundColor:'var(--color-background)'}}>
+    <div style={{width:'100%',height:'var(--app-vh)',maxHeight:'var(--app-vh)',overflowY:'auto',backgroundColor:'var(--color-background)'}}>
       <div style={{position:'relative',width:'100%',minHeight:700,flexShrink:0}}>
       {/* 뒤로가기 — 기기 저장(게스트) 모드로 복귀 */}
       <button onClick={backToDeviceMode} aria-label="기기 저장 모드로 돌아가기"
@@ -3294,7 +3447,7 @@ export default function App(){
       else setForgotResult({kind:'sent',message:`${authEmail.trim()}로 비밀번호 재설정 링크를 보냈어요.\n메일함을 확인해 주세요.`});
     };
     return(
-      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
         <div style={{padding:'12px 16px 0',flexShrink:0}}>
           <button onClick={backToLogin} style={{background:'none',border:'none',cursor:'pointer',padding:'8px 4px',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14}}>
             {sym('arrow_back',20,'var(--color-on-surface-variant)')} 뒤로
@@ -3363,7 +3516,7 @@ export default function App(){
       setAuthFlow('login');
     };
     return(
-      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
         <div style={{padding:'12px 24px 0',flexShrink:0}}>
           <div style={{fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>새 비밀번호 설정</div>
           <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:4}}>새로 사용할 비밀번호를 입력해 주세요.</div>
@@ -3404,7 +3557,7 @@ export default function App(){
   );
 
   const SignupView=()=>signupDone?(
-    <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+    <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
       <div style={{padding:'12px 16px 0',flexShrink:0}}>
         <button onClick={()=>{setSignupDone(false);setOtpInput('');setOtpError('');}} aria-label="뒤로"
           style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px 4px'}}>
@@ -3439,7 +3592,7 @@ export default function App(){
       </div>
     </div>
   ):(
-    <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+    <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
       <div style={{padding:'12px 16px 0',flexShrink:0}}>
         <button onClick={()=>{setAuthError('');setAuthFlow('terms');}} aria-label="뒤로"
           style={{background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:4,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px 4px'}}>
@@ -3490,7 +3643,7 @@ export default function App(){
   const GoogleSignupView=()=>{
     const email=session?.user?.email||'';
     return(
-      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
         <div style={{padding:'12px 16px 0',flexShrink:0,display:'flex',justifyContent:'flex-end'}}>
           <button onClick={async()=>{await supabase.auth.signOut();setAuthError('');setAuthFlow('login');}}
             style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'8px 4px',textDecoration:'underline'}}>
@@ -3551,7 +3704,7 @@ export default function App(){
       </button>
     );
     return(
-      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+      <div style={{display:'flex',flexDirection:'column',height:'var(--app-vh)',maxHeight:'var(--app-vh)',backgroundColor:'var(--color-background)'}}>
         <div style={{padding:'12px 16px 0',flexShrink:0}}>
           {forGoogle
             ?<div style={{height:36}}/>
@@ -3629,13 +3782,13 @@ export default function App(){
     if(catList.length<=1){setSnackbar('카테고리는 최소 1개는 남겨 두어야 해요.');return;}
     const target=catList.find(c=>c.name===name);
     if(!target)return;
-    setCatList(l=>l.filter(c=>c.name!==name));
+    updateCatList(l=>l.filter(c=>c.name!==name));
     if(calCat===name)setCalCat('전체');
     finishCatDrag();
     setSnackbar(`"${target.name}" 카테고리를 삭제했어요.`);
   };
   const swapCatList=(from:number,to:number)=>{
-    setCatList(l=>{
+    updateCatList(l=>{
       if(from===to||from<0||to<0||from>=l.length||to>=l.length)return l;
       const next=[...l];
       const [moved]=next.splice(from,1);
@@ -3689,7 +3842,7 @@ export default function App(){
       const name=addCatName.trim();
       if(!name)return;
       if(catList.some(c=>c.name===name)){setAddCatError('이미 있는 이름이에요. 다른 이름을 입력해 주세요.');return;}
-      setCatList(l=>[...l,{name,color:addCatColor}]);
+      updateCatList(l=>[...l,{name,color:addCatColor}]);
       setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');
       setShowAddCat(false);
     };

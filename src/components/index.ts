@@ -9,7 +9,7 @@ export {default as CalendarEvent} from './CalendarEvent';
 export {default as CalendarDaySolarAndLunar} from './CalendarDaySolarAndLunar';
 export {default as ListItem} from './ListItem';
 export {default as RecordFab} from './RecordFab';
-export {default as CategoryFilter} from './CategoryFilter';
+export {default as CategoryFilter, CategoryFilterBar} from './CategoryFilter';
 export {default as TopAppBar} from './TopAppBar';
 export {default as GNB} from './GNB';
 export {default as RecordField} from './RecordField';

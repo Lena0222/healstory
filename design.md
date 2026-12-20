@@ -377,3 +377,17 @@ Screens는 홈·캘린더·기록 채팅·건강카드·프로필 및 공통 안
 - **동작**: 기본은 점 가림(`type="password"`, `visibility`, `aria-label="비밀번호 보기"`, `aria-pressed="false"`). 누르면 글자로 보이고(`type="text"`, `visibility_off`, `aria-label="비밀번호 숨기기"`, `aria-pressed="true"`), 다시 누르면 가려진다. 버튼은 `type="button"`으로 폼 제출을 막는다.
 - **노출 범위**: 로그인 비밀번호, 회원가입 비밀번호·비밀번호 재입력, 구글 추가 가입 비밀번호·비밀번호 재입력(6개 칸). 각 칸의 토글 상태는 독립적이고, 화면을 벗어나면 다시 가림으로 시작한다. 비밀번호가 아닌 칸에는 눈 버튼이 없다. `ForgotView`는 이메일만 받아 재설정 링크를 보내므로 비밀번호 입력칸이 없다.
 - **레이아웃**: `FloatInput` 래퍼의 높이 56px·`minHeight:56`·`flexShrink:0`을 그대로 유지한다.
+
+---
+
+## 음성·채팅·건강카드 UI 7건 + 카테고리 순서 반영·온보딩 dvh · 2026-12-20
+
+- **음성 녹음 중 간격**: `ChatComposerFilled`의 마이크 버튼과 보내기 버튼을 `data-composer-actions` 래퍼로 묶고 `gap: 8px`을 둬 녹음 중 강조 링이 보내기 버튼에 붙지 않는다.
+- **음성 변환 속도**: `/api/transcribe` 모델 우선순위를 `gemini-2.5-flash-lite` → `gemini-2.5-flash` → `gemini-3.8-flash` → `gemini-3-flash-preview`로 바꾸고, MediaRecorder는 `audioBitsPerSecond: 32000`·`start(250)` 청크로 기록한다.
+- **무음 환각 방지**: 프론트는 0.6초 미만 녹음·1024바이트 미만 오디오·AnalyserNode 피크 0.01 미만(무음)이면 서버로 보내지 않고 `음성이 들리지 않았어요. 다시 말씀해 주세요.` 스낵바만 띄운다. AudioContext가 running이 아닌 환경에서는 피크 판정을 건너뛰어 정상 녹음을 막지 않는다. 서버는 프롬프트에 무음·배경 잡음 시 추측·환각 금지와 빈 문자열 `""` 반환을 명시하고, `감사합니다.`·`구독과 좋아요`·`[무음]` 같은 전형적 무음 환각 패턴을 `sanitizeTranscriptText`로 빈 문자열 처리한다.
+- **채팅 직접 입력하기 위치**: 본문 흐름 중앙의 밑줄 버튼을 없애고, 입력창 바로 위 우측 정렬의 작은 보조 칩(높이 36px, `edit_note` 16px, `AI 없이 직접 입력하기`, `data-manual-entry-chat`, `aria-label="직접 입력하기"`)으로 옮겨 스크롤 본문을 가리지 않는다.
+- **기본 건강카드 등록됨 배지**: `HcHeader`에 `tone="success"`를 추가하고 새 상태 토큰 `--color-success: #1F6E5E`, `--color-success-container: #DDF2EC`를 사용한다. 복용약 `[루틴]` 배지(`primary`)와 겹치지 않는 초록/틸 계열이며 `미등록`과 다른 HcHeader 배지는 기존 neutral/primary 색을 유지한다.
+- **건강카드 수정 화면 저장·뒤로가기**: `CommonInfoOverlay` 최하단 버튼을 `저장하기`로 바꾸고, 클릭 시 입력칸에 남은 항목까지 합쳐 `upsertHealthCard`로 저장한 뒤 `저장이 완료됐어요` 스낵바와 함께 건강카드 메인으로 돌아간다. 헤더 `arrow_back`도 `setCommonInfoOpen(false)`와 `setScreen('healthcard')`로 메인 복귀를 보장한다.
+- **내 진료 기록 과별 그룹**: 건강카드의 `내 진료 기록`을 날짜 나열 대신 카테고리(진료과)별 그룹으로 묶는다. 그룹은 가장 최근 기록이 있는 순서, 그룹 안은 최신순이며 각 그룹에 색 점·카테고리명·`N건`을 표시한다. 기존 상위 5건 제한은 없앤다.
+- **캘린더 카테고리 순서**: `CategoryFilterBar` 신규 컴포넌트가 `categories`(catList) props를 받아 `전체` 다음에 받은 순서 그대로 렌더한다(내부 하드코딩 배열 없음, `data-category-filter-bar`·`data-category-tab`). `CatSheet`의 삭제·추가·순서 이동은 `updateCatList`로 상태 변경과 동시에 `localStorage['healstory.categories']`에 저장하고, 캘린더 필터와 캘린더 안 기록 색상도 `catColor()`로 catList 색을 따른다. 미채택 대안: `CAL_ROW1/CAL_ROW2` 고정 배열 접기는 코드에서 제거했다.
+- **온보딩·인증 화면 모바일 높이**: `globals.css`에 `--app-vh: 100vh` 폴백과 `@supports (height: 100dvh) { --app-vh: 100dvh }`를 정의하고 모든 `100vh`를 `var(--app-vh)`로 교체했다. `OnboardingView`는 `height:var(--app-vh)`·flex column·`minHeight:0` 루트 안에서 상단 콘텐츠(`flex:1; minHeight:0; overflowY:auto`)와 하단 CTA(`flexShrink:0; padding-bottom: calc(16px + env(safe-area-inset-bottom))`, `data-onboarding-next`)로 분리해 390×664에서도 `다음` 버튼이 항상 뷰포트 안에 들어온다. `StorageSelectView`도 같은 구조로 바꾸고, 스플래시의 절대 위치(top 868) 로딩 문구를 하단 고정·중앙 정렬 flex로 고쳤다.
