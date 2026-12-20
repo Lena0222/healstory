@@ -123,6 +123,43 @@ const friendlyChatError=(raw:string)=>{
   if(/network|failed to fetch|timeout|abort/i.test(raw))return '인터넷 연결이 잠시 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.';
   return '잠시 오류가 생겨 정리를 완료하지 못했어요. 다시 시도해 보시겠어요?';
 };
+// AI 말풍선용 안전 렌더러 — dangerouslySetInnerHTML 없이 마크다운 기호를 React 엘리먼트로만 바꾼다.
+// **강조** → <strong>, 줄 끝에 남은 ** 기호는 노출하지 않는다.
+function renderAiInline(text:string):React.ReactNode[]{
+  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part,i)=>{
+    const bold=part.match(/^\*\*([^*\n]+)\*\*$/);
+    if(bold)return <strong key={i} style={{fontWeight:700}}>{bold[1]}</strong>;
+    return part.replace(/\*\*/g,'');
+  });
+}
+// AI 말풍선 본문: ### 소제목 → 굵은 소제목(fontWeight 700, marginTop 8px), 줄 시작 -/* → • 불릿.
+// 모델이 마크다운 기호를 그대로 내려도 사용자에게는 기호가 아니라 서식으로 보인다. HTML 주입 없음.
+function AiMessageBody({content}:{content:string}){
+  const lines=String(content??'').replace(/\r\n?/g,'\n').split('\n');
+  return (<>
+    {lines.map((raw,idx)=>{
+      const line=raw.replace(/\s+$/,'');
+      const heading=line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+      if(heading){
+        const title=heading[1].trim();
+        if(title)return <div key={idx} data-ai-heading="" style={{fontWeight:700,marginTop:8,lineHeight:'22px'}}>{renderAiInline(title)}</div>;
+        return null;
+      }
+      const bullet=line.match(/^(\s*)[-*•]\s+(.*)$/);
+      if(bullet){
+        const indent=Math.min(bullet[1].length,6)*6;
+        return(
+          <div key={idx} data-ai-bullet="" style={{display:'flex',gap:6,paddingLeft:indent,alignItems:'flex-start'}}>
+            <span aria-hidden="true" style={{flexShrink:0}}>•</span>
+            <span style={{flex:1,minWidth:0}}>{renderAiInline(bullet[2])}</span>
+          </div>
+        );
+      }
+      if(!line.trim())return <div key={idx} aria-hidden="true" style={{height:8}}/>;
+      return <div key={idx}>{renderAiInline(line)}</div>;
+    })}
+  </>);
+}
 const CAT_COLORS:Record<string,string>={'일상·증상':'var(--color-category-internal)','여성 건강':'var(--color-category-gynecology)','치과·교정':'var(--color-category-dental)','검사·치료':'var(--color-category-thyroid)'};
 // 카테고리 목록 기본값·기기 저장 키 — 바텀시트에서 순서 변경·추가·삭제한 목록을 새로고침 뒤에도 유지한다.
 const CAT_STORAGE_KEY='healstory.categories';
@@ -3027,16 +3064,16 @@ export default function App(){
             ))}
           </>}
 
-          {/* 대화 메시지 목록 */}
+          {/* 대화 메시지 목록 — AI 말풍선은 마크다운 기호를 서식(소제목·볼드·불릿)으로 안전 렌더링 */}
           {chatMessages.map((msg,i)=>(
             <div key={i} style={{display:'flex',justifyContent:msg.role==='user'?'flex-end':'flex-start'}}>
-              <div style={{
+              <div data-chat-message={msg.role} style={{
                 maxWidth:'80%',padding:'10px 14px',borderRadius:16,
                 backgroundColor:msg.role==='user'?'var(--color-primary)':'var(--color-chat-reply)',
                 color:msg.role==='user'?'white':'var(--color-on-surface)',
                 fontSize:15,lineHeight:'22px',fontWeight:400,whiteSpace:'pre-wrap',
               }}>
-                {msg.content}
+                {msg.role==='assistant'?<AiMessageBody content={msg.content}/>:msg.content}
               </div>
             </div>
           ))}
