@@ -10,7 +10,7 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MESSAGES = {
   UNAUTHORIZED: '로그인이 필요하거나 세션이 만료됐어요. 다시 로그인해 주세요.',
   RATE_LIMITED: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',
-  CONSENT_REQUIRED: 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 또는 직접 입력을 이용해 주세요',
+  CONSENT_REQUIRED: 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요',
   SERVER_ERROR: 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
   CONFIG_ERROR: 'AI 설정을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
 };

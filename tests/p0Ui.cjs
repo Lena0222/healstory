@@ -26,7 +26,7 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 window.HTMLElement.prototype.scrollIntoView = function () {};
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 또는 직접 입력을 이용해 주세요';
+const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
 
 function jsonRes(status, payload) {
   return {ok: status >= 200 && status < 300, status, json: async () => payload};

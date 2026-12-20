@@ -23,7 +23,7 @@ import type {PolicyDocType} from './lib/policies';
 import {resolveUserProfile,saveProfile,profileFromUser,buildProfile,consentMetadata,
   checkUsernameAvailable,checkEmailAvailable,findUsernameByEmail,maskUsername,
   validateNickname,validateUsername,validateEmail,validatePassword,
-  isGoogleUser,isProfileComplete,
+  isGoogleUser,isProfileComplete,isMissingSchemaError,writeCachedProfile,
 } from './lib/profiles';
 import type {UserProfile,ConsentInput} from './lib/profiles';
 
@@ -391,6 +391,9 @@ export default function App(){
   // Profile sub-screens
   const [dataManagementOpen,setDataManagementOpen]=useState(false);
   const [supportOpen,setSupportOpen]=useState(false);
+  // MY > 약관 동의 설정 오버레이 (선택 동의 토글)
+  const [consentSettingsOpen,setConsentSettingsOpen]=useState(false);
+  const [consentSaving,setConsentSaving]=useState(false);
   const [supportStep,setSupportStep]=useState<'main'|'form'|'done'>('main');
   const [supportType,setSupportType]=useState('계정 · 저장 · 앱 사용');
   const [supportEmail,setSupportEmail]=useState('');
@@ -737,7 +740,7 @@ export default function App(){
   const isCloud=!!session&&!deviceMode;
   const authResolved=session!==undefined;
   // AI 국외이전 동의(P0-1·P0-6) — 로그인 사용자가 동의하지 않았으면 AI 정리·음성·건강카드 AI 대화를 막는다.
-  const AI_CONSENT_MESSAGE='AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 또는 직접 입력을 이용해 주세요';
+  const AI_CONSENT_MESSAGE='AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
   // profiles 행·약관 정보가 없는 레거시 계정(기존 구글 회원)은 서버와 같은 기준으로 차단하지 않는다.
   const isLegacyProfileUser=!!session?.user&&isGoogleUser(session.user)&&!!profile&&!profile.terms_agreed_at&&!profile.username;
   const aiConsentBlocked=!!session?.user&&profile!==null&&profile.ai_transfer_agreed===false&&!isLegacyProfileUser;
@@ -2284,6 +2287,7 @@ export default function App(){
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>고객지원 및 정책</div>
           <div style={{marginBottom:24}}>
             <PRow title="고객센터" onClick={()=>setSupportOpen(true)}/>
+            {session&&<PRow title="약관 동의 설정" onClick={()=>setConsentSettingsOpen(true)}/>}
             <PRow title="개인정보처리방침" onClick={()=>setPolicyDoc('privacy')}/>
             <PRow title="이용약관" onClick={()=>setPolicyDoc('terms')}/>
             <PRow title="오픈소스 라이선스" onClick={()=>setPolicyDoc('license')}/>
@@ -2323,6 +2327,147 @@ export default function App(){
               <PRow title="로그인 / 회원가입" onClick={goToLogin}/>
             </div>
           )}
+        </div>
+      </div>
+    );
+  };
+
+  // ── Consent Settings Overlay (MY > 약관 동의 설정) ──────────
+  // 필수 동의 4항목은 상태만 보여 주고, 선택 동의 2항목(AI 국외 이전·마케팅)은 켜고 끌 수 있다.
+  // profiles 테이블과 user_metadata 를 함께 동기화한다. 레거시/부분 프로필(아이디·약관 시각 없음)은
+  // 기존 행을 덮지 않도록 동의 컬럼만 upsert 한다.
+  const persistConsentProfile=async(p:UserProfile):Promise<boolean>=>{
+    const partial=!p.username||!p.terms_agreed_at;
+    if(partial){
+      writeCachedProfile(p);
+      try{
+        const {error}=await (supabase as any).from('profiles')
+          .upsert({id:p.id,email:p.email||null,ai_transfer_agreed:p.ai_transfer_agreed,marketing_agreed:p.marketing_agreed},{onConflict:'id'});
+        if(error&&!isMissingSchemaError(error))return false;
+        return true;
+      }catch{return true;}
+    }
+    try{
+      const saved=await saveProfile(p);
+      return !saved.error;
+    }catch{return false;}
+  };
+
+  const updateConsentPreference=async(field:'ai_transfer_agreed'|'marketing_agreed',value:boolean)=>{
+    const user=session?.user;
+    if(!user||consentSaving)return;
+    const prevProfile=profile;
+    const meta:any=user.user_metadata||{};
+    const base:UserProfile=profile
+      ?{...profile}
+      :{
+        id:user.id,
+        email:user.email||'',
+        username:typeof meta.username==='string'?meta.username:'',
+        nickname:typeof meta.nickname==='string'?meta.nickname:(meta.full_name||meta.name||''),
+        terms_agreed_at:typeof meta.terms_agreed_at==='string'?meta.terms_agreed_at:null,
+        sensitive_agreed_at:typeof meta.sensitive_agreed_at==='string'?meta.sensitive_agreed_at:null,
+        ai_transfer_agreed:false,
+        marketing_agreed:false,
+      };
+    const next:UserProfile={...base,[field]:value};
+    // 로컬 상태를 즉시 갱신해 새로고침 없이 aiConsentBlocked 가 해제/적용되게 한다.
+    setProfile(next);
+    setConsentSaving(true);
+    let ok=false;
+    try{
+      ok=await persistConsentProfile(next);
+      if(ok){
+        const {error}=await supabase.auth.updateUser({data:{ai_transfer_agreed:next.ai_transfer_agreed,marketing_agreed:next.marketing_agreed}});
+        if(error)ok=false;
+      }
+    }catch{ok=false;}
+    setConsentSaving(false);
+    if(!ok){
+      // 실패 시 이전 상태로 롤백하고 오류를 안내한다.
+      setProfile(prevProfile);
+      try{if(prevProfile)await persistConsentProfile(prevProfile);}catch{}
+      setSnackbar('설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    setProfile(next);
+    setSnackbar('설정을 저장했어요');
+  };
+
+  const ConsentSettingsScreen=()=>{
+    const aiOn=profile?.ai_transfer_agreed===true;
+    const marketingOn=profile?.marketing_agreed===true;
+    const requiredItems:{key:string;label:string;doc?:PolicyDocType}[]=[
+      {key:'age14',label:'만 14세 이상'},
+      {key:'service',label:'서비스 이용약관',doc:'terms'},
+      {key:'privacy',label:'개인정보 수집·이용',doc:'privacy'},
+      {key:'sensitive',label:'민감정보(건강정보) 수집·이용',doc:'sensitive'},
+    ];
+    const ToggleSwitch=({checked,label,testId,onTap}:{checked:boolean;label:string;testId:string;onTap:()=>void})=>(
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} data-consent-switch={testId}
+        disabled={consentSaving} onClick={onTap}
+        style={{width:56,height:48,minWidth:48,minHeight:48,padding:0,border:'none',background:'transparent',cursor:consentSaving?'default':'pointer',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,WebkitTapHighlightColor:'transparent',opacity:consentSaving?0.6:1}}>
+        <span aria-hidden="true" style={{width:48,height:28,borderRadius:9999,backgroundColor:checked?'var(--color-primary)':'#c9c4d0',position:'relative',display:'block',transition:'background-color 0.15s'}}>
+          <span style={{position:'absolute',top:3,left:checked?23:3,width:22,height:22,borderRadius:9999,backgroundColor:'#ffffff',boxShadow:'0 1px 3px rgba(0,0,0,0.25)',transition:'left 0.15s'}}/>
+        </span>
+      </button>
+    );
+    const ViewDocBtn=({label,doc}:{label:string;doc:PolicyDocType})=>(
+      <button type="button" onClick={()=>setPolicyDoc(doc)} aria-label={`${label} 보기`}
+        style={{minWidth:48,minHeight:48,padding:'0 4px',border:'none',background:'none',color:'var(--color-primary)',fontSize:13,lineHeight:'20px',fontWeight:500,cursor:'pointer',fontFamily:'inherit',textDecoration:'underline',whiteSpace:'nowrap',flexShrink:0,display:'inline-flex',alignItems:'center',justifyContent:'center',WebkitTapHighlightColor:'transparent'}}>
+        보기
+      </button>
+    );
+    return(
+      <div data-consent-screen role="dialog" aria-label="약관 동의 설정"
+        style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="약관 동의 설정" onNavigate={()=>setConsentSettingsOpen(false)} hideAction/>
+        <div style={{flex:1,overflowY:'auto'}}>
+          <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 32px'}}>
+
+            {/* 필수 동의 4항목 */}
+            <section aria-label="필수 동의" style={{display:'flex',flexDirection:'column',gap:8}}>
+              <div>
+                <div style={{fontSize:18,fontWeight:700,color:'#25232a'}}>필수 동의</div>
+                <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-variant)',marginTop:4}}>서비스 이용을 위해 꼭 필요한 항목이에요.</div>
+              </div>
+              <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline-variant)',padding:'4px 12px'}}>
+                {requiredItems.map((it,i)=>(
+                  <div key={it.key} data-consent-required={it.key}
+                    style={{display:'flex',alignItems:'center',gap:8,minHeight:56,padding:'8px 0',borderTop:i===0?'none':'1px solid var(--color-outline-variant)'}}>
+                    <span style={{flex:1,minWidth:0,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{it.label}</span>
+                    <Badge color="Primary" label="동의함"/>
+                    {it.doc&&<ViewDocBtn label={it.label} doc={it.doc}/>}
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 선택 동의 2항목 */}
+            <section aria-label="선택 동의" style={{display:'flex',flexDirection:'column',gap:8}}>
+              <div>
+                <div style={{fontSize:18,fontWeight:700,color:'#25232a'}}>선택 동의</div>
+                <div style={{fontSize:13,lineHeight:'20px',color:'var(--color-on-surface-variant)',marginTop:4}}>동의하지 않아도 서비스를 이용할 수 있어요. 언제든지 바꿀 수 있어요.</div>
+              </div>
+              <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline-variant)',padding:'4px 12px'}}>
+                <div data-consent-optional="ai_transfer_agreed" style={{display:'flex',alignItems:'flex-start',gap:8,padding:'12px 0',borderBottom:'1px solid var(--color-outline-variant)'}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{display:'flex',alignItems:'center',gap:4,flexWrap:'wrap'}}>
+                      <span style={{fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)',fontWeight:500}}>AI 기록 정리·음성 입력 국외 이전 동의</span>
+                      <ViewDocBtn label="AI 기록 정리·음성 입력 국외 이전 동의" doc="ai_transfer"/>
+                    </div>
+                    <div style={{fontSize:12,lineHeight:'18px',color:'var(--color-on-surface-variant)',marginTop:2}}>동의하면 AI 채팅 정리, 음성 입력, 사진·PDF 자동 읽기를 쓸 수 있어요.</div>
+                  </div>
+                  <ToggleSwitch checked={aiOn} label="AI 기록 정리·음성 입력 국외 이전 동의" testId="ai_transfer_agreed" onTap={()=>{void updateConsentPreference('ai_transfer_agreed',!aiOn);}}/>
+                </div>
+                <div data-consent-optional="marketing_agreed" style={{display:'flex',alignItems:'center',gap:8,padding:'12px 0'}}>
+                  <span style={{flex:1,minWidth:0,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)',fontWeight:500}}>서비스 소식·업데이트 알림(마케팅) 수신 동의</span>
+                  <ToggleSwitch checked={marketingOn} label="서비스 소식·업데이트 알림(마케팅) 수신 동의" testId="marketing_agreed" onTap={()=>{void updateConsentPreference('marketing_agreed',!marketingOn);}}/>
+                </div>
+              </div>
+            </section>
+
+          </div>
         </div>
       </div>
     );
@@ -4177,6 +4322,7 @@ export default function App(){
       {commonInfoOpen&&CommonInfoOverlay()}
       {dataManagementOpen&&DataManagementScreen()}
       {supportOpen&&SupportScreen()}
+      {consentSettingsOpen&&ConsentSettingsScreen()}
       {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
       {manualOpen&&ManualInputOverlay()}

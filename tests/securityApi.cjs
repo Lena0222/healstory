@@ -97,7 +97,7 @@ function resetNet() {
 (async () => {
   // ── 0) 공통 가드 상수 ──
   assert.equal(guard.RATE_LIMIT_MAX, 20);
-  assert.match(guard.MESSAGES.CONSENT_REQUIRED, /AI 국외이전 동의가 필요한 기능이에요\. 마이 > 약관 또는 직접 입력을 이용해 주세요/);
+  assert.match(guard.MESSAGES.CONSENT_REQUIRED, /AI 국외이전 동의가 필요한 기능이에요\. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요/);
   assert.match(guard.MESSAGES.UNAUTHORIZED, /로그인/);
   assert.match(guard.MESSAGES.RATE_LIMITED, /너무 많아요/);
 

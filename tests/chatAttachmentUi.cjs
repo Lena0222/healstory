@@ -26,7 +26,7 @@ window.HTMLElement.prototype.scrollIntoView = function () {};
 window.HTMLCanvasElement.prototype.getContext = function () {return null;};
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 또는 직접 입력을 이용해 주세요';
+const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
 const DEFAULT_PROMPT = '첨부한 사진·문서 내용을 읽고 건강 기록으로 정리해 주세요.';
 const SKIP_TOO_LARGE = '파일이 커서 첨부만 되고 AI 자동 읽기는 건너뛰었어요';
 
