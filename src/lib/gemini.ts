@@ -29,9 +29,18 @@ export interface HealthCard {
   allergies: string[];
   conditions: string[];
   familyHistory: string[];
+  pastMedications: string[];
+  supplements: string[];
+  vaccinations: string[];
+  specialtyCards: Record<string, string[]>;
 }
 
-export interface HealthCardExtraction extends HealthCard {
+// 서버가 확장 필드를 내려준 경우에만 채운다(구버전 응답과 하위 호환 — 없으면 키를 만들지 않는다).
+export interface HealthCardExtraction extends Omit<HealthCard, 'pastMedications' | 'supplements' | 'vaccinations' | 'specialtyCards'> {
+  pastMedications?: string[];
+  supplements?: string[];
+  vaccinations?: string[];
+  specialtyCards?: Record<string, string[]>;
   /** 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문. 없으면 null */
   question: string | null;
   /** false면 아직 유도 질문 단계(프리뷰로 넘어가지 않음), true면 최종 추출 완료 */
@@ -109,7 +118,7 @@ export async function extractHealthCard(
   const data = await postJson('/api/health-card', body);
   const question = typeof data?.question === 'string' && data.question.trim() ? data.question.trim() : null;
   const done = data?.done === undefined ? !question : !!data.done;
-  return {
+  const out: HealthCardExtraction = {
     medications: strArr(data?.medications),
     allergies: strArr(data?.allergies),
     conditions: strArr(data?.conditions),
@@ -117,4 +126,24 @@ export async function extractHealthCard(
     question: done ? null : question,
     done,
   };
+  const hasKey = (camel: string, snake: string) => !!data && typeof data === 'object' && (camel in data || snake in data);
+  const past = strArr(data?.pastMedications ?? data?.past_medications);
+  if (past.length || hasKey('pastMedications', 'past_medications')) out.pastMedications = past;
+  const supp = strArr(data?.supplements);
+  if (supp.length || hasKey('supplements', 'supplements')) out.supplements = supp;
+  const vacc = strArr(data?.vaccinations);
+  if (vacc.length || hasKey('vaccinations', 'vaccinations')) out.vaccinations = vacc;
+  const rawSpecialty = data?.specialtyCards ?? data?.specialty_cards;
+  if (rawSpecialty && typeof rawSpecialty === 'object' && !Array.isArray(rawSpecialty)) {
+    const specialty: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(rawSpecialty as Record<string, unknown>)) {
+      const name = String(k ?? '').trim();
+      const list = strArr(v);
+      if (name && list.length) specialty[name] = list;
+    }
+    if (Object.keys(specialty).length || hasKey('specialtyCards', 'specialty_cards')) out.specialtyCards = specialty;
+  } else if (hasKey('specialtyCards', 'specialty_cards')) {
+    out.specialtyCards = {};
+  }
+  return out;
 }

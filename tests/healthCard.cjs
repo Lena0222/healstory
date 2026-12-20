@@ -16,8 +16,9 @@ function loadTs(file) {
 }
 
 const {
-  ALLERGY_TYPES, formatAllergyEntry, parseAllergyEntry, normalizeAllergyTag,
-  normalizeAllergyList, isMissingFamilyHistoryColumnError,
+  ALLERGY_TYPES, SPECIALTY_HINTS, specialtyHintsFor, formatAllergyEntry, parseAllergyEntry, normalizeAllergyTag,
+  normalizeAllergyList, normalizeStringList, normalizeSpecialtyCards, hasAnySpecialtyCard,
+  isMissingFamilyHistoryColumnError, isMissingHealthCardExtColumnError,
 } = loadTs('src/lib/healthCardFormat.ts');
 
 // 유형 칩
@@ -52,4 +53,36 @@ assert.equal(isMissingFamilyHistoryColumnError({message: "Could not find the 'fa
 assert.equal(isMissingFamilyHistoryColumnError({code: '23505', message: 'duplicate key value'}), false);
 assert.equal(isMissingFamilyHistoryColumnError(null), false);
 
-console.log('PASS: healthCardFormat — 유형 칩, [급성]/[지연성]/[피부] 표기, 목록 정규화, 컬럼 오류 판별');
+// ── 과별 건강카드 정규화 ──
+assert.deepEqual(
+  normalizeSpecialtyCards({
+    '치과·교정': [' 임플란트 개수 ', '교정 치료 기간', '임플란트 개수', '', null, 3],
+    '여성 건강': ['가다실 접종'],
+    '빈 과': [],
+    '': ['버림'],
+  }),
+  {'치과·교정': ['임플란트 개수', '교정 치료 기간'], '여성 건강': ['가다실 접종']},
+);
+assert.deepEqual(normalizeSpecialtyCards(null), {});
+assert.deepEqual(normalizeSpecialtyCards(['배열은 객체가 아님']), {});
+assert.deepEqual(normalizeSpecialtyCards('문자열'), {});
+assert.equal(hasAnySpecialtyCard({}), false);
+assert.equal(hasAnySpecialtyCard({'치과·교정': []}), false);
+assert.equal(hasAnySpecialtyCard({'치과·교정': ['사랑니 제거']}), true);
+// 과별 추천 힌트 — 치과·교정·여성 건강 예시 포함, 이름 변형도 매칭
+assert.ok(SPECIALTY_HINTS.find(h => h.name === '치과·교정').hints.includes('임플란트 개수'));
+assert.ok(SPECIALTY_HINTS.find(h => h.name === '치과·교정').hints.includes('교정 치료 기간'));
+assert.ok(SPECIALTY_HINTS.find(h => h.name === '여성 건강').hints.includes('가다실 접종'));
+assert.ok(SPECIALTY_HINTS.find(h => h.name === '여성 건강').hints.includes('피임약 장기복용 이력'));
+assert.ok(specialtyHintsFor('산부인과').includes('가다실 접종'));
+assert.ok(specialtyHintsFor('치아교정').includes('사랑니 제거'));
+assert.deepEqual(specialtyHintsFor('모르는 과'), []);
+
+// ── v2 컬럼 오류 판별 ──
+assert.equal(isMissingHealthCardExtColumnError({code: '42703', message: 'column health_cards.past_medications does not exist'}), true);
+assert.equal(isMissingHealthCardExtColumnError({code: 'PGRST204', message: "Could not find the 'specialty_cards' column of 'health_cards' in the schema cache"}), true);
+assert.equal(isMissingHealthCardExtColumnError({message: "Could not find the 'supplements' column of 'health_cards' in the schema cache"}), true);
+assert.equal(isMissingHealthCardExtColumnError({code: '23505', message: 'duplicate key value'}), false);
+assert.equal(isMissingHealthCardExtColumnError(null), false);
+
+console.log('PASS: healthCardFormat — 유형 칩, [급성]/[지연성]/[피부] 표기, 목록·과별 카드 정규화, v1/v2 컬럼 오류 판별');

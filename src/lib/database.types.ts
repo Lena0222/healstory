@@ -97,6 +97,10 @@ export interface Database {
           allergies: Json;
           conditions: Json;
           family_history: Json;
+          past_medications: Json;
+          supplements: Json;
+          vaccinations: Json;
+          specialty_cards: Json;
           updated_at: string;
         };
         Insert: {
@@ -106,6 +110,10 @@ export interface Database {
           allergies?: Json;
           conditions?: Json;
           family_history?: Json;
+          past_medications?: Json;
+          supplements?: Json;
+          vaccinations?: Json;
+          specialty_cards?: Json;
           updated_at?: string;
         };
         Update: {

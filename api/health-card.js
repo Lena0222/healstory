@@ -36,6 +36,8 @@ export const HEALTH_CARD_FOLLOWUP_QUESTION =
   "좋아요, 기록해 둘게요! 혹시 이런 내용도 같이 등록해 두실래요?\n" +
   "• 알레르기 세부 — 급성·지연성 알레르기, 피부·화장품에 안 맞는 성분\n" +
   "• 가족력(집안 내력) — 부모님·가족의 고혈압, 당뇨, 질환 내력\n" +
+  "• 과거 장기복용 약·영양제·예방접종 — 예전에 오래 먹은 약, 자주 먹는 영양제, 맞은 주사\n" +
+  "• 과별 상시 이력 — 치과(임플란트·교정·사랑니), 여성 건강(가다실·피임약)처럼 진료과마다 늘 알려 둘 것\n" +
   "생각나는 게 있으면 편하게 말해주시고, 없으면 '없어요'라고 해주세요.";
 
 export function normalizeAllergyTag(tag) {
@@ -102,6 +104,29 @@ export function mergeLists(previous, next, allergy = false) {
   return out;
 }
 
+export function normalizeSpecialtyCards(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, list] of Object.entries(raw)) {
+    const name = String(key ?? '').trim();
+    if (!name) continue;
+    const items = sanitizeList(list);
+    if (!items.length) continue;
+    out[name] = mergeLists(out[name] || [], items, false);
+  }
+  return out;
+}
+
+/** 과별 카드 객체를 합친다 — 과 이름 기준으로 항목 목록을 중복 없이 합친다. */
+export function mergeSpecialtyCards(previous, next) {
+  const out = {};
+  for (const [key, list] of Object.entries(normalizeSpecialtyCards(previous))) out[key] = [...list];
+  for (const [key, list] of Object.entries(normalizeSpecialtyCards(next))) {
+    out[key] = mergeLists(out[key] || [], list, false);
+  }
+  return out;
+}
+
 export function normalizeCard(card) {
   const c = card && typeof card === 'object' ? card : {};
   const family = c.familyHistory ?? c.family_history;
@@ -110,6 +135,10 @@ export function normalizeCard(card) {
     allergies: normalizeAllergyList(c.allergies),
     conditions: sanitizeList(c.conditions),
     familyHistory: sanitizeList(family),
+    pastMedications: sanitizeList(c.pastMedications ?? c.past_medications),
+    supplements: sanitizeList(c.supplements),
+    vaccinations: sanitizeList(c.vaccinations),
+    specialtyCards: normalizeSpecialtyCards(c.specialtyCards ?? c.specialty_cards),
   };
 }
 
@@ -193,9 +222,9 @@ export default async function handler(req, res) {
   const lastUserText = userMessages[userMessages.length - 1].content;
   const previousCard = normalizeCard(body.previous ?? body.draft);
 
-  const SYSTEM = `사용자가 자신의 건강 정보를 자유롭게 말하면 아래 네 항목을 추출해 JSON으로만 반환하세요.
+  const SYSTEM = `사용자가 자신의 건강 정보를 자유롭게 말하면 아래 항목을 추출해 JSON으로만 반환하세요.
 
-추출 항목:
+기본 항목(항상 포함):
 - medications: 현재 복용 중인 약 이름 목록 (문자열 배열). 없으면 [].
 - allergies: 알레르기·불내성 항목 목록 (문자열 배열). 없으면 [].
   · 유형이 분명하면 이름 앞에 태그를 붙인다:
@@ -209,6 +238,18 @@ export default async function handler(req, res) {
 - familyHistory: 가족력·집안 내력 목록 (문자열 배열). 없으면 [].
   · "관계 - 질환" 형식으로 적는다. 예: "부 - 고혈압", "모 - 당뇨". (아버지=부, 어머니=모, 할아버지=조부, 할머니=조모, 형제·자매는 그대로)
 
+확장 항목(언급이 있을 때만 채우고, 없으면 빈 배열/빈 객체):
+- pastMedications: 과거에 장기간(몇 달~몇 년) 복용했던 약 목록 (문자열 배열). 지금은 안 먹어도 된다. 없으면 [].
+  · "목적 - 약 이름 (기간)" 형식 권장. 예: "갑상선 저하증 - 씬지로이드 (2년)", "피임약 (1년)"
+  · 현재 복용 중인 약은 medications에 넣고, pastMedications에는 중복해 넣지 않는다.
+- supplements: 자주 먹는 영양제 목록 (문자열 배열). 예: "유산균", "비타민D", "오메가3". 없으면 [].
+  · 매일 먹는 영양제를 현재 복용약(medications)으로 말해도 supplements에도 함께 적어 준다.
+- vaccinations: 예방접종·주사 이력 목록 (문자열 배열). 예: "가다실9 접종", "독감", "갑상선 주사". 없으면 [].
+- specialtyCards: 진료과/카테고리별로 늘 기억해 둘 상시 이력 태그 객체. 없으면 {}.
+  · 키는 "치과·교정", "여성 건강", "갑상선·내분비", "피부·기타", "검사·치료" 중 하나(없는 과면 자연스러운 과 이름).
+  · 값은 문자열 배열. 예: {"치과·교정":["임플란트 1개","교정 치료 2년","사랑니 제거"],"여성 건강":["가다실9 접종","피임약 장기복용 이력"]}
+  · 과거의 개별 진료 기록이 아니라, 어느 병원에서나 알려 줘야 할 과별 상시 이력만 적는다.
+
 이전까지 정리한 내용(previous): ${JSON.stringify(previousCard)}
 
 규칙:
@@ -220,7 +261,7 @@ export default async function handler(req, res) {
 - 사용자가 "없어요", "됐어요"라고 답해도 previous에 있던 내용은 그대로 둔다.
 
 응답 형식 (JSON만, 설명 없이):
-{"medications":[],"allergies":[],"conditions":[],"familyHistory":[]}`;
+{"medications":[],"allergies":[],"conditions":[],"familyHistory":[],"pastMedications":[],"supplements":[],"vaccinations":[],"specialtyCards":{}}`;
 
   const contents = conversation.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -285,20 +326,37 @@ export default async function handler(req, res) {
       allergies: mergeLists(previousCard.allergies, extracted.allergies, true),
       conditions: mergeLists(previousCard.conditions, extracted.conditions, false),
       familyHistory: mergeLists(previousCard.familyHistory, extracted.familyHistory, false),
+      pastMedications: mergeLists(previousCard.pastMedications, extracted.pastMedications, false),
+      supplements: mergeLists(previousCard.supplements, extracted.supplements, false),
+      vaccinations: mergeLists(previousCard.vaccinations, extracted.vaccinations, false),
+      specialtyCards: mergeSpecialtyCards(previousCard.specialtyCards, extracted.specialtyCards),
     };
+    // 기존 4항목 응답 형식은 그대로 두고, 확장 항목은 값이 있을 때만 덧붙인다(하위 호환).
+    const base = {
+      medications: merged.medications,
+      allergies: merged.allergies,
+      conditions: merged.conditions,
+      familyHistory: merged.familyHistory,
+    };
+    const ext = {};
+    if (merged.pastMedications.length) ext.pastMedications = merged.pastMedications;
+    if (merged.supplements.length) ext.supplements = merged.supplements;
+    if (merged.vaccinations.length) ext.vaccinations = merged.vaccinations;
+    if (Object.keys(merged.specialtyCards).length) ext.specialtyCards = merged.specialtyCards;
 
     // 1차 답변만 왔고(아직 유도 질문 전) 명확한 종료·전체 답변이 아니면 후속 유도 질문을 던진다.
     const firstTurn = userMessages.length <= 1;
     const needsFollowup = firstTurn && !shouldSkipFollowup(merged, lastUserText);
     if (needsFollowup) {
+      const partial = {...base, ...ext};
       return res.status(200).json({
         done: false,
         question: HEALTH_CARD_FOLLOWUP_QUESTION,
-        ...merged,
-        partial: merged,
+        ...partial,
+        partial,
       });
     }
-    return res.status(200).json({done: true, question: null, ...merged});
+    return res.status(200).json({done: true, question: null, ...base, ...ext});
   } catch (e) {
     console.error('[api/health-card] handler error:', e && e.stack ? e.stack : e);
     return res.status(500).json({error: SAFE_SERVER_ERROR});

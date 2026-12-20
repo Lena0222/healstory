@@ -9,7 +9,7 @@ import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
 import {planAuthInit,resolveSessionRestore,canSwitchToDeviceMode,hasRecoveryParams} from './lib/authInit';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
-import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry,LOCAL_HEALTH_CARD_KEY,FAMILY_HISTORY_BACKUP_KEY} from './lib/healthCards';
+import {fetchHealthCard,upsertHealthCard,isEmptyCard,emptyHealthCard,loadLocalHealthCard,ALLERGY_TYPES,SPECIALTY_HINTS,specialtyHintsFor,normalizeSpecialtyCards,hasAnySpecialtyCard,formatAllergyEntry,parseAllergyEntry,LOCAL_HEALTH_CARD_KEY,FAMILY_HISTORY_BACKUP_KEY,EXT_BACKUP_KEY} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
@@ -31,6 +31,7 @@ import type {UserProfile,ConsentInput} from './lib/profiles';
 type Screen='home'|'calendar'|'healthcard'|'profile';
 type ChatStep='greeting'|'preview'|'edit';
 type SpecialtyTab='ob-gyn'|'internal';
+type HcListField='medications'|'allergies'|'conditions'|'familyHistory'|'pastMedications'|'supplements'|'vaccinations';
 
 // ── Helpers ────────────────────────────────────────────────────
 function isoDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -384,9 +385,15 @@ export default function App(){
   // Health card
   const [healthcardSpecialty,setHealthcardSpecialty]=useState<SpecialtyTab>('ob-gyn');
   const [commonInfoOpen,setCommonInfoOpen]=useState(false);
-  const [hcEditInput,setHcEditInput]=useState<Record<string,string>>({medications:'',allergies:'',conditions:'',familyHistory:''});
+  const [hcEditInput,setHcEditInput]=useState<Record<string,string>>({medications:'',allergies:'',conditions:'',familyHistory:'',pastMedications:'',supplements:'',vaccinations:''});
   const [hcSaving,setHcSaving]=useState(false);
   const [hcAllergyType,setHcAllergyType]=useState('');
+  // 과별 건강카드 바텀시트 — 선택한 과, 편집 중인 과별 카드(저장 전 draft), 항목 입력값
+  const [specialtyOpen,setSpecialtyOpen]=useState(false);
+  const [specialtySelected,setSpecialtySelected]=useState('');
+  const [specialtyDraft,setSpecialtyDraft]=useState<Record<string,string[]>>({});
+  const [specialtyInput,setSpecialtyInput]=useState('');
+  const [specialtyCustom,setSpecialtyCustom]=useState('');
 
   // Profile sub-screens
   const [dataManagementOpen,setDataManagementOpen]=useState(false);
@@ -461,7 +468,7 @@ export default function App(){
   };
 
   // Health card
-  const [healthCard,setHealthCard]=useState<HealthCard>({medications:[],allergies:[],conditions:[],familyHistory:[]});
+  const [healthCard,setHealthCard]=useState<HealthCard>(()=>emptyHealthCard());
   const [hcLoaded,setHcLoaded]=useState(false);
 
   // Chat recording overlay
@@ -816,6 +823,7 @@ export default function App(){
       try{localStorage.removeItem(key);}catch{}
       try{localStorage.removeItem(LOCAL_HEALTH_CARD_KEY);}catch{}
       try{localStorage.removeItem(FAMILY_HISTORY_BACKUP_KEY);}catch{}
+      try{localStorage.removeItem(EXT_BACKUP_KEY);}catch{}
       try{const rows=await fetchRecords();setRecords(rows);}catch{}
       if(hasCard){
         try{const card=await fetchHealthCard();setHealthCard(card);setHcLoaded(true);}catch{}
@@ -1066,10 +1074,17 @@ export default function App(){
     setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
       const res=await extractHealthCard(nextMessages,hcPartial);
-      const card:HealthCard={medications:res.medications,allergies:res.allergies,conditions:res.conditions,familyHistory:res.familyHistory};
+      const card:HealthCard={medications:res.medications,allergies:res.allergies,conditions:res.conditions,familyHistory:res.familyHistory,
+        pastMedications:res.pastMedications||[],supplements:res.supplements||[],vaccinations:res.vaccinations||[],specialtyCards:res.specialtyCards||{}};
       if(!res.done&&res.question){
         // 1차 추출분을 보관하고 유도 질문을 이어서 보여 준다(아직 프리뷰 아님).
-        setHcPartial(card);
+        // 확장 필드는 서버 응답에 있을 때만 이어 보낸다(기존 응답과 하위 호환).
+        const partial:any={medications:card.medications,allergies:card.allergies,conditions:card.conditions,familyHistory:card.familyHistory};
+        if(res.pastMedications)partial.pastMedications=res.pastMedications;
+        if(res.supplements)partial.supplements=res.supplements;
+        if(res.vaccinations)partial.vaccinations=res.vaccinations;
+        if(res.specialtyCards)partial.specialtyCards=res.specialtyCards;
+        setHcPartial(partial);
         setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
       }else{
         setHcDraft(card);
@@ -1909,11 +1924,43 @@ export default function App(){
       );
     }
     const hcGroups:[string,string,string[]][]=[
-      ['medication','현재 복용 중인 약',healthCard.medications],
-      ['warning','알레르기',healthCard.allergies],
-      ['clinical_notes','진단·부작용',healthCard.conditions],
-      ['family_restroom','가족력',healthCard.familyHistory],
+      ['medication','현재 복용 중인 약',healthCard.medications||[]],
+      ['warning','알레르기',healthCard.allergies||[]],
+      ['clinical_notes','진단·부작용',healthCard.conditions||[]],
+      ['family_restroom','가족력',healthCard.familyHistory||[]],
     ];
+    // 기본 건강카드 확장 — 과거 장기복용 약 · 자주 먹는 영양제 · 예방접종 이력
+    const hcExtGroups:[string,string,string[]][]=[
+      ['history','과거 장기복용 약',healthCard.pastMedications||[]],
+      ['nutrition','자주 먹는 영양제',healthCard.supplements||[]],
+      ['vaccines','예방접종 이력',healthCard.vaccinations||[]],
+    ];
+    const hasHcExt=hcExtGroups.some(([, ,items])=>items.length>0);
+    const specialtyCards=normalizeSpecialtyCards(healthCard.specialtyCards);
+    const specialtyEntries=Object.entries(specialtyCards);
+    // 항목 칩 렌더 — 알레르기 태그·복용약 빈도 배지를 유지하고 나머지는 일반 칩으로 보여준다.
+    const renderHcChips=(label:string,items:string[])=>(
+      <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+        {items.map((it,ii)=>{
+          const parsed=label==='알레르기'?parseAllergyEntry(it):null;
+          const med=label==='현재 복용 중인 약'?parseMedicationEntry(it):null;
+          if(med){
+            const isRoutine=med.tag==='routine';
+            return (
+              <span key={ii} data-med-chip={med.tag||'none'} style={{display:'inline-flex',alignItems:'center',gap:6,padding:med.tag?'4px 12px 4px 4px':'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
+                {med.label&&<span data-med-badge={med.tag} style={{padding:'2px 8px',borderRadius:9999,fontSize:12,lineHeight:'18px',fontWeight:700,backgroundColor:isRoutine?'var(--color-primary)':'var(--color-surface-container)',color:isRoutine?'#fff':'var(--color-on-surface-variant)',border:isRoutine?'none':'1px solid var(--color-outline-variant)'}}>[{med.label}]</span>}
+                {med.name}
+              </span>
+            );
+          }
+          return (
+            <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
+              {parsed?.tag&&<span style={{fontWeight:700,marginRight:4}}>[{parsed.tag}]</span>}{parsed?.tag?parsed.name:it}
+            </span>
+          );
+        })}
+      </div>
+    );
     // 내 진료 기록 — 일자 나열 대신 카테고리(진료과)별로 묶고, 각 그룹 안은 최신순으로 보여준다.
     const hcRecordGroups=(()=>{
       const sorted=[...records].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
@@ -1927,8 +1974,8 @@ export default function App(){
       <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <div style={{flex:1,overflowY:'auto',paddingBottom:160}}>
           <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
-            {/* ── 기본 건강카드 (실제 저장 데이터) ───────────── */}
-            <div style={hcCard}>
+            {/* ── 1단계: 기본 건강카드 (기존 4항목 + 과거 복용약·영양제·예방접종) ───────────── */}
+            <div style={hcCard} data-hc-section="basic">
               <HcHeader glyph="id_card" section="기본 건강카드" status={hasBasicCard?'등록됨':'미등록'} tone={hasBasicCard?'success':'neutral'}/>
               {hasBasicCard?(
                 <div style={{display:'flex',flexDirection:'column',gap:12}}>
@@ -1939,32 +1986,37 @@ export default function App(){
                         {sym(glyph,18,'var(--color-on-surface-variant)')}
                         <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface-variant)'}}>{label}</span>
                       </div>
-                      {items.length>0?(
-                        <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-                          {items.map((it,ii)=>{
-                            const parsed=label==='알레르기'?parseAllergyEntry(it):null;
-                            const med=label==='현재 복용 중인 약'?parseMedicationEntry(it):null;
-                            if(med){
-                              const isRoutine=med.tag==='routine';
-                              return (
-                                <span key={ii} data-med-chip={med.tag||'none'} style={{display:'inline-flex',alignItems:'center',gap:6,padding:med.tag?'4px 12px 4px 4px':'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
-                                  {med.label&&<span data-med-badge={med.tag} style={{padding:'2px 8px',borderRadius:9999,fontSize:12,lineHeight:'18px',fontWeight:700,backgroundColor:isRoutine?'var(--color-primary)':'var(--color-surface-container)',color:isRoutine?'#fff':'var(--color-on-surface-variant)',border:isRoutine?'none':'1px solid var(--color-outline-variant)'}}>[{med.label}]</span>}
-                                  {med.name}
-                                </span>
-                              );
-                            }
-                            return (
-                              <span key={ii} style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,fontWeight:500}}>
-                                {parsed?.tag&&<span style={{fontWeight:700,marginRight:4}}>[{parsed.tag}]</span>}{parsed?.tag?parsed.name:it}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ):(
+                      {items.length>0?renderHcChips(label,items):(
                         <span style={{fontSize:14,color:'var(--color-on-surface-muted)'}}>등록된 항목 없음</span>
                       )}
                     </div>
                   ))}
+                  {hasHcExt?(
+                    <div data-hc-ext="" style={{display:'flex',flexDirection:'column',gap:12}}>
+                      <div style={{height:1,backgroundColor:'var(--color-surface-variant)'}}/>
+                      {hcExtGroups.filter(([, ,items])=>items.length>0).map(([glyph,label,items])=>(
+                        <div key={label}>
+                          <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:8}}>
+                            {sym(glyph,18,'var(--color-on-surface-variant)')}
+                            <span style={{fontSize:14,fontWeight:500,color:'var(--color-on-surface-variant)'}}>{label}</span>
+                          </div>
+                          {renderHcChips(label,items)}
+                        </div>
+                      ))}
+                      {hcExtGroups.some(([, ,items])=>items.length===0)&&(
+                        <button type="button" data-hc-ext-more="" onClick={()=>setCommonInfoOpen(true)}
+                          style={{alignSelf:'flex-start',minHeight:36,padding:'0 12px',borderRadius:9999,border:'1px dashed var(--color-outline-variant)',background:'none',color:'var(--color-primary)',fontSize:13,fontWeight:500,cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                          + 과거 복용약·영양제·예방접종 더 추가
+                        </button>
+                      )}
+                    </div>
+                  ):(
+                    <button type="button" data-hc-ext-empty="" onClick={()=>setCommonInfoOpen(true)}
+                      style={{display:'flex',alignItems:'center',justifyContent:'center',gap:6,minHeight:44,padding:'8px 12px',borderRadius:12,border:'1px dashed var(--color-outline-variant)',background:'none',color:'var(--color-on-surface-variant)',fontSize:14,lineHeight:'20px',fontWeight:500,cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                      {sym('add',18,'var(--color-primary)')}
+                      과거 장기복용 약 · 영양제 · 예방접종 이력 추가
+                    </button>
+                  )}
                 </div>
               ):(
                 <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
@@ -1975,8 +2027,41 @@ export default function App(){
               <HcBtn label={hasBasicCard?'기본 건강 정보 수정하기':'기본 건강 정보 입력하기'} onClick={()=>setCommonInfoOpen(true)}/>
             </div>
 
-            {/* ── 내 진료 기록 요약 (과별 요약 행 → 클릭 시 연도·월별 팝업) ─────────── */}
-            <div style={hcCard}>
+            {/* ── 2단계: 과별 건강카드 (과별로 늘 알려 둘 상시 이력) ─────────── */}
+            <div style={hcCard} data-hc-section="specialty">
+              <HcHeader glyph="medical_services" section="과별 건강카드" status={specialtyEntries.length?`${specialtyEntries.length}개 과`:'미등록'} tone={specialtyEntries.length?'primary':'neutral'}/>
+              {specialtyEntries.length>0?(
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  {specialtyEntries.map(([name,items],si)=>(
+                    <div key={name} data-specialty-card={name} style={{display:'flex',flexDirection:'column',gap:8}}>
+                      {si>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:4}}/>}
+                      <div style={{display:'flex',alignItems:'center',gap:8}}>
+                        <span aria-hidden="true" style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:hcCatColor(name),flexShrink:0}}/>
+                        <span style={{flex:1,minWidth:0,fontSize:15,lineHeight:'22px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{name}</span>
+                        <button type="button" data-specialty-edit={name} aria-label={`${name} 과별 건강카드 편집`} onClick={()=>openSpecialtySheet(name)}
+                          style={{minHeight:36,padding:'0 12px',borderRadius:9999,border:'1px solid var(--color-outline-variant)',background:'var(--color-surface)',color:'var(--color-primary)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit',flexShrink:0,WebkitTapHighlightColor:'transparent'}}>
+                          편집
+                        </button>
+                      </div>
+                      <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+                        {items.map((it,ii)=>(
+                          <span key={ii} data-specialty-chip-item="" style={{padding:'6px 12px',borderRadius:9999,backgroundColor:'var(--color-surface-container)',color:'var(--color-on-surface)',fontSize:14,fontWeight:500}}>{it}</span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ):(
+                <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+                  치과(임플란트·교정·사랑니), 여성 건강(가다실·피임약)처럼 진료과마다 늘 알려 둘 이력을 모아 둬요.
+                </span>
+              )}
+              <HcDivider/>
+              <HcBtn label={specialtyEntries.length?'+ 과별 카드 추가·편집':'+ 과별 카드 추가하기'} onClick={()=>openSpecialtySheet('')}/>
+            </div>
+
+            {/* ── 3단계: 내 진료 기록 (과별 요약 행 → 클릭 시 연도·월별 팝업) ─────────── */}
+            <div style={hcCard} data-hc-section="records">
               <HcHeader glyph="timeline" section="내 진료 기록" status={`기록 ${records.length}건`} hi={records.length>0}/>
               {records.length>0?(
                 <div data-record-groups="" style={{display:'flex',flexDirection:'column'}}>
@@ -2088,7 +2173,7 @@ export default function App(){
   };
 
   // ── 공통 건강 정보 Overlay ────────────────────────────────────
-  const addHcItem=(field:keyof typeof healthCard)=>{
+  const addHcItem=(field:HcListField)=>{
     const rawVal=hcEditInput[field].trim();
     if(!rawVal)return;
     const val=field==='allergies'?formatAllergyEntry(rawVal,hcAllergyType):rawVal;
@@ -2100,15 +2185,20 @@ export default function App(){
     setHcSaving(true);
     upsertHealthCard(updated).catch(()=>setSnackbar('저장 중 오류가 생겼어요.')).finally(()=>setHcSaving(false));
   };
-  const removeHcItem=(field:keyof typeof healthCard,idx:number)=>{
+  const removeHcItem=(field:HcListField,idx:number)=>{
     const updated={...healthCard,[field]:healthCard[field].filter((_:string,i:number)=>i!==idx)};
     setHealthCard(updated);
     upsertHealthCard(updated).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
   };
   // 수정 화면에서 추가 버튼을 누르지 않고 입력칸에 남아 있는 항목도 저장한다.
   const mergeHcPendingInputs=(card:HealthCard):HealthCard=>{
-    const next:HealthCard={medications:[...card.medications],allergies:[...card.allergies],conditions:[...card.conditions],familyHistory:[...card.familyHistory]};
-    (['medications','allergies','conditions','familyHistory'] as const).forEach(f=>{
+    const next:HealthCard={
+      ...card,
+      medications:[...card.medications],allergies:[...card.allergies],conditions:[...card.conditions],familyHistory:[...card.familyHistory],
+      pastMedications:[...(card.pastMedications||[])],supplements:[...(card.supplements||[])],vaccinations:[...(card.vaccinations||[])],
+      specialtyCards:normalizeSpecialtyCards(card.specialtyCards),
+    };
+    (['medications','allergies','conditions','familyHistory','pastMedications','supplements','vaccinations'] as const).forEach(f=>{
       const rawVal=(hcEditInput[f]||'').trim();
       if(!rawVal)return;
       const val=f==='allergies'?formatAllergyEntry(rawVal,hcAllergyType):rawVal;
@@ -2120,7 +2210,7 @@ export default function App(){
     if(hcSaving)return;
     const updated=mergeHcPendingInputs(healthCard);
     setHealthCard(updated);
-    setHcEditInput({medications:'',allergies:'',conditions:'',familyHistory:''});
+    setHcEditInput({medications:'',allergies:'',conditions:'',familyHistory:'',pastMedications:'',supplements:'',vaccinations:''});
     setHcAllergyType('');
     setHcSaving(true);
     Promise.resolve(upsertHealthCard(updated))
@@ -2129,7 +2219,7 @@ export default function App(){
       .finally(()=>setHcSaving(false));
   };
 
-  const renderHcEditSection=(field:keyof typeof healthCard,label:string,glyph:string,placeholder:string)=>(
+  const renderHcEditSection=(field:HcListField,label:string,glyph:string,placeholder:string)=>(
     <div key={field} style={hcCard}>
       <HcHeader glyph={glyph} section={label} status={healthCard[field].length?`${healthCard[field].length}개`:'없음'}/>
       {healthCard[field].length>0&&(
@@ -2201,11 +2291,181 @@ export default function App(){
           {renderHcEditSection('allergies','알레르기','warning','예: 새우, 유제품, 나이아신아마이드')}
           {renderHcEditSection('conditions','진단·부작용','clinical_notes','진단명 또는 부작용 입력')}
           {renderHcEditSection('familyHistory','가족력','family_restroom','예: 부 - 고혈압, 모 - 당뇨')}
+          {renderHcEditSection('pastMedications','과거 장기복용 약','history','예: 갑상선 저하증 - 씬지로이드 (2년)')}
+          {renderHcEditSection('supplements','자주 먹는 영양제','nutrition','예: 유산균, 비타민D, 오메가3')}
+          {renderHcEditSection('vaccinations','예방접종 이력','vaccines','예: 가다실9 접종, 독감')}
           <HcBtn label={hcSaving?'저장 중…':'저장하기'} onClick={saveBasicInfo}/>
         </div>
       </div>
     </div>
   );
+
+  // ── 과별 건강카드 바텀시트 (과 선택 · 항목 추가/삭제 · 저장) ─────────────
+  const openSpecialtySheet=(name?:string)=>{
+    const cards=normalizeSpecialtyCards(healthCard.specialtyCards);
+    const next:Record<string,string[]>={};
+    Object.entries(cards).forEach(([k,v])=>{next[k]=[...v];});
+    const target=(name&&name.trim())||specialtySelected||Object.keys(next)[0]||'';
+    setSpecialtyDraft(next);
+    setSpecialtySelected(target);
+    setSpecialtyInput('');
+    setSpecialtyCustom('');
+    setSpecialtyOpen(true);
+  };
+
+  const SpecialtyCardSheet=()=>{
+    if(!specialtyOpen)return null;
+    // 선택할 수 있는 과 — 이미 저장된 과 · 추천 진료과 · 사용자 카테고리(일상·증상 제외) 순
+    const options:string[]=[];
+    const addOption=(n:string)=>{const v=String(n||'').trim();if(v&&!options.includes(v))options.push(v);};
+    Object.keys(specialtyDraft).forEach(addOption);
+    SPECIALTY_HINTS.forEach(h=>addOption(h.name));
+    catList.forEach(c=>{if(c.name!=='일상·증상'||specialtyDraft[c.name])addOption(c.name);});
+    if(specialtySelected)addOption(specialtySelected);
+    const current=specialtySelected;
+    const currentItems=current?(specialtyDraft[current]||[]):[];
+    const hints=specialtyHintsFor(current);
+    const pickSpecialty=(name:string)=>{setSpecialtySelected(name);setSpecialtyInput('');};
+    const addSpecialtyItem=(raw:string)=>{
+      const val=raw.trim().replace(/\s+/g,' ');
+      if(!val||!current)return;
+      const list=specialtyDraft[current]||[];
+      if(list.includes(val)){setSnackbar('이미 있는 항목이에요.');return;}
+      setSpecialtyDraft(prev=>({...prev,[current]:[...(prev[current]||[]),val]}));
+      setSpecialtyInput('');
+    };
+    const removeSpecialtyItem=(idx:number)=>{
+      if(!current)return;
+      setSpecialtyDraft(prev=>{
+        const next={...prev};
+        const list=(next[current]||[]).filter((_,i)=>i!==idx);
+        if(list.length)next[current]=list;else delete next[current];
+        return next;
+      });
+    };
+    const addCustomSpecialty=()=>{
+      const name=specialtyCustom.trim();
+      if(!name)return;
+      if(!options.includes(name))setSpecialtyDraft(prev=>({...prev,[name]:prev[name]||[]}));
+      setSpecialtySelected(name);
+      setSpecialtyCustom('');
+    };
+    const saveSpecialty=()=>{
+      if(hcSaving)return;
+      const draft:Record<string,string[]>={};
+      Object.entries(specialtyDraft).forEach(([k,v])=>{draft[k]=[...v];});
+      const pending=specialtyInput.trim().replace(/\s+/g,' ');
+      if(current&&pending&&!(draft[current]||[]).includes(pending)){
+        draft[current]=[...(draft[current]||[]),pending];
+      }
+      const cleaned=normalizeSpecialtyCards(draft);
+      const updated:HealthCard={...healthCard,specialtyCards:cleaned};
+      setHealthCard(updated);
+      setSpecialtyDraft(cleaned);
+      setSpecialtyInput('');
+      setHcSaving(true);
+      Promise.resolve(upsertHealthCard(updated))
+        .then(()=>{setSpecialtyOpen(false);setSnackbar('저장이 완료됐어요');})
+        .catch(()=>setSnackbar('저장 중 오류가 생겼어요.'))
+        .finally(()=>setHcSaving(false));
+    };
+    return(
+      <div data-specialty-sheet-root style={{position:'fixed',inset:0,zIndex:55}}>
+        <div data-specialty-scrim onClick={()=>setSpecialtyOpen(false)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
+        <div data-specialty-sheet role="dialog" aria-modal="true" aria-label="과별 건강카드 편집"
+          style={{position:'absolute',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,maxHeight:'88vh',
+            backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
+            boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
+          <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
+            <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8,padding:'8px 16px 0',flexShrink:0}}>
+            {sym('medical_services',24,'var(--color-primary)')}
+            <span style={{flex:1,fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>과별 건강카드</span>
+            <button type="button" onClick={()=>setSpecialtyOpen(false)} aria-label="과별 건강카드 닫기"
+              style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
+              {sym('close',24,'var(--color-on-surface-variant)')}
+            </button>
+          </div>
+          <div style={{padding:'2px 16px 8px',fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',flexShrink:0}}>
+            진료과를 고르고, 그 과에서 늘 알려 둘 이력을 적어 두세요.
+          </div>
+          <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'0 16px 24px',display:'flex',flexDirection:'column',gap:16}}>
+            {/* 과 선택 */}
+            <div style={{display:'flex',flexWrap:'wrap',gap:8}} role="group" aria-label="진료과 선택">
+              {options.map(name=>{
+                const selected=current===name;
+                return (
+                  <button key={name} type="button" data-specialty-option={name} aria-pressed={selected} onClick={()=>pickSpecialty(name)}
+                    style={{minHeight:44,padding:'0 14px',borderRadius:9999,cursor:'pointer',fontFamily:'inherit',fontSize:14,fontWeight:selected?700:500,
+                      border:selected?'1.5px solid var(--color-primary)':'1px solid var(--color-outline-variant)',
+                      backgroundColor:selected?'var(--color-primary-container)':'var(--color-surface)',
+                      color:selected?'var(--color-primary)':'var(--color-on-surface-variant)',WebkitTapHighlightColor:'transparent'}}>
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            {/* 다른 과 직접 입력 */}
+            <div style={{display:'flex',gap:8}}>
+              <input value={specialtyCustom} onChange={e=>setSpecialtyCustom(e.target.value)}
+                onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addCustomSpecialty();}}}
+                placeholder="다른 과 직접 입력 (예: 안과)" aria-label="다른 과 직접 입력"
+                style={{flex:1,height:44,padding:'0 12px',borderRadius:10,border:'1px solid var(--color-outline)',fontSize:15,fontFamily:'inherit',outline:'none',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)'}}/>
+              <button type="button" onClick={addCustomSpecialty}
+                style={{height:44,padding:'0 14px',borderRadius:10,border:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit',flexShrink:0}}>과 추가</button>
+            </div>
+            {current?(
+              <div data-specialty-editor={current} style={{display:'flex',flexDirection:'column',gap:12,borderTop:'1px solid var(--color-surface-variant)',paddingTop:16}}>
+                <div style={{display:'flex',alignItems:'center',gap:8}}>
+                  <span aria-hidden="true" style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:catColor(current),flexShrink:0}}/>
+                  <span style={{fontSize:16,lineHeight:'24px',fontWeight:700,color:'var(--color-on-surface)'}}>{current}</span>
+                  <span data-specialty-count style={{marginLeft:'auto',padding:'2px 10px',borderRadius:9999,backgroundColor:'var(--color-surface-container)',color:'var(--color-on-surface-variant)',fontSize:13,fontWeight:600}}>{currentItems.length}개</span>
+                </div>
+                {hints.length>0&&(
+                  <div style={{display:'flex',flexDirection:'column',gap:6}}>
+                    <span style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface-variant)'}}>추천 항목 — 누르면 바로 추가돼요</span>
+                    <div style={{display:'flex',flexWrap:'wrap',gap:8}} role="group" aria-label="추천 항목">
+                      {hints.map(h=>(
+                        <button key={h} type="button" data-specialty-hint={h} onClick={()=>addSpecialtyItem(h)}
+                          style={{minHeight:40,padding:'0 12px',borderRadius:9999,border:'1px dashed var(--color-outline-variant)',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface-variant)',fontSize:13,fontWeight:500,cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                          + {h}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {currentItems.length>0&&(
+                  <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                    {currentItems.map((item,i)=>(
+                      <div key={i} data-specialty-draft-item={item} style={{display:'flex',alignItems:'center',gap:8,backgroundColor:'var(--color-surface-container)',borderRadius:10,padding:'8px 12px'}}>
+                        <span style={{flex:1,fontSize:15,lineHeight:'22px',color:'var(--color-on-surface)'}}>{item}</span>
+                        <button type="button" onClick={()=>removeSpecialtyItem(i)} aria-label={`${item} 삭제`}
+                          style={{border:'none',background:'none',cursor:'pointer',padding:4,display:'flex',alignItems:'center',WebkitTapHighlightColor:'transparent'}}>
+                          {sym('close',18,'var(--color-on-surface-muted)')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{display:'flex',gap:8}}>
+                  <input value={specialtyInput} onChange={e=>setSpecialtyInput(e.target.value)}
+                    onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addSpecialtyItem(specialtyInput);}}}
+                    placeholder={hints[0]?`예: ${hints[0]}`:'상시 이력 항목 입력'} data-specialty-input aria-label={`${current} 항목 입력`}
+                    style={{flex:1,height:44,padding:'0 12px',borderRadius:10,border:'1px solid var(--color-outline)',fontSize:15,fontFamily:'inherit',outline:'none',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)'}}/>
+                  <button type="button" data-specialty-add onClick={()=>addSpecialtyItem(specialtyInput)}
+                    style={{height:44,padding:'0 16px',borderRadius:10,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:15,fontWeight:500,cursor:'pointer',fontFamily:'inherit',flexShrink:0}}>추가</button>
+                </div>
+              </div>
+            ):(
+              <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>위에서 과를 하나 선택하면 항목을 추가할 수 있어요.</span>
+            )}
+            <HcBtn label={hcSaving?'저장 중…':'저장하기'} onClick={saveSpecialty}/>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   // ── Profile Screen ──────────────────────────────────────────
   // Figma: 201:3907 — bg=background, scrollable content
@@ -2318,7 +2578,7 @@ export default function App(){
                 setProfileComplete(false);
                 localStorage.clear();
                 setCameFromGuest(false);setAuthNotice('');setRecords([]);
-                setHealthCard({medications:[],allergies:[],conditions:[],familyHistory:[]});
+                setHealthCard(emptyHealthCard());
                 setAuthFlow('onboarding');
               }}/>
             </div>
@@ -2832,10 +3092,14 @@ export default function App(){
           <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>이걸 기본 건강카드로 등록할게요!</span>
           <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',border:'1px solid var(--color-outline-variant)',overflow:'hidden'}}>
             {[
-              {label:'복용 중인 약',items:hcDraft.medications},
-              {label:'알레르기',items:hcDraft.allergies},
-              {label:'진단·부작용',items:hcDraft.conditions},
-              {label:'가족력',items:hcDraft.familyHistory},
+              {label:'복용 중인 약',items:hcDraft.medications||[]},
+              {label:'알레르기',items:hcDraft.allergies||[]},
+              {label:'진단·부작용',items:hcDraft.conditions||[]},
+              {label:'가족력',items:hcDraft.familyHistory||[]},
+              ...(hcDraft.pastMedications&&hcDraft.pastMedications.length?[{label:'과거 장기복용 약',items:hcDraft.pastMedications}]:[]),
+              ...(hcDraft.supplements&&hcDraft.supplements.length?[{label:'자주 먹는 영양제',items:hcDraft.supplements}]:[]),
+              ...(hcDraft.vaccinations&&hcDraft.vaccinations.length?[{label:'예방접종 이력',items:hcDraft.vaccinations}]:[]),
+              ...(hcDraft.specialtyCards&&Object.keys(normalizeSpecialtyCards(hcDraft.specialtyCards)).length?[{label:'과별 건강카드',items:Object.entries(normalizeSpecialtyCards(hcDraft.specialtyCards)).map(([k,v])=>`${k}: ${v.join(', ')}`)}]:[]),
             ].map(({label,items},i)=>(
               <div key={label}>
                 {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)'}}/>}
@@ -4320,6 +4584,7 @@ export default function App(){
 
       {/* Overlays */}
       {commonInfoOpen&&CommonInfoOverlay()}
+      {specialtyOpen&&SpecialtyCardSheet()}
       {dataManagementOpen&&DataManagementScreen()}
       {supportOpen&&SupportScreen()}
       {consentSettingsOpen&&ConsentSettingsScreen()}

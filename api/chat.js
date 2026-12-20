@@ -125,6 +125,12 @@ const MED_RULES = `- new_medications: 진료·일정·증상 기록을 말할 �
   - 사용자가 약을 언급했는데 루틴인지 간헐적인지 문맥으로 전혀 알 수 없으면, 필요하면 한 번 가볍게 묻는다: "말씀하신 약은 매일 드시는 루틴 약인가요, 필요할 때만 드시는 약인가요?"
   - 일정·기록 자체의 body에도 복용·처방 약 정보를 자연스럽게 포함해 어떤 약과 관련된 기록인지 한눈에 보이게 한다. (예: "혈압약 처방", "두통으로 타이레놀 복용")`;
 
+// 기본 건강카드 확장 필드 안내 — 건강카드 참고 데이터에 pastMedications·supplements·vaccinations·specialtyCards가 함께 들어 있다.
+const HEALTH_CARD_RULES = `- 기본 건강카드 참고: [사용자 저장 기록 참고 데이터]의 기본 건강카드에는 medications(현재 복용약), allergies(알레르기), conditions(진단·부작용), familyHistory(가족력)와 함께 선택 필드인 pastMedications(과거 장기복용 약 — 목적·기간), supplements(자주 먹는 영양제), vaccinations(예방접종·주사 이력), specialtyCards(과별 상시 이력 — 예: {"치과·교정":["임플란트 1개","교정 치료 2년"],"여성 건강":["가다실9 접종","피임약 장기복용 이력"]})가 있다.
+  - 사용자가 영양제·예방접종·과거 장기복용 약·치과(임플란트·교정·사랑니)·산부인과(가다실·피임약) 같은 상시 이력을 말하면 건강카드의 해당 확장 필드에 들어갈 내용으로 이해한다.
+  - 요약·질문(summary)에서는 건강카드의 확장 필드도 함께 참고해 답하고, 기록(body)을 정리할 때도 해당 내용이 자연스럽게 드러나게 한다.
+  - 확장 필드에 이미 적힌 상시 이력(예: 임플란트 개수, 교정 기간)은 새 진료 기록이 아니므로 같은 내용을 새 기록으로 중복 생성하지 않는다.`;
+
 // 검사·검진 기록인데 구체적인 검사 종류가 빠졌는지 판별한다.
 function isExamKindMissing(item, userText) {
   if (!item || typeof item !== 'object') return false;
@@ -228,6 +234,7 @@ export default async function handler(req, res) {
 - 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 충분한 정보가 모이면 아래 JSON을 반환한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
+${HEALTH_CARD_RULES}
 ${ATTACHMENT_RULES}
 
 추출 필드와 응답 형식은 아래 동일:
@@ -241,7 +248,7 @@ ${MED_RULES}
 {"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
 
   const contextBlock = context?.records?.length || context?.healthCard
-    ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드: ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
+    ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드(현재 복용약·알레르기·진단·가족력 + 확장: 과거 장기복용 약 pastMedications, 영양제 supplements, 예방접종 vaccinations, 과별 상시 이력 specialtyCards): ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
     : '\n\n[사용자 저장 기록 참고 데이터]\n저장된 기록 없음.';
 
   const SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다. 오늘 날짜는 ${todayKST}입니다.
@@ -290,6 +297,7 @@ ${MED_RULES}
 - 한 번에 하나씩만 질문한다.
 - 사용자가 검사·검진("검사", "검진", "검사를 받", "검사 예약" 등이거나 category가 "검사·치료")을 말했는데 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)가 빠진 경우, 바로 확정하지 말고 missing에 "${EXAM_KIND_MISSING}"를 넣고 question에 "${EXAM_KIND_QUESTION}"처럼 한 문장으로 묻는다. 검사 종류를 답 받으면 title(예: "갑상선 초음파 검사", "피검사 예정") 또는 body에 구체적인 검사명을 추출한다.
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
+${HEALTH_CARD_RULES}
 ${ATTACHMENT_RULES}
 - 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.${contextBlock}`;
 

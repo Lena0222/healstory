@@ -77,6 +77,13 @@ function reply(extracted, extra = {}) {
   assert.match(systemPrompt, /피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진/);
   assert.match(systemPrompt, /갑상선 초음파 검사/);
   assert.match(systemPrompt, /missing에 "검사 종류"를 넣고/);
+  // 기본 건강카드 확장 필드 안내(과거 장기복용 약·영양제·예방접종·과별 상시 이력)
+  assert.match(systemPrompt, /pastMedications/);
+  assert.match(systemPrompt, /supplements/);
+  assert.match(systemPrompt, /vaccinations/);
+  assert.match(systemPrompt, /specialtyCards/);
+  assert.match(systemPrompt, /치과·교정/);
+  assert.match(systemPrompt, /가다실/);
   // 모델이 question 없이 확정해도 검사 종류를 묻도록 응답 방어
   assert.equal(r1.body.question, api.EXAM_KIND_QUESTION, '검사 종류가 없으면 question으로 되묻는다');
   assert.ok(r1.body.missing.includes('검사 종류'), 'missing에 검사 종류 포함');
@@ -91,6 +98,8 @@ function reply(extracted, extra = {}) {
   assert.match(pastPrompt, /과거 기억을 떠올릴 수 있도록/);
   assert.match(pastPrompt, /검사 종류/);
   assert.match(pastPrompt, /어떤 검사인지도 알려주시겠어요\? \(예: 피검사, 초음파, 건강검진\)/);
+  assert.match(pastPrompt, /pastMedications/);
+  assert.match(pastPrompt, /specialtyCards/);
   assert.equal(r2.body.question, api.EXAM_KIND_QUESTION, 'past 모드에서도 검사 종류를 되묻는다');
   assert.ok(r2.body.missing.includes('검사 종류'));
 

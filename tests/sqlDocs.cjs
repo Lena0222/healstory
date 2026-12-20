@@ -7,6 +7,7 @@ const support = fs.readFileSync('docs/supabase-support-inquiries.sql', 'utf8');
 const photos = fs.readFileSync('docs/supabase-storage-photos.sql', 'utf8');
 const checkEmail = fs.readFileSync('docs/supabase-check-email.sql', 'utf8');
 const profilesSql = fs.readFileSync('docs/supabase-profiles.sql', 'utf8');
+const healthCardsV2 = fs.readFileSync('docs/supabase-health-cards-v2.sql', 'utf8');
 
 // 1) delete_user: security definer + 빈 search_path + authenticated만 EXECUTE + 본인 데이터 삭제
 assert.match(del, /create or replace function public\.delete_user\(\)/);
@@ -54,5 +55,12 @@ for (const [label, sql] of [['docs/supabase-check-email.sql', checkEmail], ['doc
   assert.match(sql, /revoke all on function public\.check_email_available\(text\) from public/i, `${label}: PUBLIC 실행 회수`);
   assert.match(sql, /grant execute on function public\.check_email_available\(text\) to anon, authenticated/i, `${label}: anon·authenticated 실행 허용`);
 }
+
+// 5) health_cards v2: 과거 복용약·영양제·예방접종·과별 카드 컬럼을 if not exists + not null default jsonb로 안전하게 추가
+assert.match(healthCardsV2, /alter table public\.health_cards/i);
+assert.match(healthCardsV2, /add column if not exists past_medications jsonb not null default '\[\]'::jsonb/i);
+assert.match(healthCardsV2, /add column if not exists supplements jsonb not null default '\[\]'::jsonb/i);
+assert.match(healthCardsV2, /add column if not exists vaccinations jsonb not null default '\[\]'::jsonb/i);
+assert.match(healthCardsV2, /add column if not exists specialty_cards jsonb not null default '\{\}'::jsonb/i);
 
 console.log('PASS: SQL 문서 — delete_user(security definer·빈 search_path·authenticated 전용), support_inquiries(RLS insert·본인 select), record-photos(비공개 버킷·본인 폴더 RLS), check_email_available(security definer·빈 search_path·미인증 계정 true 유지·anon/authenticated 실행)');

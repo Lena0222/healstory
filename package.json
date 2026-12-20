@@ -48,7 +48,7 @@
     "export:android": "expo export --platform android --output-dir dist-android",
     "test:logic": "node tests/model.cjs",
     "test:healthcard": "node tests/healthCard.cjs && node tests/healthCardApi.cjs && node tests/healthCardsApi.cjs",
-    "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs",
+    "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs && node tests/healthCardExtUi.cjs",
     "test:auth": "node tests/authFlow.cjs && node tests/authFlowUi.cjs",
     "test:ui": "node tests/uiHintsUi.cjs",
     "test:chat": "node tests/chatApi.cjs && node tests/examResultUi.cjs && node tests/chatAttachments.cjs && node tests/chatAttachmentsApi.cjs && node tests/chatAttachmentUi.cjs && node tests/geminiTimeoutApi.cjs",

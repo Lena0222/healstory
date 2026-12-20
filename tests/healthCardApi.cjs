@@ -62,6 +62,22 @@ const card0 = {medications: [], allergies: [], conditions: [], familyHistory: []
   assert.equal(api.isDecline('그냥 저장'), true);
   assert.equal(api.isDecline('복용약은 없어요'), false);
   assert.equal(api.isDecline('모르겠어요'), false);
+  // 과별 카드 객체 정규화·병합
+  assert.deepEqual(api.normalizeSpecialtyCards({'치과·교정': [' 임플란트 1개 ', '임플란트 1개', ''], '빈 과': [], '': ['버림']}), {'치과·교정': ['임플란트 1개']});
+  assert.deepEqual(api.normalizeSpecialtyCards(null), {});
+  assert.deepEqual(api.mergeSpecialtyCards({'치과·교정': ['임플란트 1개']}, {'치과·교정': ['임플란트 1개', '교정 치료 2년'], '여성 건강': ['가다실 접종']}), {
+    '치과·교정': ['임플란트 1개', '교정 치료 2년'],
+    '여성 건강': ['가다실 접종'],
+  });
+  // 확장 필드 기본값
+  assert.deepEqual(api.normalizeCard({}), {
+    medications: [], allergies: [], conditions: [], familyHistory: [],
+    pastMedications: [], supplements: [], vaccinations: [], specialtyCards: {},
+  });
+  assert.deepEqual(api.normalizeCard({past_medications: ['씬지로이드 (2년)'], supplements: ['유산균'], vaccinations: ['독감'], specialty_cards: {'여성 건강': ['가다실 접종']}}), {
+    medications: [], allergies: [], conditions: [], familyHistory: [],
+    pastMedications: ['씬지로이드 (2년)'], supplements: ['유산균'], vaccinations: ['독감'], specialtyCards: {'여성 건강': ['가다실 접종']},
+  });
 
   // ── 1차 답변 → 유도 질문(프리뷰로 바로 넘어가지 않음) ──
   const first = await call(
@@ -74,16 +90,29 @@ const card0 = {medications: [], allergies: [], conditions: [], familyHistory: []
   assert.match(first.body.question, /이런 내용도 같이 등록/);
   assert.match(first.body.question, /급성·지연성|알레르기 세부/);
   assert.match(first.body.question, /가족력/);
+  assert.match(first.body.question, /과거 장기복용 약·영양제·예방접종/);
+  assert.match(first.body.question, /과별 상시 이력/);
   assert.deepEqual(first.body.medications, ['고혈압약']);
   assert.deepEqual(first.body.allergies, ['[급성] 새우']);
   assert.deepEqual(first.body.partial, {
     medications: ['고혈압약'], allergies: ['[급성] 새우'], conditions: [], familyHistory: [],
   });
+  // 확장 필드가 없을 때는 기존 4항목 응답 형식 그대로(하위 호환)
+  assert.equal('pastMedications' in first.body, false);
+  assert.equal('supplements' in first.body, false);
+  assert.equal('vaccinations' in first.body, false);
+  assert.equal('specialtyCards' in first.body, false);
   assert.ok(first.captured[0].url.includes('generativelanguage.googleapis.com'));
   const systemPrompt = first.captured[0].request.system_instruction.parts[0].text;
   assert.match(systemPrompt, /familyHistory/);
   assert.match(systemPrompt, /부 - 고혈압/);
   assert.match(systemPrompt, /\[급성\] 새우/);
+  assert.match(systemPrompt, /pastMedications/);
+  assert.match(systemPrompt, /supplements/);
+  assert.match(systemPrompt, /vaccinations/);
+  assert.match(systemPrompt, /specialtyCards/);
+  assert.match(systemPrompt, /치과·교정/);
+  assert.match(systemPrompt, /가다실/);
 
   // ── 2차 답변: 기존 추출분과 합쳐 최종 draft ──
   const prev = {medications: ['고혈압약'], allergies: ['[급성] 새우'], conditions: [], familyHistory: []};
@@ -164,11 +193,47 @@ const card0 = {medications: [], allergies: [], conditions: [], familyHistory: []
   );
   assert.deepEqual(normalized.body.allergies, ['[피부] 나이아신아마이드']);
 
+  // ── 확장 필드(과거 장기복용 약·영양제·예방접종·과별 카드) 추출과 병합 ──
+  const extFirst = await call(
+    {text: '가다실9 맞았고 유산균 먹고 있어요. 예전에 갑상선 때문에 씬지로이드 2년 먹었고 치과에서 임플란트 했어요'},
+    {
+      medications: [], allergies: [], conditions: [], familyHistory: [],
+      pastMedications: ['갑상선 저하증 - 씬지로이드 (2년)'], supplements: ['유산균'], vaccinations: ['가다실9 접종'],
+      specialtyCards: {'치과·교정': ['임플란트 1개'], '여성 건강': ['가다실 접종']},
+    },
+  );
+  assert.equal(extFirst.status, 200);
+  assert.equal(extFirst.body.done, false);
+  assert.deepEqual(extFirst.body.pastMedications, ['갑상선 저하증 - 씬지로이드 (2년)']);
+  assert.deepEqual(extFirst.body.supplements, ['유산균']);
+  assert.deepEqual(extFirst.body.vaccinations, ['가다실9 접종']);
+  assert.deepEqual(extFirst.body.specialtyCards, {'치과·교정': ['임플란트 1개'], '여성 건강': ['가다실 접종']});
+  assert.deepEqual(extFirst.body.partial.specialtyCards, extFirst.body.specialtyCards, '1차 partial에도 확장 필드 포함');
+
+  const prevExt = {
+    medications: [], allergies: ['[급성] 새우'], conditions: [], familyHistory: ['부 - 고혈압'],
+    pastMedications: ['갑상선 저하증 - 씬지로이드 (2년)'], supplements: ['유산균'], vaccinations: ['가다실9 접종'],
+    specialtyCards: {'치과·교정': ['임플란트 1개'], '여성 건강': ['가다실 접종']},
+  };
+  const extSecond = await call(
+    {messages: [...convo.slice(0, 2), {role: 'user', content: '비타민D도 먹고 교정 2년 했어요'}], previous: prevExt},
+    {medications: [], allergies: [], conditions: [], familyHistory: [], pastMedications: [], supplements: ['유산균', '비타민D'], vaccinations: ['독감'], specialtyCards: {'치과·교정': ['임플란트 1개', '교정 치료 2년']}},
+  );
+  assert.equal(extSecond.body.done, true);
+  assert.deepEqual(extSecond.body.pastMedications, ['갑상선 저하증 - 씬지로이드 (2년)'], 'previous 값 유지');
+  assert.deepEqual(extSecond.body.supplements, ['유산균', '비타민D']);
+  assert.deepEqual(extSecond.body.vaccinations, ['가다실9 접종', '독감']);
+  assert.deepEqual(extSecond.body.specialtyCards, {
+    '치과·교정': ['임플란트 1개', '교정 치료 2년'],
+    '여성 건강': ['가다실 접종'],
+  });
+  assert.match(extSecond.captured[0].request.system_instruction.parts[0].text, /pastMedications/);
+
   // ── 요청 방어 ──
   const badMethod = await call({text: 'x'}, card0, {method: 'GET'});
   assert.equal(badMethod.status, 405);
   const noText = await call({}, card0);
   assert.equal(noText.status, 400);
 
-  console.log('PASS: /api/health-card — 1차 유도 질문, 2차 병합(알레르기 태그·가족력), 없음/끝 스킵, 태그 정규화');
+  console.log('PASS: /api/health-card — 1차 유도 질문, 2차 병합(알레르기 태그·가족력·확장 필드), 없음/끝 스킵, 태그·과별 카드 정규화, 하위 호환');
 })().catch(e => {console.error(e); process.exit(1);});
