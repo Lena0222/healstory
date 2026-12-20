@@ -42,9 +42,9 @@
   - `/api/health-card`도 동일 검증.
 - 갱신 `tests/securityApi.cjs`: `/api/chat` 네트워크 예외는 4개 모델 fallback 후 503 `SAFE_OVERLOAD_ERROR`(원문·스택 비노출 유지).
 
-## 프로덕션 실측 (`https://health-record-app-three.vercel.app`, 2026-12-20 23:07~23:11 KST)
+## 프로덕션 실측 (`https://health-record-app-three.vercel.app`, 2026-12-20 23:06~23:08 KST)
 
-배포 완료(`Vercel: success`) 후 익명 `POST` curl 실측:
+배포 완료(`Vercel: success`, 23:06:48) 후 익명 `POST` curl 실측:
 
 | 요청 | HTTP | 응답 시간 | 결과 |
 |---|---|---|---|
@@ -52,6 +52,7 @@
 | `POST /api/chat` 단일 기록("어제 두통… 타이레놀 처방") | 200 | **4.79초** | `intent: "single"`, 날짜 2026-12-19·타이레놀(간헐) 추출 |
 | `POST /api/chat` 사진 OCR(`test-lab-result.png` 첨부) | 200 | **5.69초** | 혈액검사 결과·온유내과의원·12,000원·레보티록신(루틴) 추출 (기존 약 43초 → 5.7초) |
 | `POST /api/health-card`("매일 먹는 혈압약… 새우 급성 알레르기") | 200 | **6.52초** | 1차 답변·유도 질문(`done: false`) 정상 |
+| 문서 커밋 배포 후 `POST /api/chat` 요약 재측정 | 200 | **5.17초** | `intent: "summary"` 정상 |
 
 - 이전 60초 타임아웃 현상 재현 없음. 무료 Gemini API 429/무응답 없이 전 요청 200.
 - `/api/chat`·`/api/health-card`는 익명 요청 시 동의 확인 없이(로그인 시 `profiles.ai_transfer_agreed`) 동작하는 기존 가드를 그대로 유지.
