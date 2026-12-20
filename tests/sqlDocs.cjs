@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const del = fs.readFileSync('docs/supabase-delete-user.sql', 'utf8');
 const support = fs.readFileSync('docs/supabase-support-inquiries.sql', 'utf8');
 const photos = fs.readFileSync('docs/supabase-storage-photos.sql', 'utf8');
+const checkEmail = fs.readFileSync('docs/supabase-check-email.sql', 'utf8');
+const profilesSql = fs.readFileSync('docs/supabase-profiles.sql', 'utf8');
 
 // 1) delete_user: security definer + 빈 search_path + authenticated만 EXECUTE + 본인 데이터 삭제
 assert.match(del, /create or replace function public\.delete_user\(\)/);
@@ -38,4 +40,19 @@ for (const op of ['select', 'insert', 'delete']) {
   assert.match(photos, re, `${op} 정책은 auth.uid() 본인 폴더만 허용`);
 }
 
-console.log('PASS: SQL 문서 — delete_user(security definer·빈 search_path·authenticated 전용), support_inquiries(RLS insert·본인 select), record-photos(비공개 버킷·본인 폴더 RLS)');
+// 4) check_email_available: docs/supabase-check-email.sql 과 docs/supabase-profiles.sql 에 동일하게 반영
+for (const [label, sql] of [['docs/supabase-check-email.sql', checkEmail], ['docs/supabase-profiles.sql', profilesSql]]) {
+  assert.match(sql, /create or replace function public\.check_email_available\(p_email text\)/i, `${label}: check_email_available(p_email text)`);
+  assert.match(sql, /returns boolean/i, `${label}: returns boolean`);
+  assert.match(sql, /security definer/i, `${label}: security definer`);
+  assert.match(sql, /set search_path = ''/, `${label}: search_path 비움`);
+  assert.match(sql, /from auth\.users/i, `${label}: auth.users 확인`);
+  assert.match(sql, /lower\(u\.email\) = lower\(trim\(p_email\)\)/i, `${label}: 이메일 trim·소문자 비교`);
+  assert.match(sql, /email_confirmed_at is not null/i, `${label}: 인증 완료 계정만 가입됨으로 판정`);
+  assert.match(sql, /from public\.profiles/i, `${label}: profiles 이메일 확인`);
+  assert.match(sql, /select not \(\s*exists[\s\S]*?\bor exists\b[\s\S]*?\);/i, `${label}: 인증 계정 또는 profiles 이메일이 있으면 false`);
+  assert.match(sql, /revoke all on function public\.check_email_available\(text\) from public/i, `${label}: PUBLIC 실행 회수`);
+  assert.match(sql, /grant execute on function public\.check_email_available\(text\) to anon, authenticated/i, `${label}: anon·authenticated 실행 허용`);
+}
+
+console.log('PASS: SQL 문서 — delete_user(security definer·빈 search_path·authenticated 전용), support_inquiries(RLS insert·본인 select), record-photos(비공개 버킷·본인 폴더 RLS), check_email_available(security definer·빈 search_path·미인증 계정 true 유지·anon/authenticated 실행)');

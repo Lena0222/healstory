@@ -293,6 +293,38 @@ function tableMock(handler) {
   found = await P.findUsernameByEmail('nobody@example.com');
   assert.deepEqual(found, {username: null, source: 'none'});
 
+  // 9-2) checkEmailAvailable: RPC true/false/null/오류/예외/빈 이메일
+  let emailRpcCalls = 0;
+  holder.supabase = {rpc: async (name, args) => {
+    emailRpcCalls++;
+    assert.equal(name, 'check_email_available');
+    assert.deepEqual(args, {p_email: 'jihyun@example.com'}, '이메일은 trim·소문자로 전달');
+    return {data: true, error: null};
+  }};
+  assert.equal(await P.checkEmailAvailable('  Jihyun@Example.com '), 'available', 'RPC true → available');
+
+  holder.supabase = {rpc: async (name, args) => {
+    assert.equal(name, 'check_email_available');
+    assert.deepEqual(args, {p_email: 'taken@example.com'});
+    return {data: false, error: null};
+  }};
+  assert.equal(await P.checkEmailAvailable('Taken@example.com'), 'taken', 'RPC false → taken');
+
+  holder.supabase = {rpc: async () => ({data: null, error: null})};
+  assert.equal(await P.checkEmailAvailable('null@example.com'), 'unknown', 'RPC 응답 null → unknown');
+
+  holder.supabase = {rpc: async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}})};
+  assert.equal(await P.checkEmailAvailable('nofn@example.com'), 'unknown', 'RPC 미존재 → unknown(fallback 진행)');
+
+  holder.supabase = {rpc: async () => {throw new Error('network down');}};
+  assert.equal(await P.checkEmailAvailable('offline@example.com'), 'unknown', 'RPC 예외 → unknown');
+
+  emailRpcCalls = 0;
+  holder.supabase = {rpc: async () => {emailRpcCalls++; return {data: false, error: null};}};
+  assert.equal(await P.checkEmailAvailable(''), 'unknown', '빈 이메일은 확인하지 않고 unknown');
+  assert.equal(await P.checkEmailAvailable('   '), 'unknown', '공백만 있는 이메일은 unknown');
+  assert.equal(emailRpcCalls, 0, '빈 이메일은 RPC를 호출하지 않음');
+
   // 10) fetchProfile 오류 방어
   holder.supabase = {from() {throw new Error('boom');}};
   assert.equal(await P.fetchProfile('user-1'), null);
@@ -371,6 +403,6 @@ function tableMock(handler) {
   assert.equal(A.canSwitchToDeviceMode(false), true, '세션 없으면 기기 모드 전환 가능');
   assert.equal(A.canSwitchToDeviceMode(true), false, '세션이 있으면 기기 모드로 덮어쓰지 않음');
 
-  console.log('PASS: authFlow — 약관 동의 메타데이터, 프로필 생성·복원, 구글 신규/기존 판별, 스키마 미존재(PGRST/42P01) fallback, 아이디 중복 확인·찾기, OAuth 콜백 감지·기기 모드 전환·세션 복구 판단');
+  console.log('PASS: authFlow — 약관 동의 메타데이터, 프로필 생성·복원, 구글 신규/기존 판별, 스키마 미존재(PGRST/42P01) fallback, 아이디 중복 확인·찾기, 이메일 사전 중복 확인(checkEmailAvailable: available/taken/unknown), OAuth 콜백 감지·기기 모드 전환·세션 복구 판단');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});

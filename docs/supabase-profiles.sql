@@ -96,3 +96,31 @@ select
   coalesce((u.raw_user_meta_data->>'marketing_agreed')::boolean, false)
 from auth.users u
 on conflict do nothing;
+
+-- 8) 이메일 가입 사전 중복 확인 RPC (가입 전 비로그인 상태에서도 호출)
+--    docs/supabase-check-email.sql 과 같은 정의입니다.
+--    auth.users 에서 이메일 인증을 마친 계정이 있거나 profiles 에 해당 이메일이 있으면 false(이미 가입됨),
+--    없으면 true. 이메일 인증을 마치지 않은 계정은 재가입·인증 코드 재발송이 가능하도록 true 로 둔다.
+create or replace function public.check_email_available(p_email text)
+returns boolean
+language sql
+security definer
+set search_path = ''
+as $$
+  select not (
+    exists (
+      select 1
+      from auth.users u
+      where lower(u.email) = lower(trim(p_email))
+        and u.email_confirmed_at is not null
+    )
+    or exists (
+      select 1
+      from public.profiles p
+      where lower(p.email) = lower(trim(p_email))
+    )
+  );
+$$;
+
+revoke all on function public.check_email_available(text) from public;
+grant execute on function public.check_email_available(text) to anon, authenticated;

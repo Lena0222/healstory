@@ -21,7 +21,7 @@ import {uploadPhoto,deletePhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
 import type {PolicyDocType} from './lib/policies';
 import {resolveUserProfile,saveProfile,profileFromUser,buildProfile,consentMetadata,
-  checkUsernameAvailable,findUsernameByEmail,maskUsername,
+  checkUsernameAvailable,checkEmailAvailable,findUsernameByEmail,maskUsername,
   validateNickname,validateUsername,validateEmail,validatePassword,
   isGoogleUser,isProfileComplete,
 } from './lib/profiles';
@@ -3169,12 +3169,24 @@ export default function App(){
     return true;
   };
 
+  // 이미 가입된 이메일: 인증 메일을 보내지 않고 이메일은 유지한 채 로그인 화면으로 보낸다.
+  const DUPLICATE_EMAIL_NOTICE='이미 가입한 적이 있어요. 로그인으로 이동할게요.';
+  const moveToLoginForDuplicateEmail=()=>{
+    setAuthBusy(false);
+    setAuthPassword('');setAuthConfirm('');
+    setSnackbar(DUPLICATE_EMAIL_NOTICE);
+    setAuthFlow('login');
+  };
+
   const submitEmailSignup=async()=>{
     const nickErr=validateNickname(signupNickname); if(nickErr){setAuthError(nickErr);return;}
     const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
     const pErr=validatePassword(authPassword,authConfirm); if(pErr){setAuthError(pErr);return;}
     if(!termsAgreedAt){setAuthError('약관 동의를 먼저 완료해주세요.');return;}
     setAuthBusy(true);setAuthError('');
+    // 가입된 이메일이면 인증 메일 발송(signUp) 전에 즉시 로그인으로 안내한다.
+    const emailState=await checkEmailAvailable(authEmail);
+    if(emailState==='taken'){moveToLoginForDuplicateEmail();return;}
     const ok=await ensureUsernameOk();
     if(!ok){setAuthBusy(false);return;}
     const consent=currentConsent();
@@ -3186,6 +3198,10 @@ export default function App(){
       setAuthBusy(false);
       setAuthError(/already registered|already been registered/i.test(error.message)?'이미 가입된 이메일이에요. 로그인해 주세요.':error.message);
       return;
+    }
+    // SQL(check_email_available) 미적용 환경 방어: Supabase는 이미 가입된 이메일이면 identities가 빈 사용자를 돌려준다.
+    if(data?.user&&Array.isArray((data.user as any).identities)&&(data.user as any).identities.length===0){
+      moveToLoginForDuplicateEmail();return;
     }
     if(data.session?.user){
       // 이메일 인증이 생략되는 설정이면 세션이 바로 생긴다.

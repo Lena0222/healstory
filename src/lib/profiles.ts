@@ -278,6 +278,23 @@ export async function checkUsernameAvailable(username: string): Promise<Username
   return {available: null, checked: false, source: 'none'};
 }
 
+export type EmailAvailability = 'available' | 'taken' | 'unknown';
+
+// 이메일 가입 전 이미 가입된 이메일인지 확인한다.
+// RPC(check_email_available)가 아직 없거나 실패하면 'unknown' → 가입은 그대로 진행하고
+// signUp 응답의 identities 로 중복을 다시 판별한다.
+export async function checkEmailAvailable(email: string): Promise<EmailAvailability> {
+  const target = (email || '').trim().toLowerCase();
+  if (!target) return 'unknown';
+  try {
+    const {data, error} = await (supabase as any).rpc('check_email_available', {p_email: target});
+    if (error) return 'unknown';
+    if (data === true) return 'available';
+    if (data === false) return 'taken';
+  } catch { /* RPC 없음 → 확인 불가 */ }
+  return 'unknown';
+}
+
 export type FindUsernameResult = {username: string | null; source: 'rpc' | 'local' | 'none'};
 
 export async function findUsernameByEmail(email: string): Promise<FindUsernameResult> {

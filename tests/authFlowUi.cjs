@@ -760,6 +760,70 @@ const nowIso = () => new Date().toISOString();
   assert.equal(goLoginBtn.style.lineHeight, '22px', '회원가입 하단 로그인 버튼 줄 높이 일치');
   await unmount();
 
-  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 비밀번호 칸 기본 가림(type=password)·눈 버튼(visibility/visibility_off·aria-label·aria-pressed·48×54px·paddingRight 48px) 보기/숨기기 토글(로그인·회원가입·구글 가입), 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드, 가입 레이아웃(입력칸 flexShrink:0·하단 링크 수직 정렬)');
+  // ════════════════════════════════════════════════════════════
+  // 13) 이미 가입된 이메일 — check_email_available=false → signUp(인증 메일) 미호출 + 로그인 화면 이동
+  // ════════════════════════════════════════════════════════════
+  const fillEmailSignupForm = async (email) => {
+    await tap(byText('회원가입'));
+    await tap(byLabel('전체 동의'));
+    await tap(byText('다음'));
+    assert.match(text(), /약관 동의를 마쳤어요/);
+    const nick = () => document.querySelector('input[autocomplete="nickname"]');
+    const user = () => document.querySelector('input[autocomplete="username"]');
+    const mail = () => document.querySelector('input[autocomplete="email"]');
+    const pws = () => [...document.querySelectorAll('input[autocomplete="new-password"]')];
+    await act(async () => {setInput(nick(), '지현');}); await settle();
+    await act(async () => {setInput(user(), 'jihyun_01');}); await settle();
+    await act(async () => {setInput(mail(), email);}); await settle();
+    await act(async () => {setInput(pws()[0], 'password123');}); await settle();
+    await act(async () => {setInput(pws()[1], 'password123');}); await settle();
+  };
+
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  state.profileTableMissing = false;
+  state.rpcImpl = async (name) => {
+    if (name === 'check_email_available') return {data: false, error: null};
+    if (name === 'check_username_available') return {data: true, error: null};
+    return {data: null, error: null};
+  };
+  await mount();
+  assert.match(text(), /이메일 로그인/);
+  await fillEmailSignupForm(' Taken@Example.com ');
+  await tap(byText('다음'));
+  assert.equal(state.calls.signUp.length, 0, '이미 가입된 이메일이면 signUp(인증 메일)을 호출하지 않음');
+  assert.deepEqual(state.calls.rpc[state.calls.rpc.length - 1], {name: 'check_email_available', args: {p_email: 'taken@example.com'}}, 'trim·소문자 이메일로 사전 확인');
+  assert.ok(!state.calls.rpc.some(c => c.name === 'check_username_available'), '이메일 중복이면 아이디 확인 전에 바로 안내');
+  assert.match(text(), /이메일 로그인/, '로그인 화면으로 이동');
+  assert.match(text(), /이미 가입한 적이 있어요\. 로그인으로 이동할게요\./, '중복 이메일 스낵바 안내');
+  assert.equal(document.querySelector('input[autocomplete="email"]').value, 'Taken@Example.com', '이메일은 유지한 채 로그인 화면으로 이동');
+  assert.equal(document.querySelector('input[autocomplete="current-password"]').value, '', '비밀번호는 비워서 이동');
+  assert.doesNotMatch(text(), /약관 동의를 마쳤어요/, '회원가입 화면 이탈');
+  await unmount();
+
+  // ════════════════════════════════════════════════════════════
+  // 14) SQL 미적용 fallback — check_email_available RPC 없음 + signUp 응답 identities=[] → 로그인 이동
+  // ════════════════════════════════════════════════════════════
+  resetState();
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  state.rpcImpl = async (name) => {
+    if (name === 'check_email_available') return {data: null, error: {code: 'PGRST202', message: 'Could not find the function'}};
+    if (name === 'check_username_available') return {data: true, error: null};
+    return {data: null, error: null};
+  };
+  state.signupUser = {id: 'dup-fallback-user', email: 'dup@example.com', created_at: nowIso(), app_metadata: {provider: 'email'}, user_metadata: {}, identities: []};
+  await mount();
+  assert.match(text(), /이메일 로그인/);
+  await fillEmailSignupForm('dup@example.com');
+  await tap(byText('다음'));
+  assert.equal(state.calls.signUp.length, 1, 'RPC 미존재 시 signUp은 1회 호출');
+  assert.match(text(), /이메일 로그인/, 'identities=[] 응답이면 로그인 화면으로 이동');
+  assert.match(text(), /이미 가입한 적이 있어요\. 로그인으로 이동할게요\./, 'fallback에서도 동일한 스낵바 안내');
+  assert.equal(document.querySelector('input[autocomplete="email"]').value, 'dup@example.com', '이메일 유지');
+  assert.equal(document.querySelector('input[autocomplete="current-password"]').value, '', '비밀번호 비움');
+  assert.doesNotMatch(text(), /인증 코드를 입력해주세요/, 'OTP 화면으로 가지 않음');
+  await unmount();
+
+  console.log('PASS: authFlowUi — 약관 필수4/선택2·전체동의·전문보기, 비밀번호 칸 기본 가림(type=password)·눈 버튼(visibility/visibility_off·aria-label·aria-pressed·48×54px·paddingRight 48px) 보기/숨기기 토글(로그인·회원가입·구글 가입), 이메일 가입(닉네임·아이디·이메일·비밀번호·재입력→OTP→profiles), 이미 가입된 이메일 사전 차단(signUp 미호출·로그인 이동·이메일 유지·비밀번호 비움), identities=[] fallback, 구글 추가 가입, 기존 구글 회원, MY 표시, 아이디·비밀번호 찾기, OAuth 복귀·기기 모드 전환·새로고침 세션 유지·SIGNED_IN 서버 기록 재로드, 가입 레이아웃(입력칸 flexShrink:0·하단 링크 수직 정렬)');
   process.exit(0);
 })().catch(e => {console.error(e); process.exit(1);});
