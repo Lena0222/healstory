@@ -51,7 +51,7 @@
     "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs",
     "test:auth": "node tests/authFlow.cjs && node tests/authFlowUi.cjs",
     "test:ui": "node tests/uiHintsUi.cjs",
-    "test:chat": "node tests/chatApi.cjs && node tests/examResultUi.cjs && node tests/chatAttachments.cjs && node tests/chatAttachmentsApi.cjs && node tests/chatAttachmentUi.cjs",
+    "test:chat": "node tests/chatApi.cjs && node tests/examResultUi.cjs && node tests/chatAttachments.cjs && node tests/chatAttachmentsApi.cjs && node tests/chatAttachmentUi.cjs && node tests/geminiTimeoutApi.cjs",
     "test:mic": "node tests/transcribeApi.cjs && node tests/micUi.cjs",
     "test:category": "node tests/categorySheetUi.cjs",
     "test:meds": "node tests/chatMedsApi.cjs && node tests/medicationUi.cjs",

@@ -278,9 +278,11 @@ function resetNet() {
   resetNet();
   net.gemini = () => {throw new Error('SECRET_NETWORK_STACK');};
   r = await call(chatApi.default, {body: goodChatBody});
-  assert.equal(r.status, 500);
-  assert.equal(r.body.error, chatApi.SAFE_SERVER_ERROR);
+  assert.equal(r.status, 503, '모든 모델 네트워크 예외 → 과부하 안내(503)');
+  assert.equal(r.body.error, chatApi.SAFE_OVERLOAD_ERROR);
   assert.equal(JSON.stringify(r.body).includes('SECRET_NETWORK_STACK'), false);
+  assert.equal(net.calls.filter(c => c.url.includes('generativelanguage')).length, 4, '네트워크 예외도 다음 모델로 fallback');
+  assert.ok(errorLogs.some(l => l.includes('SECRET_NETWORK_STACK')), '원문은 서버 로그에만 남김');
 
   resetNet();
   net.gemini = () => jsonRes(200, {candidates: [{content: {parts: [{text: '{broken SECRET_CARD'}]}}]});
