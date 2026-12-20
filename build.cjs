@@ -19,4 +19,13 @@ const entry=bundle(path.join(root,'src/browser.tsx'));fs.mkdirSync(path.join(roo
 fs.copyFileSync(path.join(root,'src/styles.css'),path.join(root,'dist/styles.css'));fs.mkdirSync(path.join(root,'dist/app'),{recursive:true});fs.copyFileSync(path.join(root,'src/app/globals.css'),path.join(root,'dist/app/globals.css'));fs.copyFileSync(path.join(root,'index.html'),path.join(root,'dist/index.html'));
 // Copy static assets
 const srcAssets=path.join(root,'src/assets');if(fs.existsSync(srcAssets)){const copyDir=(src,dest)=>{fs.mkdirSync(dest,{recursive:true});for(const f of fs.readdirSync(src)){const s=path.join(src,f),d=path.join(dest,f);fs.statSync(s).isDirectory()?copyDir(s,d):fs.copyFileSync(s,d);}};copyDir(srcAssets,path.join(root,'dist/assets'));}
+// 독립 랜딩페이지: dist/landing.html + dist/landing/* 로 출력한다(루트 '/\' 앱 index.html은 그대로).
+const srcLanding=path.join(root,'landing');
+if(fs.existsSync(srcLanding)){
+ const landingDest=path.join(root,'dist/landing');fs.mkdirSync(landingDest,{recursive:true});
+ for(const f of fs.readdirSync(srcLanding)){const s=path.join(srcLanding,f);if(fs.statSync(s).isFile())fs.copyFileSync(s,path.join(landingDest,f));}
+ const landingIndex=path.join(srcLanding,'index.html');
+ if(fs.existsSync(landingIndex))fs.copyFileSync(landingIndex,path.join(root,'dist/landing.html'));
+ console.log('Copied landing page -> dist/landing.html + dist/landing/*');
+}
 console.log('Built local browser preview');

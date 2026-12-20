@@ -1,5 +1,5 @@
-// UI 6건(4~9) 통합 테스트 — 채팅 직접 입력 위치, 건강카드 등록됨 배지 색,
-// 수정 화면 저장하기·뒤로가기, 진료 기록 과별 그룹, 캘린더 카테고리 순서 반영(즉시·새로고침),
+// UI 통합 테스트 — 채팅 직접 입력 위치·우측 아이콘 통일(mic + arrow_upward), 건강카드 등록됨 배지 색,
+// 수정 화면 저장하기·뒤로가기, 진료 기록 과별 요약·연도·월별 팝업, 캘린더 카테고리 순서 반영(즉시·새로고침),
 // 온보딩 dvh 레이아웃·하단 다음 버튼 고정
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -196,6 +196,30 @@ async function openCalendar() {
   assert.equal(manualBtn.style.textDecoration, '', '밑줄 텍스트 버튼 스타일 제거');
   // 채팅 스크롤 영역 밖(입력창 바로 위)에 있고, 스크롤 본문을 가리지 않는다.
   const ta = document.querySelector('textarea[placeholder="건강 기록 남기기"]');
+  // 채팅 입력창 우측 아이콘 — 음성 입력(mic) + 보내기(arrow_upward) 두 개로 통일
+  const actions = document.querySelector('[data-composer-actions]');
+  assert.ok(actions, '채팅 입력창 우측 액션 영역');
+  const actionButtons = [...actions.querySelectorAll('button')];
+  assert.equal(actionButtons.length, 2, '우측 아이콘 버튼 2개(mic + 보내기)');
+  assert.equal(actionButtons[0].getAttribute('aria-label'), '음성 입력');
+  assert.equal(actionButtons[0].getAttribute('data-mic-button'), 'true');
+  assert.equal((actionButtons[0].textContent || '').trim(), 'mic');
+  assert.equal(actionButtons[1].getAttribute('aria-label'), '전송');
+  assert.equal(actionButtons[1].getAttribute('data-send-button'), 'true');
+  assert.equal(actionButtons[1].getAttribute('data-can-send'), 'false');
+  assert.equal(actionButtons[1].disabled, true, '빈 입력에서는 보내기 비활성');
+  assert.equal((actionButtons[1].textContent || '').trim(), 'arrow_upward', '보내기 아이콘은 arrow_upward');
+  assert.equal(byLabel('음성 대화'), undefined, '중복 음성 대화 아이콘 버튼 없음');
+  assert.equal(/graphic_eq/.test(document.body.textContent || ''), false, 'graphic_eq 아이콘 없음');
+  await act(async () => {setInput(ta, '오늘 두통 있었어');});
+  await settle(20);
+  assert.equal(actionButtons[1].getAttribute('data-can-send'), 'true', '텍스트 입력 시 보내기 활성');
+  assert.equal(actionButtons[1].disabled, false);
+  assert.match(actionButtons[1].getAttribute('style') || '', /--color-primary/, '활성 보내기 primary 배경');
+  await act(async () => {setInput(ta, '');});
+  await settle(20);
+  assert.equal(actionButtons[1].getAttribute('data-can-send'), 'false');
+  assert.equal(actionButtons[1].disabled, true, '빈 입력으로 돌아가면 보내기 비활성');
   let chatRoot = ta;
   while (chatRoot && !(chatRoot.style && chatRoot.style.position === 'fixed')) chatRoot = chatRoot.parentElement;
   assert.ok(chatRoot, '채팅 오버레이 루트');
@@ -211,6 +235,23 @@ async function openCalendar() {
   assert.match(text(), /AI 없이 직접 적어서 저장해요/, '직접 입력 모달 열림');
   await unmount();
 
+  // ChatComposerEmpty도 같은 구조 — 첨부 · 음성 입력(mic) · 보내기(arrow_upward 비활성), 음성 대화 버튼 없음
+  {
+    const {ChatComposerEmpty} = loadFile(path.join(root, 'src/components/ChatComposerEmpty.tsx'));
+    const box = document.createElement('div');
+    document.body.appendChild(box);
+    const r = createRoot(box);
+    await act(async () => {r.render(React.createElement(ChatComposerEmpty));});
+    const labels = [...box.querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
+    assert.deepEqual(labels, ['첨부', '음성 입력', '전송'], '빈 입력창은 첨부·음성 입력·보내기 구조');
+    const emptySend = box.querySelector('[data-send-button]');
+    assert.equal((emptySend.textContent || '').trim(), 'arrow_upward', '빈 입력창 보내기 아이콘 arrow_upward');
+    assert.equal(emptySend.disabled, true, '빈 입력창 보내기 비활성');
+    assert.equal(/graphic_eq|음성 대화/.test(box.innerHTML), false, '중복 음성 대화 아이콘 없음');
+    await act(async () => {r.unmount();});
+    box.remove();
+  }
+
   // ════════════════════════════════════════════════════════════
   // 2) 건강카드 — 등록됨 배지 구분 색 · 진료 기록 과별 그룹 · 수정 화면 저장/뒤로가기
   // ════════════════════════════════════════════════════════════
@@ -223,6 +264,8 @@ async function openCalendar() {
     record({id: 'h3', date: '2026-12-18', category: '여성 건강', title: '생리 기록'}),
     record({id: 'h4', date: '2026-12-05', category: '검사·치료', title: '피검사'}),
     record({id: 'h5', date: '2026-11-20', category: '일상·증상', title: '가벼운 두통'}),
+    record({id: 'h6', date: '2026-11-08', category: '여성 건강', title: '생리 시작'}),
+    record({id: 'h7', date: '', category: '여성 건강', title: '산부인과 예약 문의', planned: true}),
   ]);
   await mount();
   await openHealthCard();
@@ -242,17 +285,52 @@ async function openCalendar() {
   assert.match(css, /--color-success:\s*#1F6E5E/, 'success 토큰');
   assert.match(css, /--color-success-container:\s*#DDF2EC/, 'success-container 토큰');
 
-  // 내 진료 기록 — 과(카테고리)별 그룹, 그룹은 최신 기록 순
+  // 내 진료 기록 — 과(카테고리)별 요약 행만 표시(개별 기록은 카드에 펼치지 않음)
   const groups = [...document.querySelectorAll('[data-record-group]')];
-  assert.deepEqual(groups.map(g => g.getAttribute('data-record-group')), ['여성 건강', '치과·교정', '검사·치료', '일상·증상'], '카테고리별 그룹 순서(최신 기록순)');
+  assert.deepEqual(groups.map(g => g.getAttribute('data-record-group')), ['여성 건강', '치과·교정', '검사·치료', '일상·증상'], '과별 요약 행 순서(최신 기록순)');
+  assert.ok(groups.every(g => g.tagName === 'BUTTON'), '요약 행은 클릭 가능한 버튼');
   const gyn = document.querySelector('[data-record-group="여성 건강"]');
-  assert.match(gyn.textContent || '', /생리 기록/, '여성 건강 그룹에 생리 기록');
-  assert.match(gyn.textContent || '', /산부인과 진료/, '여성 건강 그룹에 산부인과 진료');
-  assert.doesNotMatch(gyn.textContent || '', /교정 정기 진료/, '다른 과 기록은 섞이지 않음');
-  const gynItems = [...gyn.querySelectorAll('[data-record-item]')].map(b => b.getAttribute('data-record-item'));
-  assert.deepEqual(gynItems, ['h3', 'h1'], '그룹 안 기록은 최신순(12/18 → 12/10)');
-  assert.equal(gyn.querySelector('[data-record-group-count]').getAttribute('data-record-group-count'), '2', '그룹 기록 건수');
-  assert.ok(document.querySelector('[data-record-group="치과·교정"] [data-record-item="h2"]'), '치과·교정 그룹에 교정 기록');
+  assert.match(gyn.textContent || '', /여성 건강/, '요약 행에 과 이름');
+  assert.match(gyn.textContent || '', /4건/, '요약 행에 건수(4건)');
+  assert.equal(gyn.querySelector('[data-record-group-count]').getAttribute('data-record-group-count'), '4', '그룹 기록 건수');
+  assert.ok(gyn.querySelector('[data-record-group-dot]'), '요약 행 색 점');
+  assert.doesNotMatch(document.body.textContent || '', /생리 기록/, '건강카드 카드에는 개별 기록을 펼치지 않음');
+  assert.doesNotMatch(document.body.textContent || '', /산부인과 진료/, '건강카드 카드에는 개별 기록을 펼치지 않음');
+  assert.equal(document.querySelector('[data-record-sheet]'), null, '팝업은 닫힌 상태');
+
+  // 과 요약 행 클릭 → 연도·월별 팝업(최신순, 날짜 미확인은 마지막)
+  await tap(gyn);
+  const sheet = document.querySelector('[data-record-sheet="여성 건강"]');
+  assert.ok(sheet, '여성 건강 과별 기록 팝업 열림');
+  assert.equal(sheet.getAttribute('role'), 'dialog');
+  assert.equal(document.querySelector('[data-record-sheet-count]').textContent.trim(), '4건', '팝업 총 건수');
+  const monthGroups = [...sheet.querySelectorAll('[data-record-month-group]')];
+  assert.deepEqual(monthGroups.map(g => g.getAttribute('data-record-month-group')), ['2026년 12월', '2026년 11월', '날짜 미확인'], '연도·월별 그룹 최신순 + 날짜 미확인 마지막');
+  const monthItems = (label) => [...sheet.querySelectorAll(`[data-record-month-group="${label}"] [data-record-item]`)].map(b => b.getAttribute('data-record-item'));
+  assert.deepEqual(monthItems('2026년 12월'), ['h3', 'h1'], '2026년 12월 그룹 최신순(12/18 → 12/10)');
+  assert.deepEqual(monthItems('2026년 11월'), ['h6'], '2026년 11월 그룹');
+  assert.deepEqual(monthItems('날짜 미확인'), ['h7'], '날짜 미확인 그룹');
+  assert.match(sheet.textContent || '', /연도·월별로 모아봤어요/);
+  // 개별 기록 클릭 → 기존 기록 상세(DetailOverlay) 연결
+  await tap(sheet.querySelector('[data-record-item="h3"]'));
+  assert.match(text(), /기록 상세/, '기록 상세 화면 열림');
+  assert.match(text(), /생리 기록/, '선택한 기록 제목 표시');
+  // 뒤로가기 → 상세 닫힘, 팝업은 그대로 남아 있음
+  await tap(byLabel('뒤로가기'));
+  assert.doesNotMatch(text(), /기록 상세/, '상세 닫힘');
+  assert.ok(document.querySelector('[data-record-sheet="여성 건강"]'), '뒤로가기 후 과별 팝업 유지');
+  // 닫기 버튼 → 팝업 닫힘
+  await tap(byLabel('기록 팝업 닫기'));
+  assert.equal(document.querySelector('[data-record-sheet]'), null, '팝업 닫힘');
+  // 다른 과도 해당 과 기록만 표시
+  await tap(document.querySelector('[data-record-group="치과·교정"]'));
+  const dentalSheet = document.querySelector('[data-record-sheet="치과·교정"]');
+  assert.ok(dentalSheet, '치과·교정 팝업');
+  assert.deepEqual([...dentalSheet.querySelectorAll('[data-record-month-group]')].map(g => g.getAttribute('data-record-month-group')), ['2026년 12월']);
+  assert.deepEqual([...dentalSheet.querySelectorAll('[data-record-item]')].map(b => b.getAttribute('data-record-item')), ['h2']);
+  // 스크림 클릭으로 닫기
+  await tap(document.querySelector('[data-record-sheet-scrim]'));
+  assert.equal(document.querySelector('[data-record-sheet]'), null, '스크림 클릭으로 팝업 닫힘');
 
   // 수정 화면 — 최하단 '저장하기'(기존 '건강카드로 돌아가기' 제거) + 헤더 뒤로가기 복귀
   await tap(byText('기본 건강 정보 수정하기'));
@@ -419,5 +497,5 @@ async function openCalendar() {
   assert.equal(/100vh/.test(appSrc), false, 'App.tsx에 100vh 고정 높이 없음');
   assert.match(appSrc, /var\(--app-vh\)/);
 
-  console.log('PASS: uiPolishUi — 채팅 직접 입력 칩 위치, 등록됨 배지 success 색 구분, 진료 기록 과별 그룹·최신순, 수정 화면 저장하기·스낵바·뒤로가기, 캘린더 카테고리 순서/추가/삭제 즉시·새로고침 반영(CategoryFilterBar catList props), 캘린더 카테고리 색 catList 반영, 온보딩·저장 방식 화면 dvh·스크롤·하단 CTA 고정');
+  console.log('PASS: uiPolishUi — 채팅 직접 입력 칩 위치·우측 아이콘 통일(mic + arrow_upward, 빈 입력 비활성/텍스트 시 활성, 음성 대화 버튼 없음), 등록됨 배지 success 색 구분, 진료 기록 과별 요약 행·클릭 시 연도·월별 팝업(최신순·날짜 미확인 마지막·기록 상세 연결), 수정 화면 저장하기·스낵바·뒤로가기, 캘린더 카테고리 순서/추가/삭제 즉시·새로고침 반영(CategoryFilterBar catList props), 캘린더 카테고리 색 catList 반영, 온보딩·저장 방식 화면 dvh·스크롤·하단 CTA 고정');
 })().catch(e => {console.error(e); process.exit(1);});

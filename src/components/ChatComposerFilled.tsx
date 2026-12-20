@@ -4,8 +4,9 @@ import React from 'react';
 // Outer: bg surface, px=16 py=16, gap=8
 // [Optional hint]: bg primary-soft, r=16, p=12, 16px 400 primary
 // Chat bar (single row): bg elevated-surface, border outline-variant, p=8, r=full
-//   add(48×48) · input(flex-1) · mic(48×48) · circle btn(48×48 primary)
-//   no text → graphic_eq; has text → arrow_upward
+//   add(48×48) · input(flex-1) · mic(48×48) · send(arrow_upward 48×48)
+//   우측은 음성 입력(mic) + 보내기(arrow_upward) 두 아이콘으로 통일한다.
+//   보내기: 텍스트나 첨부가 있으면 활성(primary), 없으면 비활성(disabled-container).
 // Mic states: idle(음성 입력) / listening(녹음 중지, 붉은 강조 링) / transcribing(음성 인식 중, 스피너)
 
 export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
@@ -144,13 +145,16 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
           )}
         </button>
         <button
+          type="button"
           onClick={handleSend}
-          aria-label={canSend ? '전송' : '음성 대화'}
+          disabled={!canSend}
+          aria-label="전송"
+          aria-disabled={!canSend}
           data-send-button
           data-can-send={canSend?'true':'false'}
-          style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',borderRadius:'50%',backgroundColor:'var(--color-primary)',cursor:'pointer',flexShrink:0,WebkitTapHighlightColor:'transparent'}}
+          style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',borderRadius:'50%',backgroundColor:canSend?'var(--color-primary)':'var(--color-disabled-container)',cursor:canSend?'pointer':'default',flexShrink:0,WebkitTapHighlightColor:'transparent'}}
         >
-          <span style={{...S,color:'#fff'}}>{canSend ? 'arrow_upward' : 'graphic_eq'}</span>
+          <span style={{...S,color:canSend?'#fff':'var(--color-on-disabled)'}}>arrow_upward</span>
         </button>
         </div>
       </div>

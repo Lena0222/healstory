@@ -36,6 +36,8 @@ type SpecialtyTab='ob-gyn'|'internal';
 function isoDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function dow(s:string){return ['일','월','화','수','목','금','토'][new Date(s+'T12:00:00').getDay()];}
 function short(s:string){if(!s)return '날짜 미확인';const[,m,d]=s.split('-').map(Number);return `${m}월 ${d}일`;}
+// 연도·월별 팝업 그룹 라벨 — 날짜가 없으면 '날짜 미확인'으로 묶는다.
+function recordMonthLabel(date:string){const m=/^(\d{4})-(\d{1,2})/.exec(date||'');return m?`${Number(m[1])}년 ${Number(m[2])}월`:'날짜 미확인';}
 function storageKB(){try{const v=localStorage.getItem(key)||'';return Math.round(new Blob([v]).size/1024);}catch{return 0;}}
 // "15,000원" · "1만5천원" 같은 문자열도 숫자만 안전하게 뽑아낸다. 숫자가 없으면 빈 값.
 function parseCost(v:string|number|null|undefined):number|null{
@@ -596,6 +598,17 @@ export default function App(){
   // 기록 상세 카드 우측 상단 미트볼 메뉴(수정하기·삭제하기)
   const [detailMenuOpen,setDetailMenuOpen]=useState(false);
   const detailMenuRef=useRef<HTMLDivElement>(null);
+  // 건강카드 '내 진료 기록' 과별 요약 행을 누르면 열리는 연도·월별 팝업(열린 과 이름)
+  const [recordCatOpen,setRecordCatOpen]=useState<string|null>(null);
+  // 건강카드 화면을 벗어나면 팝업을 닫는다.
+  useEffect(()=>{if(screen!=='healthcard')setRecordCatOpen(null);},[screen]);
+  // 팝업 바깥은 scrim으로 닫고, 기록 상세가 위에 열려 있지 않을 때 Escape로 닫는다.
+  useEffect(()=>{
+    if(!recordCatOpen||detail)return;
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setRecordCatOpen(null);};
+    document.addEventListener('keydown',onKey);
+    return()=>document.removeEventListener('keydown',onKey);
+  },[recordCatOpen,detail]);
   // 상세 대상이 바뀌거나 수정 모드로 들어가면 메뉴를 닫는다.
   useEffect(()=>{setDetailMenuOpen(false);},[detail?.id,detailEditing]);
   // 메뉴 바깥 클릭·Escape로 닫기
@@ -1959,36 +1972,23 @@ export default function App(){
               <HcBtn label={hasBasicCard?'기본 건강 정보 수정하기':'기본 건강 정보 입력하기'} onClick={()=>setCommonInfoOpen(true)}/>
             </div>
 
-            {/* ── 내 진료 기록 요약 (실제 기록 연동) ─────────── */}
+            {/* ── 내 진료 기록 요약 (과별 요약 행 → 클릭 시 연도·월별 팝업) ─────────── */}
             <div style={hcCard}>
               <HcHeader glyph="timeline" section="내 진료 기록" status={`기록 ${records.length}건`} hi={records.length>0}/>
               {records.length>0?(
-                <div data-record-groups="" style={{display:'flex',flexDirection:'column',gap:16}}>
-                  {hcRecordGroups.map(g=>(
-                    <div key={g.category} data-record-group={g.category} style={{display:'flex',flexDirection:'column',gap:8}}>
-                      <div style={{display:'flex',alignItems:'center',gap:6}}>
-                        <span aria-hidden="true" style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:hcCatColor(g.category),flexShrink:0}}/>
-                        <span style={{fontSize:14,lineHeight:'20px',fontWeight:600,color:'var(--color-on-surface)'}}>{g.category}</span>
-                        <span data-record-group-count={g.items.length} style={{fontSize:12,lineHeight:'16px',fontWeight:500,color:'var(--color-on-surface-muted)'}}>{g.items.length}건</span>
-                      </div>
-                      <div style={{display:'flex',flexDirection:'column',gap:8}}>
-                        {g.items.map((r,i)=>(
-                          <div key={r.id}>
-                            {i>0&&<div style={{height:1,backgroundColor:'var(--color-surface-variant)',marginBottom:8}}/>}
-                            <button data-record-item={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
-                              style={{width:'100%',display:'flex',alignItems:'center',gap:12,background:'none',border:'none',padding:0,cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-                              <div style={{flex:1,minWidth:0}}>
-                                <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
-                                <div style={{fontSize:14,color:'var(--color-on-surface-variant)'}}>
-                                  {r.date?dateLabel(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:` · ${r.category}`}{r.planned?' · 예정':''}
-                                </div>
-                              </div>
-                              {sym('chevron_right',20,'var(--color-outline-variant)')}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                <div data-record-groups="" style={{display:'flex',flexDirection:'column'}}>
+                  {hcRecordGroups.map((g,i)=>(
+                    <button key={g.category} type="button" data-record-group={g.category}
+                      onClick={()=>setRecordCatOpen(g.category)}
+                      aria-label={`${g.category} 진료 기록 ${g.items.length}건 보기`}
+                      style={{width:'100%',minHeight:48,display:'flex',alignItems:'center',gap:10,padding:'12px 0',
+                        background:'none',border:'none',borderTop:i>0?'1px solid var(--color-surface-variant)':'none',
+                        cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                      <span aria-hidden="true" data-record-group-dot style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:hcCatColor(g.category),flexShrink:0}}/>
+                      <span style={{flex:1,minWidth:0,fontSize:16,lineHeight:'24px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{g.category}</span>
+                      <span data-record-group-count={g.items.length} style={{fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-variant)',whiteSpace:'nowrap'}}>{g.items.length}건</span>
+                      {sym('chevron_right',20,'var(--color-outline-variant)')}
+                    </button>
                   ))}
                 </div>
               ):(
@@ -2011,6 +2011,72 @@ export default function App(){
                   {sym('close',18,'var(--color-on-surface-variant)')}
                 </button>
               </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ── 과별 진료 기록 팝업(연도·월별 그룹, 최신순) ────────────────
+  // z-index 45: 기록 상세(DetailOverlay, z 50)가 위에 열려도 팝업이 아래에 남아 뒤로가기 시 돌아온다.
+  const RecordGroupSheet=()=>{
+    if(!recordCatOpen)return null;
+    const cat=recordCatOpen;
+    const items=records.filter(r=>(r.category||'기타')===cat);
+    const isDated=(d:string)=>/^\d{4}-\d{1,2}/.test(d||'');
+    const sorted=[...items].sort((a,b)=>{
+      const ad=isDated(a.date),bd=isDated(b.date);
+      if(ad&&bd)return (b.date||'').localeCompare(a.date||'');
+      if(ad!==bd)return ad?-1:1;
+      return 0;
+    });
+    const monthMap=new Map<string,RecordItem[]>();
+    for(const r of sorted){const label=recordMonthLabel(r.date);if(!monthMap.has(label))monthMap.set(label,[]);monthMap.get(label)!.push(r);}
+    const monthGroups=[...monthMap.entries()];
+    return(
+      <div data-record-sheet-root style={{position:'fixed',inset:0,zIndex:45}}>
+        <div data-record-sheet-scrim onClick={()=>setRecordCatOpen(null)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
+        <div data-record-sheet={cat} role="dialog" aria-modal="true" aria-label={`${cat} 진료 기록`}
+          style={{position:'absolute',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,maxHeight:'82vh',
+            backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
+            boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
+          <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
+            <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8,padding:'8px 16px 0',flexShrink:0}}>
+            <span aria-hidden="true" style={{display:'inline-block',width:10,height:10,borderRadius:'50%',backgroundColor:catColor(cat),flexShrink:0}}/>
+            <span style={{flex:1,minWidth:0,fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{cat}</span>
+            <span data-record-sheet-count style={{flexShrink:0,padding:'4px 10px',borderRadius:9999,backgroundColor:'var(--color-primary-container)',color:'var(--color-primary)',fontSize:14,lineHeight:'20px',fontWeight:600,whiteSpace:'nowrap'}}>{items.length}건</span>
+            <button type="button" onClick={()=>setRecordCatOpen(null)} aria-label="기록 팝업 닫기"
+              style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
+              {sym('close',24,'var(--color-on-surface-variant)')}
+            </button>
+          </div>
+          <div style={{padding:'2px 16px 8px',fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',flexShrink:0}}>연도·월별로 모아봤어요</div>
+          <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'0 16px 24px',display:'flex',flexDirection:'column',gap:20}}>
+            {monthGroups.length>0?monthGroups.map(([label,rows])=>(
+              <section key={label} data-record-month-group={label} style={{display:'flex',flexDirection:'column'}}>
+                <div style={{fontSize:14,lineHeight:'20px',fontWeight:600,color:'var(--color-on-surface-variant)',padding:'4px 0 6px'}}>{label}</div>
+                <div style={{display:'flex',flexDirection:'column'}}>
+                  {rows.map((r,i)=>(
+                    <button key={r.id} type="button" data-record-item={r.id}
+                      onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                      style={{width:'100%',minHeight:48,display:'flex',alignItems:'center',gap:12,padding:'10px 0',background:'none',border:'none',
+                        borderTop:i>0?'1px solid var(--color-surface-variant)':'none',cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                        <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+                          {r.date?short(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:''}{r.planned?' · 예정':''}
+                        </div>
+                      </div>
+                      {sym('chevron_right',20,'var(--color-outline-variant)')}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )):(
+              <div style={{padding:'12px 0',fontSize:16,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>이 과에 등록된 기록이 없어요.</div>
             )}
           </div>
         </div>
@@ -4114,6 +4180,7 @@ export default function App(){
       {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
       {manualOpen&&ManualInputOverlay()}
+      {recordCatOpen&&RecordGroupSheet()}
       {detail&&DetailOverlay()}
       {showCatSheet&&CatSheet()}
       {showSignupComplete&&SignupCompleteView()}

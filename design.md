@@ -391,3 +391,12 @@ Screens는 홈·캘린더·기록 채팅·건강카드·프로필 및 공통 안
 - **내 진료 기록 과별 그룹**: 건강카드의 `내 진료 기록`을 날짜 나열 대신 카테고리(진료과)별 그룹으로 묶는다. 그룹은 가장 최근 기록이 있는 순서, 그룹 안은 최신순이며 각 그룹에 색 점·카테고리명·`N건`을 표시한다. 기존 상위 5건 제한은 없앤다.
 - **캘린더 카테고리 순서**: `CategoryFilterBar` 신규 컴포넌트가 `categories`(catList) props를 받아 `전체` 다음에 받은 순서 그대로 렌더한다(내부 하드코딩 배열 없음, `data-category-filter-bar`·`data-category-tab`). `CatSheet`의 삭제·추가·순서 이동은 `updateCatList`로 상태 변경과 동시에 `localStorage['healstory.categories']`에 저장하고, 캘린더 필터와 캘린더 안 기록 색상도 `catColor()`로 catList 색을 따른다. 미채택 대안: `CAL_ROW1/CAL_ROW2` 고정 배열 접기는 코드에서 제거했다.
 - **온보딩·인증 화면 모바일 높이**: `globals.css`에 `--app-vh: 100vh` 폴백과 `@supports (height: 100dvh) { --app-vh: 100dvh }`를 정의하고 모든 `100vh`를 `var(--app-vh)`로 교체했다. `OnboardingView`는 `height:var(--app-vh)`·flex column·`minHeight:0` 루트 안에서 상단 콘텐츠(`flex:1; minHeight:0; overflowY:auto`)와 하단 CTA(`flexShrink:0; padding-bottom: calc(16px + env(safe-area-inset-bottom))`, `data-onboarding-next`)로 분리해 390×664에서도 `다음` 버튼이 항상 뷰포트 안에 들어온다. `StorageSelectView`도 같은 구조로 바꾸고, 스플래시의 절대 위치(top 868) 로딩 문구를 하단 고정·중앙 정렬 flex로 고쳤다.
+
+---
+
+## 건강카드 과별 기록 팝업 · 채팅 아이콘 통일 · 랜딩 임시 배포 · 2026-12-20
+
+- **내 진료 기록 과별 요약 행**: 건강카드의 `내 진료 기록` 카드에는 과(카테고리)별 요약 행만 둔다. 각 행은 색 점(10px, 카테고리 색) · 과 이름(16px/24 600) · `N건`(14px/20 500) · `chevron_right`로 구성된 48px 이상 터치 버튼(`data-record-group`)이며 가장 최근 기록이 있는 과 순서로 정렬한다. 개별 기록은 건강카드 카드에 펼치지 않는다.
+- **과별 기록 팝업(연도·월별)**: 요약 행을 누르면 하단 시트(`data-record-sheet`, z-index 45, 스크림·닫기 버튼·Escape로 닫힘)가 열리고, 그 과의 기록만 최신순으로 `YYYY년 M월` 그룹(`data-record-month-group`)으로 묶어 보여준다. 날짜가 없는 기록은 마지막 `날짜 미확인` 그룹에 둔다. 개별 기록 행(`data-record-item`)을 누르면 기존 `DetailOverlay`(z-index 50)가 위에 열리고, 뒤로가기 시 팝업이 그대로 남아 있다.
+- **채팅 입력창 우측 아이콘 통일**: `ChatComposerFilled`·`ChatComposerEmpty` 모두 우측을 음성 입력(`mic`) + 보내기(`arrow_upward`) 두 아이콘으로 통일했다. 중복 `음성 대화`(`graphic_eq`) 버튼을 제거했다. 보내기는 텍스트나 첨부가 있을 때 `color/primary`로 활성화되고 없으면 `color/disabled-container`/`color/on-disabled`로 비활성화된다(`aria-label="전송"`, `data-can-send`).
+- **독립 랜딩페이지 임시 배포**: `projects/healstory-landing`의 정적 파일을 `landing/`로 복사해 빌드 시 `dist/landing.html`과 `dist/landing/*`(`styles.css`·`script.js`·`favicon.svg`·`og-image.png`)로 출력한다. 자산 경로를 `/landing/...`로 맞추고 `og:image`·`twitter:image`를 절대 URL로 바꿨다. 루트 `/` 앱(`dist/index.html`)과 `app.js` 등은 그대로 둔다.
