@@ -260,6 +260,10 @@ const examResult = {
     reply(examResult),
   );
   assert.equal(r10b.status, 413);
+  // 첨부도 없고 텍스트도 비어 있으면 400 (빈 입력으로 Gemini 호출 금지)
+  const r10c = await call({messages: [{role: 'user', content: '   '}], mode: 'record'}, reply(examResult));
+  assert.equal(r10c.status, 400, '빈 메시지 + 첨부 없음 → 400');
+  assert.equal(r10c.captured.length, 0, '400이면 Gemini 호출 없음');
 
   console.log('PASS: /api/chat — 사진·PDF attachments inline_data 조립(마지막 user 메시지), 텍스트 없이 첨부만 보낸 경우 기본 문구, 허용 MIME 6종·400·413 방어, SYSTEM/PAST_SYSTEM 첨부 판독 규칙');
 })().catch(e => {console.error(e); process.exit(1);});

@@ -176,6 +176,11 @@ export default async function handler(req, res) {
       return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
     }
   }
+  // 첨부도 없고 사용자 텍스트도 비어 있으면 빈 입력으로 Gemini를 부르지 않는다.
+  const hasUserText = messages.some(m => m && m.role !== 'assistant' && typeof m.content === 'string' && m.content.trim());
+  if (!attachments.length && !hasUserText) {
+    return res.status(400).json({ error: 'messages required' });
+  }
   if (context !== undefined && context !== null) {
     let contextSize = 0;
     try { contextSize = JSON.stringify(context).length; } catch { return res.status(400).json({ error: 'invalid context' }); }
