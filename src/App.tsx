@@ -2123,10 +2123,10 @@ export default function App(){
     for(const r of sorted){const label=recordMonthLabel(r.date);if(!monthMap.has(label))monthMap.set(label,[]);monthMap.get(label)!.push(r);}
     const monthGroups=[...monthMap.entries()];
     return(
-      <div data-record-sheet-root style={{position:'fixed',inset:0,zIndex:45}}>
+      <div data-record-sheet-root style={{position:'fixed',inset:0,zIndex:45,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
         <div data-record-sheet-scrim onClick={()=>setRecordCatOpen(null)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
         <div data-record-sheet={cat} role="dialog" aria-modal="true" aria-label={`${cat} 진료 기록`}
-          style={{position:'absolute',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,maxHeight:'82vh',
+          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'82vh',
             backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
             boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
           <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
@@ -2370,10 +2370,10 @@ export default function App(){
         .finally(()=>setHcSaving(false));
     };
     return(
-      <div data-specialty-sheet-root style={{position:'fixed',inset:0,zIndex:55}}>
+      <div data-specialty-sheet-root style={{position:'fixed',inset:0,zIndex:55,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
         <div data-specialty-scrim onClick={()=>setSpecialtyOpen(false)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
         <div data-specialty-sheet role="dialog" aria-modal="true" aria-label="과별 건강카드 편집"
-          style={{position:'absolute',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,maxHeight:'88vh',
+          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'88vh',
             backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
             boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
           <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
@@ -4321,13 +4321,15 @@ export default function App(){
       setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');
       setShowAddCat(false);
     };
-    const sheetBase:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:430,backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
+    const sheetBase:React.CSSProperties={position:'relative',width:'100%',maxWidth:430,boxSizing:'border-box',backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
     return(
       <>
         <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'rgba(0,0,0,0.4)'}} onClick={closeCatSheet}/>
+        {/* 중앙 flex 정렬 레이어: 셸과 같은 기준으로 좌우를 맞추고, 시트 바깥 클릭은 스크림으로 통과시킨다. */}
+        <div style={{position:'fixed',inset:0,zIndex:51,display:'flex',justifyContent:'center',alignItems:'flex-end',pointerEvents:'none'}}>
         {/* Main sheet */}
         {!showAddCat&&(
-          <div style={{...sheetBase,zIndex:51}} data-cat-sheet>
+          <div style={{...sheetBase,pointerEvents:'auto'}} data-cat-sheet>
             <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0'}}>
               <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
             </div>
@@ -4384,7 +4386,7 @@ export default function App(){
         )}
         {/* Add category modal */}
         {showAddCat&&(
-          <div style={{...sheetBase,zIndex:52}}>
+          <div style={{...sheetBase,zIndex:52,pointerEvents:'auto'}}>
             <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0'}}>
               <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
             </div>
@@ -4425,6 +4427,7 @@ export default function App(){
             </div>
           </div>
         )}
+        </div>
       </>
     );
   };

@@ -303,6 +303,16 @@ async function openCalendar() {
   const sheet = document.querySelector('[data-record-sheet="여성 건강"]');
   assert.ok(sheet, '여성 건강 과별 기록 팝업 열림');
   assert.equal(sheet.getAttribute('role'), 'dialog');
+  // 좌우 꽉 찬 반응형 바텀시트: 루트 flex 중앙 정렬 + 본체 relative width 100% / maxWidth 390 / border-box
+  const recRoot = document.querySelector('[data-record-sheet-root]');
+  assert.equal(recRoot.style.display, 'flex', '기록 팝업 루트 flex 중앙 정렬');
+  assert.equal(recRoot.style.justifyContent, 'center', '기록 팝업 루트 가로 중앙');
+  assert.equal(recRoot.style.alignItems, 'flex-end', '기록 팝업 루트 하단 정렬');
+  assert.equal(sheet.style.position, 'relative', '기록 팝업 본체는 flex 아이템');
+  assert.equal(sheet.style.width, '100%');
+  assert.equal(sheet.style.maxWidth, '390px', '앱 셸과 같은 390px 최대 폭');
+  assert.equal(sheet.style.boxSizing, 'border-box', '패딩 포함 좌우 폭 일치');
+  assert.doesNotMatch(sheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
   assert.equal(document.querySelector('[data-record-sheet-count]').textContent.trim(), '4건', '팝업 총 건수');
   const monthGroups = [...sheet.querySelectorAll('[data-record-month-group]')];
   assert.deepEqual(monthGroups.map(g => g.getAttribute('data-record-month-group')), ['2026년 12월', '2026년 11월', '날짜 미확인'], '연도·월별 그룹 최신순 + 날짜 미확인 마지막');

@@ -220,6 +220,15 @@ async function tap(el) {
   await tap(byText('+ 과별 카드 추가·편집'));
   assert.ok(document.querySelector('[data-specialty-sheet]'), '과별 건강카드 시트 열림');
   assert.equal(document.querySelector('[data-specialty-sheet]').getAttribute('role'), 'dialog');
+  const specRoot = document.querySelector('[data-specialty-sheet-root]');
+  const specSheet = document.querySelector('[data-specialty-sheet]');
+  assert.equal(specRoot.style.display, 'flex', '과별 카드 시트 루트 flex 중앙 정렬');
+  assert.equal(specRoot.style.justifyContent, 'center');
+  assert.equal(specRoot.style.alignItems, 'flex-end');
+  assert.equal(specSheet.style.position, 'relative', '과별 카드 시트 본체는 flex 아이템');
+  assert.equal(specSheet.style.maxWidth, '390px');
+  assert.equal(specSheet.style.boxSizing, 'border-box');
+  assert.doesNotMatch(specSheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
   assert.ok(document.querySelector('[data-specialty-option="여성 건강"]'), '여성 건강 과 선택 칩');
   assert.ok(document.querySelector('[data-specialty-option="치과·교정"]'), '치과·교정 과 선택 칩');
   await tap(document.querySelector('[data-specialty-option="여성 건강"]'));

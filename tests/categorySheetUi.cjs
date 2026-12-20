@@ -162,7 +162,16 @@ async function openCalendar() {
 }
 async function openSheet() {
   await tap(byLabel('카테고리 관리'));
-  assert.ok(document.querySelector('[data-cat-sheet]'), '카테고리 관리 바텀시트 열림');
+  const catSheet = document.querySelector('[data-cat-sheet]');
+  assert.ok(catSheet, '카테고리 관리 바텀시트 열림');
+  assert.equal(catSheet.style.position, 'relative', '카테고리 시트는 flex 아이템(relative)');
+  assert.equal(catSheet.style.maxWidth, '430px', '카테고리 시트 430px 예외 유지');
+  assert.equal(catSheet.style.boxSizing, 'border-box');
+  assert.doesNotMatch(catSheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
+  const catLayer = catSheet.parentElement;
+  assert.equal(catLayer.style.display, 'flex', '카테고리 시트 중앙 정렬 레이어');
+  assert.equal(catLayer.style.justifyContent, 'center');
+  assert.equal(catLayer.style.alignItems, 'flex-end');
   mockRowRects();
 }
 async function closeSheet() {
