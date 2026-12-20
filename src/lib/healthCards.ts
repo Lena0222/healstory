@@ -17,8 +17,15 @@ const empty: HealthCard = {medications: [], allergies: [], conditions: [], famil
 
 // 기기(게스트) 모드 영속화 키 — 기록(onrecord.entries.v1)과 같은 방식의 localStorage 저장
 export const LOCAL_HEALTH_CARD_KEY = 'healstory.health_card';
-// 로그인 모드에서도 가족력은 기기에 백업해 둔다(Supabase family_history 컬럼 추가 전에도 유실 방지)
+// 가족력 기기 백업 키 (P1-2)
+// - 게스트(기기 저장) 모드: 기존 키 'healstory.health_card.family_history' 그대로 사용
+// - 로그인 모드: 'healstory.health_card.family_history.<userId>' 로 사용자별 분리해
+//   같은 기기를 쓰는 다른 계정과 가족력이 섞이지 않게 한다.
 export const FAMILY_HISTORY_BACKUP_KEY = 'healstory.health_card.family_history';
+export function familyHistoryBackupKey(userId?: string | null): string {
+  const id = String(userId || '').trim();
+  return id ? `${FAMILY_HISTORY_BACKUP_KEY}.${id}` : FAMILY_HISTORY_BACKUP_KEY;
+}
 
 function isDeviceMode(): boolean {
   try {return typeof localStorage !== 'undefined' && localStorage.getItem('storage_mode') === 'device';} catch {return false;}
@@ -37,19 +44,19 @@ function normalize(card: (Partial<HealthCard> & {family_history?: unknown}) | nu
   };
 }
 
-export function loadFamilyHistoryBackup(): string[] {
+export function loadFamilyHistoryBackup(userId?: string | null): string[] {
   try {
     if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(FAMILY_HISTORY_BACKUP_KEY);
+    const raw = localStorage.getItem(familyHistoryBackupKey(userId));
     if (!raw) return [];
     return normalizeStringList(JSON.parse(raw));
   } catch {return [];}
 }
 
-export function saveFamilyHistoryBackup(list: string[]): void {
+export function saveFamilyHistoryBackup(list: string[], userId?: string | null): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(FAMILY_HISTORY_BACKUP_KEY, JSON.stringify(normalizeStringList(list)));
+    localStorage.setItem(familyHistoryBackupKey(userId), JSON.stringify(normalizeStringList(list)));
   } catch {/* 저장 실패(용량 초과 등)는 기록 저장을 막지 않는다 */}
 }
 
@@ -72,7 +79,7 @@ export async function fetchHealthCard(): Promise<HealthCard> {
   if (isDeviceMode()) return loadLocalHealthCard();
   const {data: {user}} = await supabase.auth.getUser();
   if (!user) return loadLocalHealthCard();
-  const backup = loadFamilyHistoryBackup();
+  const backup = loadFamilyHistoryBackup(user.id);
   const {data, error} = await supabase
     .from('health_cards')
     .select('medications,allergies,conditions,family_history')
@@ -103,11 +110,20 @@ export async function fetchHealthCard(): Promise<HealthCard> {
 
 export async function upsertHealthCard(card: HealthCard): Promise<void> {
   const normalized = normalize(card);
-  // familyHistory는 컬럼 유무와 관계없이 기기에도 함께 백업한다.
-  saveFamilyHistoryBackup(normalized.familyHistory);
-  if (isDeviceMode()) {saveLocalHealthCard(normalized);return;}
+  if (isDeviceMode()) {
+    // 게스트(기기 저장) 모드: 게스트 키에 백업
+    saveFamilyHistoryBackup(normalized.familyHistory);
+    saveLocalHealthCard(normalized);
+    return;
+  }
   const {data: {user}} = await supabase.auth.getUser();
-  if (!user) {saveLocalHealthCard(normalized);return;}
+  if (!user) {
+    saveFamilyHistoryBackup(normalized.familyHistory);
+    saveLocalHealthCard(normalized);
+    return;
+  }
+  // familyHistory는 컬럼 유무와 관계없이 사용자별 키에 함께 백업한다.
+  saveFamilyHistoryBackup(normalized.familyHistory, user.id);
   const payload = {
     user_id:     user.id,
     medications: normalized.medications,

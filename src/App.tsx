@@ -7,15 +7,15 @@ import {TopAppBar,GNB,RecordFab,CategoryFilter,ListItem,Card,Badge,
 } from './components';
 import {supabase} from './lib/supabase';
 import type {Session} from '@supabase/supabase-js';
-import {planAuthInit,resolveSessionRestore,canSwitchToDeviceMode} from './lib/authInit';
+import {planAuthInit,resolveSessionRestore,canSwitchToDeviceMode,hasRecoveryParams} from './lib/authInit';
 import {fetchRecords,upsertRecord,deleteRecord,deleteAllRecords,loadLocal,saveLocal} from './lib/records';
-import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry} from './lib/healthCards';
+import {fetchHealthCard,upsertHealthCard,isEmptyCard,loadLocalHealthCard,ALLERGY_TYPES,formatAllergyEntry,parseAllergyEntry,LOCAL_HEALTH_CARD_KEY,FAMILY_HISTORY_BACKUP_KEY} from './lib/healthCards';
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
 import {parseNewMedications,formatMedicationEntry,parseMedicationEntry,isMedNameInCard,appendMedicationNote,MED_FREQ_LABEL} from './lib/medication';
 import type {MedSuggestion,MedFrequency} from './lib/medication';
-import {uploadPhoto} from './lib/storage';
+import {uploadPhoto,deletePhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
 import type {PolicyDocType} from './lib/policies';
 import {resolveUserProfile,saveProfile,profileFromUser,buildProfile,consentMetadata,
@@ -290,6 +290,10 @@ export default function App(){
   const [authConfirm,setAuthConfirm]=useState('');
   const [authError,setAuthError]=useState('');
   const [authBusy,setAuthBusy]=useState(false);
+  // 비밀번호 재설정 링크(type=recovery / PASSWORD_RECOVERY)로 진입한 전용 화면
+  const [resetPasswordMode,setResetPasswordMode]=useState(false);
+  // 로그인 화면 안내 문구(비밀번호 변경 완료 등)
+  const [authNotice,setAuthNotice]=useState('');
   const [signupDone,setSignupDone]=useState(false);
   const [otpInput,setOtpInput]=useState('');
   const [otpError,setOtpError]=useState('');
@@ -369,6 +373,18 @@ export default function App(){
   const [supportBody,setSupportBody]=useState('');
   const [supportAgreed,setSupportAgreed]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
+  const [supportFaqOpen,setSupportFaqOpen]=useState<number|null>(null);
+  const [supportError,setSupportError]=useState('');
+
+  // 게스트 → 계정 데이터 이관 확인 모달 (P0-4)
+  const [migrationPrompt,setMigrationPrompt]=useState<{records:number;hasCard:boolean}|null>(null);
+  const [migrationBusy,setMigrationBusy]=useState(false);
+  const migrationPromptedRef=useRef<Set<string>>(new Set());
+
+  // AI 호출 없는 직접(수동) 기록 입력 모달
+  const [manualOpen,setManualOpen]=useState(false);
+  const [manualError,setManualError]=useState('');
+  const [manualForm,setManualForm]=useState({title:'',date:'',dateUnknown:false,category:'일상·증상',hospital:'',cost:'',body:'',planned:false});
 
   // 비로그인 안내 배너 (최초 1회 닫기)
   const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
@@ -388,6 +404,7 @@ export default function App(){
     // 저장 모드(storage_mode)는 지우지 않는다. 로그인이 실제로 성공했을 때만 정리한다.
     setCameFromGuest(localStorage.getItem('storage_mode')==='device'||hasGuestRecords());
     setDeviceMode(false);
+    setAuthNotice('');
     setAuthFlow('login');
   };
   // 로그인 화면에서 기기 저장(게스트) 모드로 복귀 — 기존 기기 기록을 그대로 이어서 쓴다.
@@ -412,6 +429,7 @@ export default function App(){
     setSession(null);
     setDeviceMode(true);
     setCameFromGuest(false);
+    setAuthNotice('');
     setAuthFlow('login');
   };
 
@@ -522,6 +540,11 @@ export default function App(){
   useEffect(()=>{
     const hash=window.location.hash||'';
     const search=window.location.search||'';
+    // 비밀번호 재설정 링크(type=recovery)로 돌아오면 전용 '새 비밀번호 설정' 화면으로 진입한다(P0-3).
+    if(hasRecoveryParams(hash,search)){
+      setResetPasswordMode(true);
+      setAuthError('');setAuthPassword('');setAuthConfirm('');
+    }
     const plan=planAuthInit({storageMode:localStorage.getItem('storage_mode'),hash,search});
     // OAuth 콜백 파라미터가 있으면 기기 저장 모드 표시를 무시하고 정리한다.
     if(plan.clearStorageMode)localStorage.removeItem('storage_mode');
@@ -530,6 +553,11 @@ export default function App(){
 
     // onAuthStateChange 구독은 기기 저장 모드에서도 절대 건너뛰지 않고 항상 등록한다.
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
+      // Supabase가 비밀번호 재설정 링크 세션을 확인하면 PASSWORD_RECOVERY 이벤트를 보낸다.
+      if(event==='PASSWORD_RECOVERY'){
+        setResetPasswordMode(true);
+        setAuthError('');setAuthPassword('');setAuthConfirm('');
+      }
       if(s?.user){
         // 로그인 성공·세션 복구 시점에만 기기 모드 표시를 정리한다(그 전에는 게스트 기록 접근을 유지).
         if(localStorage.getItem('storage_mode')==='device')localStorage.removeItem('storage_mode');
@@ -605,6 +633,11 @@ export default function App(){
   // Save · 클라우드 저장 여부 — 세션이 있고 기기 저장 모드가 아닐 때만 서버에 저장한다.
   const isCloud=!!session&&!deviceMode;
   const authResolved=session!==undefined;
+  // AI 국외이전 동의(P0-1·P0-6) — 로그인 사용자가 동의하지 않았으면 AI 정리·음성·건강카드 AI 대화를 막는다.
+  const AI_CONSENT_MESSAGE='AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 또는 직접 입력을 이용해 주세요';
+  // profiles 행·약관 정보가 없는 레거시 계정(기존 구글 회원)은 서버와 같은 기준으로 차단하지 않는다.
+  const isLegacyProfileUser=!!session?.user&&isGoogleUser(session.user)&&!!profile&&!profile.terms_agreed_at&&!profile.username;
+  const aiConsentBlocked=!!session?.user&&profile!==null&&profile.ai_transfer_agreed===false&&!isLegacyProfileUser;
 
   // Load — 로그인 세션이 잡히고 기기 모드가 해제되면(isCloud 로 바뀌면) 서버 기록을 다시 불러온다.
   useEffect(()=>{
@@ -636,6 +669,62 @@ export default function App(){
     fetchHealthCard().then(card=>{if(cancelled)return;setHealthCard(card);setHcLoaded(true);}).catch(()=>{if(!cancelled)setHcLoaded(true);});
     return()=>{cancelled=true;};
   },[authResolved,isCloud,session?.user?.id]);
+
+  // ── 게스트 → 계정 데이터 이관 (P0-4) ──────────────────────────
+  // 기기에 남아 있는 게스트 기록(onrecord.entries.v1)과 게스트 건강카드(healstory.health_card)를
+  // 로그인(클라우드) 진입 시 한 번 물어보고, 사용자가 옮기기를 누르면 서버에 저장한다.
+  const readGuestData=()=>{
+    const guestRecs=loadLocal();
+    const guestCard=loadLocalHealthCard();
+    return {guestRecs,guestCard,hasCard:!isEmptyCard(guestCard)};
+  };
+  useEffect(()=>{
+    if(!isCloud) return;
+    const uid=session?.user?.id;
+    if(!uid) return;
+    if(migrationPromptedRef.current.has(uid)) return;
+    const {guestRecs,hasCard}=readGuestData();
+    if(guestRecs.length===0&&!hasCard) return;
+    migrationPromptedRef.current.add(uid);
+    setMigrationPrompt({records:guestRecs.length,hasCard});
+  },[isCloud,session?.user?.id]);
+
+  const migrateGuestData=async():Promise<boolean>=>{
+    const user=session?.user;
+    if(!isCloud||!user){
+      setMigrationPrompt(null);
+      setSnackbar('로그인하면 기기 기록을 계정으로 옮길 수 있어요.');
+      return false;
+    }
+    const {guestRecs,guestCard,hasCard}=readGuestData();
+    if(guestRecs.length===0&&!hasCard){
+      setMigrationPrompt(null);
+      setSnackbar('옮길 기기 기록이 없어요');
+      return false;
+    }
+    setMigrationBusy(true);
+    try{
+      for(const r of guestRecs){await upsertRecord(r,user.id);}
+      if(hasCard){await upsertHealthCard(guestCard);}
+      // 서버 저장이 모두 성공한 뒤에만 게스트 로컬 데이터를 정리한다. 실패하면 로컬은 그대로 둔다.
+      try{localStorage.removeItem(key);}catch{}
+      try{localStorage.removeItem(LOCAL_HEALTH_CARD_KEY);}catch{}
+      try{localStorage.removeItem(FAMILY_HISTORY_BACKUP_KEY);}catch{}
+      try{const rows=await fetchRecords();setRecords(rows);}catch{}
+      if(hasCard){
+        try{const card=await fetchHealthCard();setHealthCard(card);setHcLoaded(true);}catch{}
+      }
+      setMigrationPrompt(null);
+      setSnackbar('기기 기록을 계정으로 옮겼어요.');
+      return true;
+    }catch{
+      setMigrationPrompt(null);
+      setSnackbar('기기 기록을 옮기지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return false;
+    }finally{
+      setMigrationBusy(false);
+    }
+  };
 
   // 홈 FAB 힌트 — 기록이 하나도 없는 첫 접속(로컬 키 없음)에만 3.2초 보여주고 0.6초 페이드아웃 뒤 제거.
   // 표시가 시작되면 키를 기록하므로 새로고침·재방문·탭 전환에서는 다시 뜨지 않는다.
@@ -697,18 +786,23 @@ export default function App(){
   };
 
   const deleteRec=(id:string)=>{
+    const target=records.find(r=>r.id===id);
     const updated=records.filter(r=>r.id!==id);
     setRecords(updated);
     if(isCloud){
       deleteRecord(id).catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
+      // P1-9: 클라우드 첨부 사진도 함께 삭제
+      for(const p of (target?.photos||[])){void deletePhoto(p.path||p.url).catch(()=>{});}
     } else {
       saveLocal(updated);
     }
   };
 
   const deleteAll=()=>{
+    const targets=records;
     setRecords([]);setDeleteDialog(false);setDataManagementOpen(false);
     if(isCloud){
+      for(const r of targets){for(const p of (r.photos||[])){void deletePhoto(p.path||p.url).catch(()=>{});}}
       deleteAllRecords().catch(()=>setSnackbar('삭제 중 오류가 생겼어요.'));
     } else {
       localStorage.removeItem(key);
@@ -804,10 +898,62 @@ export default function App(){
 
   const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);};
 
+  // ── AI 없는 직접(수동) 기록 입력 (P0-1) ────────────────────────
+  // AI 국외이전에 동의하지 않아도 '직접 입력하기'로 제목·날짜(미확인 허용)·카테고리·병원·비용·내용을
+  // 직접 적어 saveRecord로 저장할 수 있다.
+  const openManual=()=>{
+    cancelMic();
+    setChatOpen(false);setExamContext(null);
+    setManualError('');
+    setManualForm({
+      title:'',
+      date:homeDate||today,
+      dateUnknown:false,
+      category:catList.find(c=>c.name==='일상·증상')?.name||catList[0]?.name||'일상·증상',
+      hospital:'',cost:'',body:'',planned:false,
+    });
+    setManualOpen(true);
+  };
+  const closeManual=()=>{setManualOpen(false);setManualError('');};
+  const saveManual=()=>{
+    const title=manualForm.title.trim();
+    if(!title){setManualError('제목을 입력해 주세요.');return;}
+    const date=manualForm.dateUnknown?'':manualForm.date;
+    const category=(catList.some(c=>c.name===manualForm.category)?manualForm.category:catList[0]?.name||'일상·증상') as Category;
+    const item:RecordItem={
+      id:crypto.randomUUID(),
+      title,
+      date,
+      dateNote:manualForm.dateUnknown?'날짜 미확인':'',
+      category,
+      hospital:manualForm.hospital.trim(),
+      body:manualForm.body.trim(),
+      original:'',
+      cost:costValue(manualForm.cost),
+      planned:!!manualForm.planned,
+      photos:[],
+    };
+    if(saveRecord(item)){
+      setManualOpen(false);setManualError('');
+      setSnackbar('기록을 저장했어요!');
+      if(date){
+        setHomeDate(date);setCalDate(date);
+        const[y,m,dayNum]=date.split('-').map(Number);
+        if(y&&m&&dayNum){
+          setMonth(new Date(y,m-1,1));
+          const targetSun=new Date(y,m-1,dayNum);targetSun.setDate(targetSun.getDate()-targetSun.getDay());
+          const curSun=new Date(today+'T12:00:00');curSun.setDate(curSun.getDate()-curSun.getDay());
+          setWeekOffset(Math.round((targetSun.getTime()-curSun.getTime())/(7*86400000)));
+        }
+      }
+    }
+  };
+
   // 건강카드 모드 전송 — 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문을 한 번 거친다.
   const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[]})=>{
     const trimmed=text.trim();
     if(!trimmed||chatBusy) return;
+    if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
     const userMsg:ChatMessage={role:'user',content:trimmed};
     const nextMessages=[...(opts?.retryMessages??chatMessages),userMsg];
     setChatMessages(nextMessages);
@@ -831,12 +977,13 @@ export default function App(){
     }finally{
       setChatBusy(false);
     }
-  },[chatBusy,chatMessages,hcPartial]);
+  },[chatBusy,chatMessages,hcPartial,aiConsentBlocked]);
 
   // Send message → Gemini
   const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
     const effectiveMode=modeOverride||chatMode;
     if(!text.trim()||chatBusy)return;
+    if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
     const userMsg:ChatMessage={role:'user',content:text.trim()};
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
@@ -980,7 +1127,7 @@ export default function App(){
     }finally{
       setChatBusy(false);
     }
-  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext]);
+  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext,aiConsentBlocked]);
 
   // Confirm save
   const handleConfirm=()=>{
@@ -1023,8 +1170,8 @@ export default function App(){
       if(!okType||f.size>5000000){setSnackbar('PDF·JPG·JPEG·PNG·WebP, 5MB 이하 파일만 첨부할 수 있어요.');continue;}
       if(isCloud){
         try{
-          const url=await uploadPhoto(f,tempId);
-          loaded.push({name:f.name,url});
+          const uploaded=await uploadPhoto(f,tempId);
+          loaded.push({name:f.name,url:uploaded.url,path:uploaded.path});
         }catch(e:any){setSnackbar('사진 업로드 실패: '+(e.message||'오류'));}
       }else{
         const url=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(f);});
@@ -1068,6 +1215,7 @@ export default function App(){
   };
   const handleMic=async()=>{
     if(isTranscribing)return;
+    if(aiConsentBlocked){setSnackbar(AI_CONSENT_MESSAGE);return;}
     if(isListening){
       const rec=mediaRecorderRef.current;
       if(rec){
@@ -1284,6 +1432,18 @@ export default function App(){
               onClick={()=>openChat(homeDate)}
             />
           )}
+        </div>
+
+        {/* 직접 입력하기 — AI 호출 없이 수동으로 기록 추가 (P0-1) */}
+        <div style={{paddingLeft:16,paddingRight:16,paddingTop:8,display:'flex',justifyContent:'flex-end'}}>
+          <button data-manual-entry="" aria-label="직접 입력하기" onClick={openManual}
+            style={{display:'inline-flex',alignItems:'center',gap:6,minHeight:40,padding:'0 14px',
+              backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',
+              borderRadius:9999,fontSize:14,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
+              fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+            {sym('edit_note',18,'var(--color-primary)')}
+            직접 입력하기
+          </button>
         </div>
 
         {/* 당일 예정 검사 결과 기록하기 — 오늘을 선택했고 당일 검사·검진 예정 기록이 있을 때만 */}
@@ -1884,7 +2044,12 @@ export default function App(){
           {/* 기록 관리 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
           <div style={{marginBottom:24}}>
-            <PRow title="기기 기록 옮기기" onClick={()=>{}}/>
+            <PRow title="기기 기록 옮기기" onClick={()=>{
+              const {guestRecs,hasCard}=readGuestData();
+              if(guestRecs.length===0&&!hasCard){setSnackbar('옮길 기기 기록이 없어요');return;}
+              if(!isCloud){setSnackbar('로그인하면 기기 기록을 계정으로 옮길 수 있어요.');goToLogin();return;}
+              void migrateGuestData();
+            }}/>
             <PRow title="내 데이터 관리" onClick={()=>setDataManagementOpen(true)}/>
           </div>
 
@@ -1912,9 +2077,17 @@ export default function App(){
               <PRow title="회원탈퇴" danger onClick={async()=>{
                 const ok=window.confirm('탈퇴하면 계정과 클라우드에 저장된 모든 기록이 삭제돼요. 정말 탈퇴하시겠어요?');
                 if(!ok)return;
+                // delete_user RPC 실패 시에는 로그아웃·초기화 없이 즉시 중단하고 오류를 안내한다(P0-2).
                 const {error}=await supabase.rpc('delete_user');
-                if(error) await supabase.auth.signOut();
+                if(error){setSnackbar('회원탈퇴에 실패했어요. 잠시 후 다시 시도해 주세요.');return;}
+                await supabase.auth.signOut();
+                setSession(null);
+                setDeviceMode(false);
+                setProfile(null);
+                setProfileComplete(false);
                 localStorage.clear();
+                setCameFromGuest(false);setAuthNotice('');setRecords([]);
+                setHealthCard({medications:[],allergies:[],conditions:[],familyHistory:[]});
                 setAuthFlow('onboarding');
               }}/>
             </div>
@@ -2012,11 +2185,43 @@ export default function App(){
   );
 
   // ── Support (고객센터) Screen ───────────────────────────────
-  const FAQ_ITEMS=['로그인 · 이메일 인증','기기 저장과 클라우드 저장','기존 기록을 계정으로 옮기기','계정 · 기록 삭제'];
+  const SUPPORT_EMAIL='jgim53722@gmail.com';
+  const FAQ_ITEMS=[
+    {q:'로그인 · 이메일 인증',a:'가입한 이메일로 6자리 인증 코드를 보내드려요. 코드는 10분 안에 입력해 주세요. 메일이 보이지 않으면 스팸함을 확인하고, 코드가 만료됐다면 인증 코드 다시 받기를 눌러 주세요.'},
+    {q:'기기 저장과 클라우드 저장',a:'기기 저장은 계정 없이 이 브라우저에만 기록을 보관해요. 클라우드 저장은 로그인 후 서버에 보관해 폰과 PC에서 같은 기록을 볼 수 있어요. 저장 방식은 MY 화면에서 확인할 수 있어요.'},
+    {q:'기존 기록을 계정으로 옮기기',a:'로그인하면 기기에 저장된 기록과 건강카드를 계정으로 옮길지 한 번 물어봐요. MY > 기기 기록 옮기기에서도 언제든 다시 옮길 수 있어요.'},
+    {q:'계정 · 기록 삭제',a:'기록 한 건은 기록 상세의 메뉴에서 삭제할 수 있어요. 모든 기록은 MY > 내 데이터 관리에서 지울 수 있고, 계정과 클라우드 기록은 MY > 회원탈퇴로 모두 삭제할 수 있어요.'},
+  ];
   const SUPPORT_TYPES=['계정 · 저장 · 앱 사용','로그인 · 이메일 인증','기록 관련 오류','기타 문의'];
 
   const SupportScreen=()=>{
-    const closeSupport=()=>{setSupportOpen(false);setSupportStep('main');setSupportEmail('');setSupportBody('');setSupportAgreed(false);setSupportBusy(false);};
+    const closeSupport=()=>{setSupportOpen(false);setSupportStep('main');setSupportEmail('');setSupportBody('');setSupportAgreed(false);setSupportBusy(false);setSupportFaqOpen(null);setSupportError('');};
+    // P0-5: POST /api/support 로 실제 접수(DB 저장 + 운영자 메일 알림). 2xx일 때만 완료 화면으로 넘어간다.
+    const submitSupport=async()=>{
+      setSupportError('');
+      const email=supportEmail.trim();
+      const content=supportBody.trim();
+      const eErr=validateEmail(email); if(eErr){setSupportError(eErr);return;}
+      if(!content){setSupportError('문의 내용을 입력해 주세요.');return;}
+      setSupportBusy(true);
+      try{
+        const headers:Record<string,string>={'Content-Type':'application/json'};
+        const token=session?.access_token;
+        if(token)headers.Authorization=`Bearer ${token}`;
+        const res=await fetch('/api/support',{method:'POST',headers,body:JSON.stringify({email,title:supportType,body:content})});
+        if(!res.ok){
+          let msg='';
+          try{const d=await res.json();msg=typeof d?.error==='string'?d.error:'';}catch{}
+          setSupportError(msg||'문의를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        setSupportStep('done');
+      }catch{
+        setSupportError('문의를 보내지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+      }finally{
+        setSupportBusy(false);
+      }
+    };
     if(supportStep==='done') return(
       <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="문의가 접수됐어요" onNavigate={closeSupport} hideAction/>
@@ -2068,6 +2273,7 @@ export default function App(){
           </div>
           {/* 경고 */}
           <div style={{fontSize:13,color:'var(--color-error)',fontWeight:500,lineHeight:'20px'}}>건강 기록이나 진료 자료는 입력하지 마세요.</div>
+          {supportError&&<div role="alert" data-support-error="" style={{fontSize:13,color:'var(--color-error)',fontWeight:500,lineHeight:'20px'}}>{supportError}</div>}
           {/* 동의 */}
           <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',padding:'12px 0'}}>
             <div onClick={()=>setSupportAgreed(a=>!a)}
@@ -2080,7 +2286,7 @@ export default function App(){
         {/* 보내기 버튼 */}
         <div style={{padding:'0 16px 32px'}}>
           <button disabled={!supportEmail||!supportBody||!supportAgreed||supportBusy}
-            onClick={async()=>{setSupportBusy(true);await new Promise(r=>setTimeout(r,800));setSupportBusy(false);setSupportStep('done');}}
+            onClick={()=>{void submitSupport();}}
             style={{width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:(!supportEmail||!supportBody||!supportAgreed||supportBusy)?0.45:1,transition:'opacity .15s'}}>
             {supportBusy?'전송 중…':'문의 보내기'}
           </button>
@@ -2093,16 +2299,24 @@ export default function App(){
         <TopAppBar type="Back" title="고객센터" onNavigate={closeSupport} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:24}}>
           <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>계정과 저장 방식에 대해 안내해 드려요.</div>
-          {/* FAQ */}
+          {/* 운영자 문의 이메일 */}
+          <div data-support-email="" style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',padding:'16px 20px',display:'flex',flexDirection:'column',gap:4}}>
+            <div style={{fontSize:13,color:'var(--color-on-surface-variant)',lineHeight:'18px'}}>운영자 문의 이메일</div>
+            <a href={`mailto:${SUPPORT_EMAIL}`} style={{fontSize:16,fontWeight:600,color:'var(--color-primary)',textDecoration:'none'}}>{SUPPORT_EMAIL}</a>
+          </div>
+          {/* FAQ (클릭하면 답변이 펼쳐지는 아코디언) */}
           <div style={{display:'flex',flexDirection:'column',gap:12}}>
             <div style={{fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>자주 묻는 질문</div>
             <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',overflow:'hidden'}}>
-              {FAQ_ITEMS.map((item,i)=>(
-                <div key={item}>
+              {FAQ_ITEMS.map((item,i)=>{
+                const open=supportFaqOpen===i;
+                return(
+                <div key={item.q}>
                   {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
-                  <ListItem title={item} trailing="Arrow"/>
+                  <ListItem title={item.q} trailing="Arrow" onClick={()=>setSupportFaqOpen(prev=>prev===i?null:i)} aria-expanded={open}/>
+                  {open&&<div data-faq-answer={i} style={{padding:'0 16px 16px',fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{item.a}</div>}
                 </div>
-              ))}
+              )})}
             </div>
           </div>
           {/* 직접 문의 */}
@@ -2110,7 +2324,7 @@ export default function App(){
             <div style={{fontSize:18,fontWeight:700,color:'var(--color-on-surface)'}}>직접 문의하기</div>
             <div style={{backgroundColor:'var(--color-elevated-surface)',borderRadius:'var(--radius-lg)',padding:20,display:'flex',flexDirection:'column',gap:12}}>
               <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>답변 받을 이메일과 문의 내용을 남겨 주세요.</div>
-              <button onClick={()=>setSupportStep('form')}
+              <button onClick={()=>{setSupportError('');setSupportStep('form');}}
                 style={{height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
                 문의 작성
               </button>
@@ -2180,6 +2394,16 @@ export default function App(){
               </button>
             ))}
           </>}
+
+          {/* 직접 입력하기 — AI 호출 없이 수동 기록 작성 (record/past 모드) */}
+          {chatMode!=='healthcard'&&(
+            <button data-manual-entry-chat="" aria-label="직접 입력하기" onClick={openManual}
+              style={{alignSelf:'center',minHeight:40,padding:'0 12px',background:'none',border:'none',
+                color:'var(--color-on-surface-variant)',fontSize:14,fontWeight:500,cursor:'pointer',
+                fontFamily:'inherit',textDecoration:'underline',textUnderlineOffset:3,WebkitTapHighlightColor:'transparent'}}>
+              AI 없이 직접 입력하기
+            </button>
+          )}
 
           {/* 대화 메시지 목록 */}
           {chatMessages.map((msg,i)=>(
@@ -2615,6 +2839,54 @@ export default function App(){
     );
   };
 
+  // ── 직접 입력(수동 기록) Overlay (P0-1) ─────────────────────
+  const ManualInputOverlay=()=>{
+    const fieldStyle:React.CSSProperties={width:'100%',boxSizing:'border-box' as const,backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-md)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',fontFamily:'inherit',outline:'none'};
+    return(
+      <div style={{position:'fixed',inset:0,zIndex:55,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="직접 입력하기" onNavigate={closeManual} hideAction/>
+        <div style={{flex:1,overflowY:'auto',padding:'16px 16px 24px',display:'flex',flexDirection:'column',gap:16}}>
+          <div style={{fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)'}}>AI 없이 직접 적어서 저장해요. 제목만 있으면 날짜를 몰라도 저장할 수 있어요.</div>
+          <RecordEditField data-manual-field="title" label="제목" value={manualForm.title} placeholder="예: 두통 진료" onChange={v=>{setManualForm(f=>({...f,title:v}));setManualError('');}}/>
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <RecordEditField data-manual-field="date" label="날짜" type="date" value={manualForm.date} onChange={v=>setManualForm(f=>({...f,date:v}))}/>
+            <button type="button" data-manual-date-unknown="" aria-pressed={manualForm.dateUnknown}
+              onClick={()=>setManualForm(f=>({...f,dateUnknown:!f.dateUnknown}))}
+              style={{display:'inline-flex',alignItems:'center',gap:8,minHeight:40,padding:'0 4px',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',fontSize:14,color:manualForm.dateUnknown?'var(--color-primary)':'var(--color-on-surface-variant)',alignSelf:'flex-start'}}>
+              <span style={{width:20,height:20,borderRadius:4,border:`2px solid ${manualForm.dateUnknown?'var(--color-primary)':'var(--color-outline)'}`,backgroundColor:manualForm.dateUnknown?'var(--color-primary)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                {manualForm.dateUnknown&&sym('check',14,'white')}
+              </span>
+              날짜 미확인 (날짜를 모르면 체크)
+            </button>
+          </div>
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
+            <select data-manual-category="" value={manualForm.category} onChange={e=>setManualForm(f=>({...f,category:e.target.value}))} style={{...fieldStyle,height:52,appearance:'none' as const}}>
+              {catList.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </div>
+          <RecordEditField data-manual-field="hospital" label="병원" value={manualForm.hospital} placeholder="미등록" onChange={v=>setManualForm(f=>({...f,hospital:v}))}/>
+          <RecordEditField data-manual-field="cost" label="비용" type="number" value={manualForm.cost} placeholder="원 단위" onChange={v=>setManualForm(f=>({...f,cost:v}))}/>
+          <RecordEditField data-manual-field="body" label="내용" multiline value={manualForm.body} placeholder="증상·진료 내용을 적어 주세요" onChange={v=>setManualForm(f=>({...f,body:v}))}/>
+          <button type="button" aria-pressed={manualForm.planned} onClick={()=>setManualForm(f=>({...f,planned:!f.planned}))}
+            style={{display:'inline-flex',alignItems:'center',gap:8,minHeight:40,padding:'0 4px',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',fontSize:14,color:manualForm.planned?'var(--color-primary)':'var(--color-on-surface-variant)',alignSelf:'flex-start'}}>
+            <span style={{width:20,height:20,borderRadius:4,border:`2px solid ${manualForm.planned?'var(--color-primary)':'var(--color-outline)'}`,backgroundColor:manualForm.planned?'var(--color-primary)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+              {manualForm.planned&&sym('check',14,'white')}
+            </span>
+            예정된 일정이에요
+          </button>
+          {manualError&&<div role="alert" data-manual-error="" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{manualError}</div>}
+        </div>
+        <div style={{padding:'12px 16px 24px',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+          <button data-manual-save="" onClick={saveManual}
+            style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+            저장하기
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   // ── Auth screens ───────────────────────────────────────────
   const authInput:React.CSSProperties={width:'100%',height:56,minHeight:56,flexShrink:0,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
   const authPrimaryBtn:React.CSSProperties={position:'absolute',left:16,width:358,height:48,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
@@ -2739,9 +3011,11 @@ export default function App(){
     );
   };
 
-  const LoginView=()=>(
+  const LoginView=()=>{
+    const noticeShift=authNotice?40:0;
+    return(
     <div style={{width:'100%',height:'100vh',maxHeight:'100vh',overflowY:'auto',backgroundColor:'var(--color-background)'}}>
-      <div style={{position:'relative',width:'100%',minHeight:660,flexShrink:0}}>
+      <div style={{position:'relative',width:'100%',minHeight:700,flexShrink:0}}>
       {/* 뒤로가기 — 기기 저장(게스트) 모드로 복귀 */}
       <button onClick={backToDeviceMode} aria-label="기기 저장 모드로 돌아가기"
         style={{position:'absolute',top:12,left:8,background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:6,color:'var(--color-on-surface-variant)',fontFamily:'inherit',fontSize:14,padding:'8px',zIndex:2}}>
@@ -2751,25 +3025,28 @@ export default function App(){
       {/* Title */}
       <div style={{position:'absolute',top:66,left:24,right:24,fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>이메일 로그인</div>
       <div style={{position:'absolute',top:108,left:24,right:24,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)'}}>이메일과 비밀번호로 로그인해요</div>
+      {authNotice&&(
+        <div data-auth-notice="" role="status" style={{position:'absolute',top:138,left:24,right:24,fontSize:13,lineHeight:'19px',fontWeight:500,color:'var(--color-primary)'}}>{authNotice}</div>
+      )}
       {/* Email input */}
-      <div style={{position:'absolute',top:172,left:24,right:24}}>
+      <div style={{position:'absolute',top:172+noticeShift,left:24,right:24}}>
         <FloatInput label="이메일" type="email" value={authEmail} onChange={v=>{setAuthEmail(v);setAuthError('');}} autoComplete="email"/>
       </div>
       {/* Password input */}
-      <div style={{position:'absolute',top:244,left:24,right:24}}>
+      <div style={{position:'absolute',top:244+noticeShift,left:24,right:24}}>
         <FloatInput label="비밀번호" type="password" value={authPassword} onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="current-password"/>
       </div>
       {/* Find password link */}
-      <div style={{position:'absolute',top:332,left:24,right:24,display:'flex',justifyContent:'center'}}>
+      <div style={{position:'absolute',top:332+noticeShift,left:24,right:24,display:'flex',justifyContent:'center'}}>
         <button style={{background:'none',border:'none',color:'#909090',fontSize:13,cursor:'pointer',fontFamily:'inherit',padding:'4px 0'}}
-          onClick={()=>{setAuthError('');setAuthEmail('');setForgotTab('id');setForgotResult(null);setAuthFlow('forgot');}}>
+          onClick={()=>{setAuthError('');setAuthNotice('');setAuthEmail('');setForgotTab('id');setForgotResult(null);setAuthFlow('forgot');}}>
           아이디 찾기 · 비밀번호 찾기
         </button>
       </div>
       {/* Error */}
-      {authError&&<div style={{position:'absolute',top:364,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
+      {authError&&<div style={{position:'absolute',top:364+noticeShift,left:24,right:24,fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{authError}</div>}
       {/* 이메일로 로그인하기 */}
-      <button style={{...authPrimaryBtn,top:376,opacity:authBusy?0.6:1}} disabled={authBusy}
+      <button style={{...authPrimaryBtn,top:376+noticeShift,opacity:authBusy?0.6:1}} disabled={authBusy}
         onClick={async()=>{
           if(!authEmail||!authPassword){setAuthError('이메일과 비밀번호를 입력해주세요.');return;}
           setAuthBusy(true);setAuthError('');
@@ -2780,27 +3057,27 @@ export default function App(){
         {authBusy?'로그인 중…':'이메일로 로그인하기'}
       </button>
       {/* 또는 divider */}
-      <div style={{position:'absolute',top:440,left:24,right:24,display:'flex',alignItems:'center',gap:12}}>
+      <div style={{position:'absolute',top:440+noticeShift,left:24,right:24,display:'flex',alignItems:'center',gap:12}}>
         <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
         <span style={{fontSize:13,color:'var(--color-on-surface-muted)'}}>또는</span>
         <div style={{flex:1,height:1,backgroundColor:'var(--color-outline-variant)'}}/>
       </div>
       {/* Google로 계속하기 */}
-      <button style={{...authGhostBtn,top:480,display:'flex',alignItems:'center',justifyContent:'center',gap:10}}
-        onClick={()=>supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://health-record-app-three.vercel.app'}})}>
+      <button style={{...authGhostBtn,top:480+noticeShift,display:'flex',alignItems:'center',justifyContent:'center',gap:10}}
+        onClick={()=>supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}})}>
         <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/><path fill="none" d="M0 0h48v48H0z"/></svg>
         Google로 계속하기
       </button>
       {/* 회원가입 */}
-      <div style={{...authInlineRow,position:'absolute',top:548,left:0,right:0}}>
+      <div style={{...authInlineRow,position:'absolute',top:548+noticeShift,left:0,right:0}}>
         <span style={authInlineText}>계정이 없으신가요?</span>
         <button style={authInlineLinkBtn}
-          onClick={()=>{resetSignupForm();setAuthFlow('terms');}}>
+          onClick={()=>{resetSignupForm();setAuthNotice('');setAuthFlow('terms');}}>
           회원가입
         </button>
       </div>
       {/* 로그인 없이 기기 저장으로 계속 */}
-      <div style={{position:'absolute',top:596,left:24,right:24,display:'flex',justifyContent:'center'}}>
+      <div style={{position:'absolute',top:596+noticeShift,left:24,right:24,display:'flex',justifyContent:'center'}}>
         <button onClick={backToDeviceMode}
           style={{background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'8px 4px',textDecoration:'underline',textUnderlineOffset:3}}>
           로그인 없이 기기 저장으로 계속하기
@@ -2808,7 +3085,7 @@ export default function App(){
       </div>
       </div>
     </div>
-  );
+  );};
 
   const startResendCooldown=()=>{
     setResendCooldown(60);
@@ -2962,7 +3239,7 @@ export default function App(){
     const submitReset=async()=>{
       const eErr=validateEmail(authEmail); if(eErr){setAuthError(eErr);return;}
       setAuthBusy(true);setAuthError('');setForgotResult(null);
-      const {error}=await supabase.auth.resetPasswordForEmail(authEmail.trim(),{redirectTo:'https://health-record-app-three.vercel.app'});
+      const {error}=await supabase.auth.resetPasswordForEmail(authEmail.trim(),{redirectTo:window.location.origin});
       setAuthBusy(false);
       if(error)setAuthError(error.message);
       else setForgotResult({kind:'sent',message:`${authEmail.trim()}로 비밀번호 재설정 링크를 보냈어요.\n메일함을 확인해 주세요.`});
@@ -3010,6 +3287,47 @@ export default function App(){
           <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
             disabled={authBusy} onClick={forgotTab==='id'?submitFindId:submitReset}>
             {authBusy?'확인 중…':(forgotTab==='id'?'아이디 찾기':'재설정 링크 보내기')}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // P0-3: 비밀번호 재설정 링크로 들어온 사용자 전용 — 새 비밀번호 설정 화면
+  const ResetPasswordView=()=>{
+    const submitNewPassword=async()=>{
+      const pErr=validatePassword(authPassword,authConfirm); if(pErr){setAuthError(pErr);return;}
+      setAuthBusy(true);setAuthError('');
+      const {error}=await supabase.auth.updateUser({password:authPassword});
+      setAuthBusy(false);
+      if(error){
+        setAuthError(/should be different|same|weak|length|password/i.test(error.message)
+          ?'비밀번호를 변경하지 못했어요. 8자 이상의 다른 비밀번호로 다시 시도해 주세요.'
+          :'비밀번호를 변경하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      try{await supabase.auth.signOut();}catch{}
+      setResetPasswordMode(false);
+      setSession(null);
+      setAuthPassword('');setAuthConfirm('');
+      setAuthNotice('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요');
+      setAuthFlow('login');
+    };
+    return(
+      <div style={{display:'flex',flexDirection:'column',height:'100vh',maxHeight:'100vh',backgroundColor:'var(--color-background)'}}>
+        <div style={{padding:'12px 24px 0',flexShrink:0}}>
+          <div style={{fontSize:22,fontWeight:700,lineHeight:'32px',color:'var(--color-on-surface)',letterSpacing:-0.5}}>새 비밀번호 설정</div>
+          <div style={{fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',marginTop:4}}>새로 사용할 비밀번호를 입력해 주세요.</div>
+        </div>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'24px 24px 24px',display:'flex',flexDirection:'column',gap:14}}>
+          <FloatInput label="새 비밀번호" hint="새 비밀번호 (8자 이상)" type="password" value={authPassword} onChange={v=>{setAuthPassword(v);setAuthError('');}} autoComplete="new-password"/>
+          <FloatInput label="새 비밀번호 재입력" hint="새 비밀번호 재입력" type="password" value={authConfirm} onChange={v=>{setAuthConfirm(v);setAuthError('');}} autoComplete="new-password"/>
+          {authError&&<div role="alert" style={{fontSize:13,lineHeight:'18px',color:'var(--color-error)'}}>{authError}</div>}
+        </div>
+        <div style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+          <button style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:authBusy?0.6:1}}
+            disabled={authBusy} onClick={submitNewPassword}>
+            {authBusy?'변경 중…':'비밀번호 변경하기'}
           </button>
         </div>
       </div>
@@ -3493,6 +3811,15 @@ export default function App(){
       </div>
     );
   }
+  // 비밀번호 재설정 링크(type=recovery)로 진입 — 세션 유무와 관계없이 새 비밀번호 설정 화면을 먼저 보여준다.
+  if(resetPasswordMode){
+    return(
+      <div style={{...shell,position:'relative'}}>
+        {ResetPasswordView()}
+        {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
+      </div>
+    );
+  }
   if(!session&&!deviceMode){
     return(
       <div style={{...shell,position:'relative'}}>
@@ -3584,6 +3911,7 @@ export default function App(){
       {supportOpen&&SupportScreen()}
       {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
+      {manualOpen&&ManualInputOverlay()}
       {detail&&DetailOverlay()}
       {showCatSheet&&CatSheet()}
       {showSignupComplete&&SignupCompleteView()}
@@ -3605,6 +3933,24 @@ export default function App(){
         confirmLabel="모두 삭제"
         onCancel={()=>setDeleteDialog(false)}
         onConfirm={deleteAll}
+      />
+
+      {/* 게스트 → 계정 데이터 이관 확인 모달 (P0-4) */}
+      <Dialog
+        visible={!!migrationPrompt}
+        type="Confirm"
+        title="기기 기록을 계정으로 옮길까요?"
+        body={migrationPrompt
+          ?(migrationPrompt.records>0&&migrationPrompt.hasCard
+            ?`기기에 저장된 기록 ${migrationPrompt.records}건과 건강카드를 계정으로 옮길까요?`
+            :migrationPrompt.records>0
+              ?`기기에 저장된 기록 ${migrationPrompt.records}건을 계정으로 옮길까요?`
+              :'기기에 저장된 건강카드를 계정으로 옮길까요?')
+          :''}
+        confirmLabel="옮기기"
+        submitting={migrationBusy}
+        onCancel={()=>setMigrationPrompt(null)}
+        onConfirm={()=>{void migrateGuestData();}}
       />
 
       {/* 기록 1건 삭제 확인 */}

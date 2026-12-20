@@ -1,3 +1,18 @@
+import apiGuard from '../src/lib/apiGuard.cjs';
+
+// P0-7: 입력 크기 제한
+export const MAX_HEALTH_CARD_MESSAGES = 30;
+export const MAX_HEALTH_CARD_MESSAGE_CHARS = 4000;
+export const MAX_HEALTH_CARD_DATA_CHARS = 20000;
+export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
+export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
+
+function safeGeminiMessage(status) {
+  if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
+  return SAFE_SERVER_ERROR;
+}
+
 export const HEALTH_CARD_FOLLOWUP_QUESTION =
   "좋아요, 기록해 둘게요! 혹시 이런 내용도 같이 등록해 두실래요?\n" +
   "• 알레르기 세부 — 급성·지연성 알레르기, 피부·화장품에 안 맞는 성분\n" +
@@ -114,7 +129,31 @@ export function shouldSkipFollowup(card, lastUserText) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({error: 'Method not allowed'});
 
+  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  if (!guard.ok) return;
+
   const body = req.body || {};
+  if (Array.isArray(body.messages)) {
+    if (body.messages.length > MAX_HEALTH_CARD_MESSAGES) {
+      return res.status(413).json({error: SAFE_TOO_LARGE_ERROR});
+    }
+    for (const m of body.messages) {
+      if (m && typeof m.content === 'string' && m.content.length > MAX_HEALTH_CARD_MESSAGE_CHARS) {
+        return res.status(413).json({error: SAFE_TOO_LARGE_ERROR});
+      }
+    }
+  }
+  if (typeof body.text === 'string' && body.text.length > MAX_HEALTH_CARD_MESSAGE_CHARS) {
+    return res.status(413).json({error: SAFE_TOO_LARGE_ERROR});
+  }
+  if (body.previous !== undefined && body.previous !== null) {
+    let prevSize = 0;
+    try { prevSize = JSON.stringify(body.previous).length; } catch { return res.status(400).json({error: 'invalid previous'}); }
+    if (prevSize > MAX_HEALTH_CARD_DATA_CHARS) {
+      return res.status(413).json({error: SAFE_TOO_LARGE_ERROR});
+    }
+  }
   let conversation = [];
   if (Array.isArray(body.messages) && body.messages.length) {
     conversation = body.messages
@@ -127,7 +166,10 @@ export default async function handler(req, res) {
   if (!userMessages.length) return res.status(400).json({error: 'text required'});
 
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return res.status(500).json({error: 'API key not configured'});
+  if (!apiKey) {
+    console.error('[api/health-card] GEMINI_API_KEY is not configured');
+    return res.status(500).json({error: apiGuard.MESSAGES.CONFIG_ERROR});
+  }
 
   const lastUserText = userMessages[userMessages.length - 1].content;
   const previousCard = normalizeCard(body.previous ?? body.draft);
@@ -190,10 +232,15 @@ export default async function handler(req, res) {
       if (response.status === 503 || response.status === 429 || response.status === 404 || msg.includes('high demand') || msg.includes('overloaded')) {
         continue;
       }
-      return res.status(response.status).json({error: data.error?.message || 'Gemini error'});
+      // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+      console.error('[api/health-card] gemini upstream error:', response.status, data?.error?.message || '');
+      return res.status(response.status).json({error: safeGeminiMessage(response.status)});
     }
     const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return res.status(lastStatus).json({error: data?.error?.message || 'Empty response'});
+    if (!raw) {
+      console.error('[api/health-card] empty gemini response:', lastStatus, data?.error?.message || '');
+      return res.status(lastStatus).json({error: safeGeminiMessage(lastStatus)});
+    }
 
     const extracted = normalizeCard(JSON.parse(raw));
     const merged = {
@@ -216,6 +263,7 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({done: true, question: null, ...merged});
   } catch (e) {
-    return res.status(500).json({error: e.message});
+    console.error('[api/health-card] handler error:', e && e.stack ? e.stack : e);
+    return res.status(500).json({error: SAFE_SERVER_ERROR});
   }
 }

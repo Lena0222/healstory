@@ -1,6 +1,7 @@
 import {supabase} from './supabase';
-import type {RecordItem} from '../model';
+import type {RecordItem, RecordPhoto} from '../model';
 import {key} from '../model';
+import {resolvePhotoUrl} from './storage';
 
 function toRow(item: RecordItem, userId: string) {
   return {
@@ -15,12 +16,23 @@ function toRow(item: RecordItem, userId: string) {
     cost:      item.cost || null,
     planned:   item.planned,
     date_note: item.dateNote || null,
-    photos:    item.photos.map(p => p.url),
+    // 저장 참조(storage:<path>)가 있으면 그 경로를, 없으면 기존 URL을 저장한다(하위 호환).
+    photos:    item.photos.map(p => p.path || p.url),
     updated_at: new Date().toISOString(),
   };
 }
 
-function fromRow(row: any): RecordItem {
+async function photosFromRow(rowPhotos: unknown): Promise<RecordPhoto[]> {
+  const refs = Array.isArray(rowPhotos) ? rowPhotos.filter((s): s is string => typeof s === 'string' && !!s) : [];
+  return Promise.all(refs.map(async raw => ({
+    name: '',
+    // 원본 참조(path)를 보존해 수정 저장·삭제 때 같은 경로를 다시 쓴다.
+    path: raw,
+    url: await resolvePhotoUrl(raw),
+  })));
+}
+
+async function fromRow(row: any): Promise<RecordItem> {
   return {
     id:       row.id,
     date:     row.date ?? '',
@@ -32,7 +44,7 @@ function fromRow(row: any): RecordItem {
     original: row.original ?? '',
     cost:     row.cost ?? '',
     planned:  row.planned ?? false,
-    photos:   (row.photos ?? []).map((url: string) => ({name: '', url})),
+    photos:   await photosFromRow(row.photos),
   };
 }
 
@@ -42,7 +54,7 @@ export async function fetchRecords(): Promise<RecordItem[]> {
     .select('*')
     .order('date', {ascending: false, nullsFirst: false});
   if (error) throw error;
-  return (data ?? []).map(fromRow);
+  return Promise.all((data ?? []).map(fromRow));
 }
 
 export async function upsertRecord(item: RecordItem, userId: string): Promise<void> {

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const babel = require('@babel/core');
 const Module = require('node:module');
+const path = require('node:path');
 
 function loadApi() {
   const file = 'api/health-card.js';
@@ -12,7 +13,9 @@ function loadApi() {
     plugins: ['@babel/plugin-transform-modules-commonjs'],
   });
   const mod = new Module(file);
-  mod._compile(out.code, file);
+  mod.filename = path.resolve(file);
+  mod.paths = Module._nodeModulePaths(path.dirname(mod.filename));
+  mod._compile(out.code, mod.filename);
   return mod.exports;
 }
 

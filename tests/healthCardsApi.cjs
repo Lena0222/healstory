@@ -81,8 +81,9 @@ function makeSupabase({user = {id: 'u1'}, selects = [], upserts = []} = {}) {
   assert.equal(mod.isEmptyCard({medications: [], allergies: [], conditions: [], familyHistory: ['부 - 고혈압']}), false);
 
   // ── 2. 로그인 모드: family_history 컬럼이 있을 때 조회 + 기기 백업 병합 ──
+  const userKey = mod.familyHistoryBackupKey('u1');
   global.localStorage = makeStorage({
-    [mod.FAMILY_HISTORY_BACKUP_KEY]: JSON.stringify(['모 - 당뇨']),
+    [userKey]: JSON.stringify(['모 - 당뇨']),
   });
   {
     const supabase = makeSupabase({
@@ -98,7 +99,7 @@ function makeSupabase({user = {id: 'u1'}, selects = [], upserts = []} = {}) {
 
   // ── 3. family_history 컬럼이 아직 없을 때(42703): 기존 컬럼으로 fallback + 가족력은 기기 백업 ──
   global.localStorage = makeStorage({
-    [mod.FAMILY_HISTORY_BACKUP_KEY]: JSON.stringify(['부 - 고혈압']),
+    [userKey]: JSON.stringify(['부 - 고혈압']),
   });
   {
     const supabase = makeSupabase({
@@ -134,7 +135,7 @@ function makeSupabase({user = {id: 'u1'}, selects = [], upserts = []} = {}) {
     assert.equal('family_history' in supabase.calls.upserts[1].payload, false);
     assert.deepEqual(supabase.calls.upserts[1].payload.medications, ['약A']);
     assert.equal(supabase.calls.upserts[1].opts.onConflict, 'user_id');
-    assert.deepEqual(JSON.parse(localStorage.getItem(mod.FAMILY_HISTORY_BACKUP_KEY)), ['부 - 고혈압']);
+    assert.deepEqual(JSON.parse(localStorage.getItem(mod.familyHistoryBackupKey('u1'))), ['부 - 고혈압']);
   }
 
   // ── 5. 컬럼이 있을 때 저장: 한 번에 family_history 포함 성공 ──
@@ -145,7 +146,7 @@ function makeSupabase({user = {id: 'u1'}, selects = [], upserts = []} = {}) {
     await mod.upsertHealthCard({medications: [], allergies: [], conditions: [], familyHistory: ['모 - 당뇨']});
     assert.equal(supabase.calls.upserts.length, 1);
     assert.deepEqual(supabase.calls.upserts[0].payload.family_history, ['모 - 당뇨']);
-    assert.deepEqual(JSON.parse(localStorage.getItem(mod.FAMILY_HISTORY_BACKUP_KEY)), ['모 - 당뇨']);
+    assert.deepEqual(JSON.parse(localStorage.getItem(mod.familyHistoryBackupKey('u1'))), ['모 - 당뇨']);
   }
 
   // ── 6. 스키마와 무관한 오류는 그대로 던진다 ──

@@ -211,7 +211,7 @@ async function settle(ms = 30) {
   assert.equal(supabaseState.upserts[0].opts.onConflict, 'user_id');
   assert.match(text(), /기본 건강카드를 등록했어요!/, '저장 토스트');
   assert.equal(document.querySelector('textarea[placeholder="건강 기록 남기기"]'), null, '저장 후 채팅 닫힘');
-  assert.deepEqual(JSON.parse(window.localStorage.getItem('healstory.health_card.family_history')), ['부 - 고혈압'], '가족력 localStorage 백업');
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('healstory.health_card.family_history.test-user-id')), ['부 - 고혈압'], '가족력 localStorage 백업(사용자별 키)');
 
   await act(async () => {reactRoot.unmount();});
   console.log('PASS: 건강카드 온보딩 UI — 1차 유도 질문(프리뷰 아님) → 2차 병합 프리뷰(가족력·태그) → 저장(upsert+백업)');

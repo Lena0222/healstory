@@ -592,6 +592,11 @@ const nowIso = () => new Date().toISOString();
   assert.ok(state.authCb, '기기 저장 모드에서도 onAuthStateChange 구독 등록');
   assert.equal(window.localStorage.getItem('storage_mode'), null, 'OAuth 복귀 시 storage_mode 제거');
   assert.match(text(), /서버 진료 기록/, '로그인 후 서버 기록 표시');
+  // P0-4: 남아 있는 게스트 기록에 대해 이관 확인 모달이 먼저 뜬다 → 취소하면 서버 기록 화면
+  assert.match(text(), /기기 기록을 계정으로 옮길까요\?/, '게스트→계정 이관 확인 모달');
+  const cancelMig1 = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === '취소');
+  assert.ok(cancelMig1, '이관 모달 취소 버튼');
+  await tap(cancelMig1);
   assert.doesNotMatch(text(), /기기 기록/, '기기 기록이 아니라 서버 기록을 불러옴');
   assert.ok(state.calls.recordsFetches >= 1, '서버 records 조회');
   assert.ok(state.calls.healthCardFetches >= 1, '서버 health_cards 조회');
@@ -710,6 +715,12 @@ const nowIso = () => new Date().toISOString();
   assert.equal(window.localStorage.getItem('storage_mode'), null, 'SIGNED_IN 시 storage_mode 정리');
   assert.ok(state.calls.recordsFetches >= 1, 'SIGNED_IN 후 서버 records 조회');
   assert.ok(state.calls.healthCardFetches >= 1, 'SIGNED_IN 후 서버 health_cards 조회');
+  // P0-4: 게스트 기록이 남아 있으면 로그인 직후 1회 이관 확인 모달이 뜬다.
+  assert.match(text(), /기기 기록을 계정으로 옮길까요\?/, '게스트→계정 이관 확인 모달');
+  assert.match(text(), /기기에 저장된 기록 1건을 계정으로 옮길까요\?/, '이관할 기록 건수 안내');
+  const cancelMigration = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === '취소');
+  assert.ok(cancelMigration, '이관 모달 취소 버튼');
+  await tap(cancelMigration);
   await tap(byLabel('홈'));
   assert.match(text(), /로그인 후 서버 기록/, '로그인 후 서버 records 재로드');
   assert.doesNotMatch(text(), /기기 기록/, '기기 기록이 아니라 서버 기록');

@@ -1,6 +1,7 @@
 export type Category = '일상·증상' | '여성 건강' | '치과·교정' | '검사·치료';
 export const categories:Category[] = ['일상·증상','여성 건강','치과·교정','검사·치료'];
-export type RecordItem = {id:string;title:string;date:string;dateNote:string;category:Category;hospital:string;body:string;original:string;cost:string;planned:boolean;photos:{name:string;url:string}[]};
+export type RecordPhoto = {name:string;url:string;path?:string};
+export type RecordItem = {id:string;title:string;date:string;dateNote:string;category:Category;hospital:string;body:string;original:string;cost:string;planned:boolean;photos:RecordPhoto[]};
 export const key='onrecord.entries.v1';
 export function iso(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 export function dateLabel(s:string){if(!s)return '날짜 미확인';const [y,m,d]=s.split('-').map(Number);return `${y}년 ${m}월 ${d}일`;}

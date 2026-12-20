@@ -38,13 +38,26 @@ export interface HealthCardExtraction extends HealthCard {
   done: boolean;
 }
 
+import {supabase} from './supabase';
+
 // 모든 AI 호출은 서버 API(/api/*)를 거친다.
 // - 비밀 키(GEMINI_API_KEY)를 브라우저 번들에 넣지 않는다.
-// - 브라우저 IP의 Gemini 무료 쿼터와 무관하게 서버 키로 동작한다.
+// - 현재 Supabase 세션이 있으면 Authorization: Bearer <access_token> 을 붙여
+//   서버가 토큰·AI 국외이전 동의·요청 한도를 계정 단위로 확인할 수 있게 한다(P0-7).
+async function authHeaders(): Promise<Record<string, string>> {
+  try {
+    const {data} = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) return {Authorization: `Bearer ${token}`};
+  } catch {/* 비로그인·모킹 환경 */}
+  return {};
+}
+
 async function postJson(url: string, body: unknown): Promise<any> {
+  const extra = await authHeaders();
   const res = await fetch(url, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: {'Content-Type': 'application/json', ...extra},
     body: JSON.stringify(body),
   });
   let data: any = null;

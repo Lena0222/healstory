@@ -21,6 +21,7 @@
     "expo-symbols": "~57.0.2",
     "expo-system-ui": "~57.0.2",
     "expo-web-browser": "~57.0.2",
+    "nodemailer": "^10.6.8",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.2",
@@ -54,7 +55,8 @@
     "test:mic": "node tests/transcribeApi.cjs && node tests/micUi.cjs",
     "test:category": "node tests/categorySheetUi.cjs",
     "test:meds": "node tests/chatMedsApi.cjs && node tests/medicationUi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds"
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0",
+    "test:p0": "node tests/policies.cjs && node tests/sqlDocs.cjs && node tests/securityApi.cjs && node tests/supportApi.cjs && node tests/storageApi.cjs && node tests/p0Ui.cjs"
   },
   "private": true
 }

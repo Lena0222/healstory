@@ -1,6 +1,17 @@
 // /api/transcribe — 브라우저에서 녹음한 음성(MediaRecorder)을 Gemini로 보내 한국어 그대로 받아쓴다.
 // 비밀 키(GEMINI_API_KEY)는 서버 환경변수에만 둔다.
-export const MAX_AUDIO_BASE64_LENGTH = 12 * 1024 * 1024; // base64 문자열 기준 약 12MB
+import apiGuard from '../src/lib/apiGuard.cjs';
+
+// P0-7: base64 문자열 기준 4.5MB 이내로 입력 크기를 제한한다.
+export const MAX_AUDIO_BASE64_LENGTH = Math.floor(4.5 * 1024 * 1024); // 4,718,592자
+export const SAFE_SERVER_ERROR = '음성 인식 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 음성 인식이 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_TOO_LARGE_ERROR = '음성 파일이 너무 커요. 짧게 나눠서 다시 말씀해 주세요.';
+
+function safeGeminiMessage(status) {
+  if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
+  return SAFE_SERVER_ERROR;
+}
 export const TRANSCRIBE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
 export const DEFAULT_AUDIO_MIME = 'audio/webm';
 
@@ -52,6 +63,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  if (!guard.ok) return;
+
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const { audioBase64, mimeType } = body;
 
@@ -60,12 +75,13 @@ export default async function handler(req, res) {
   }
 
   if (audioBase64.length > MAX_AUDIO_BASE64_LENGTH) {
-    return res.status(413).json({ error: 'Audio is too large' });
+    return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: 'API key not configured' });
+    console.error('[api/transcribe] GEMINI_API_KEY is not configured');
+    return res.status(500).json({ error: apiGuard.MESSAGES.CONFIG_ERROR });
   }
 
   const cleanMimeType = cleanAudioMimeType(mimeType);
@@ -114,11 +130,14 @@ export default async function handler(req, res) {
       ) {
         continue;
       }
-      return res.status(response.status).json({ error: data?.error?.message || 'Gemini error' });
+      // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+      console.error('[api/transcribe] gemini upstream error:', response.status, data?.error?.message || '');
+      return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
     }
 
     if (!ok) {
-      return res.status(lastStatus).json({ error: data?.error?.message || 'Empty response' });
+      console.error('[api/transcribe] gemini failed:', lastStatus, data?.error?.message || '');
+      return res.status(lastStatus).json({ error: safeGeminiMessage(lastStatus) });
     }
 
     // 무음·인식 불가 등으로 텍스트가 비어 있으면 빈 문자열을 내려준다.
@@ -128,6 +147,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ text });
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    console.error('[api/transcribe] handler error:', e && e.stack ? e.stack : e);
+    return res.status(500).json({ error: SAFE_SERVER_ERROR });
   }
 }

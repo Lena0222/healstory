@@ -19,6 +19,16 @@ function readParams(raw: string | null | undefined): URLSearchParams {
   return new URLSearchParams(s.replace(/^[#?]/, ''));
 }
 
+// 비밀번호 재설정(비밀번호 찾기 → 새 비밀번호 설정) 링크로 돌아온 URL인지 판별한다.
+// Supabase recovery 링크는 해시 또는 쿼리에 type=recovery 를 붙인다.
+export function hasRecoveryParams(hash?: string | null, search?: string | null): boolean {
+  for (const part of [hash, search]) {
+    const params = readParams(part);
+    if ((params.get('type') || '').toLowerCase() === 'recovery') return true;
+  }
+  return false;
+}
+
 // 구글 OAuth(암시적 그랜트 해시 토큰 또는 PKCE code) 콜백 파라미터가 URL에 남아 있는지 판별한다.
 export function hasOAuthCallbackParams(hash?: string | null, search?: string | null): boolean {
   for (const part of [hash, search]) {

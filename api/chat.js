@@ -1,3 +1,20 @@
+import apiGuard from '../src/lib/apiGuard.cjs';
+
+// P0-7: 입력 크기 제한
+// - messages 최대 30개, 메시지 1개당 최대 4000자, context(기록·건강카드) 직렬화 30,000자
+// - rate limit(분당 20회)과 토큰·동의 확인은 src/lib/apiGuard.cjs 공통 가드가 맡는다.
+export const MAX_CHAT_MESSAGES = 30;
+export const MAX_CHAT_MESSAGE_CHARS = 4000;
+export const MAX_CHAT_CONTEXT_CHARS = 30000;
+export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
+export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
+
+function safeGeminiMessage(status) {
+  if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
+  return SAFE_SERVER_ERROR;
+}
+
 export const EXAM_KIND_MISSING = '검사 종류';
 export const EXAM_KIND_QUESTION = '어떤 검사인지도 알려주시겠어요? (예: 피검사, 초음파, 건강검진)';
 // 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)
@@ -87,14 +104,37 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { messages, mode, context } = req.body;
+  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  if (!guard.ok) return;
+
+  const { messages, mode, context } = req.body || {};
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages required' });
+  }
+  if (messages.length > MAX_CHAT_MESSAGES) {
+    return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
+  }
+  for (const m of messages) {
+    if (!m || typeof m.content !== 'string') {
+      return res.status(400).json({ error: 'messages required' });
+    }
+    if (m.content.length > MAX_CHAT_MESSAGE_CHARS) {
+      return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
+    }
+  }
+  if (context !== undefined && context !== null) {
+    let contextSize = 0;
+    try { contextSize = JSON.stringify(context).length; } catch { return res.status(400).json({ error: 'invalid context' }); }
+    if (contextSize > MAX_CHAT_CONTEXT_CHARS) {
+      return res.status(413).json({ error: SAFE_TOO_LARGE_ERROR });
+    }
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: 'API key not configured' });
+    console.error('[api/chat] GEMINI_API_KEY is not configured');
+    return res.status(500).json({ error: apiGuard.MESSAGES.CONFIG_ERROR });
   }
 
   const todayKST = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -202,11 +242,14 @@ ${MED_RULES}
       if (response.status === 503 || response.status === 429 || response.status === 404 || msg.includes('high demand') || msg.includes('overloaded')) {
         continue;
       }
-      return res.status(response.status).json({ error: data.error?.message || 'Gemini error' });
+      // 업스트림(Gemini) 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+      console.error('[api/chat] gemini upstream error:', response.status, data?.error?.message || '');
+      return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
     }
 
     if (!data?.candidates?.[0]?.content?.parts?.[0]?.text) {
-      return res.status(lastStatus).json({ error: data?.error?.message || 'Empty response' });
+      console.error('[api/chat] empty gemini response:', lastStatus, data?.error?.message || '');
+      return res.status(lastStatus).json({ error: safeGeminiMessage(lastStatus) });
     }
 
     const text = data.candidates[0].content.parts[0].text;
@@ -266,6 +309,7 @@ ${MED_RULES}
 
     return res.status(200).json(parsed);
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    console.error('[api/chat] handler error:', e && e.stack ? e.stack : e);
+    return res.status(500).json({ error: SAFE_SERVER_ERROR });
   }
 }

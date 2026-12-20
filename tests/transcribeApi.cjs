@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const babel = require('@babel/core');
 const Module = require('node:module');
+const path = require('node:path');
 
 function loadApi() {
   const file = 'api/transcribe.js';
@@ -14,7 +15,9 @@ function loadApi() {
     plugins: ['@babel/plugin-transform-modules-commonjs'],
   });
   const mod = new Module(file);
-  mod._compile(out.code, file);
+  mod.filename = path.resolve(file);
+  mod.paths = Module._nodeModulePaths(path.dirname(mod.filename));
+  mod._compile(out.code, mod.filename);
   return mod.exports;
 }
 
@@ -52,7 +55,7 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
 
 (async () => {
   // ── 상수 ──
-  assert.equal(api.MAX_AUDIO_BASE64_LENGTH, 12 * 1024 * 1024);
+  assert.equal(api.MAX_AUDIO_BASE64_LENGTH, Math.floor(4.5 * 1024 * 1024)); // P0-7: 4.5MB 이내
   assert.deepEqual(api.TRANSCRIBE_MODELS, ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview']);
 
   // ── cleanAudioMimeType: codec 파라미터 제거, 이상한 값은 기본값 ──
@@ -89,7 +92,7 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r2.status, 400);
 
   // ── 3) base64가 너무 크면 413 ──
-  const r3 = await call({audioBase64: 'a'.repeat(12 * 1024 * 1024 + 1)});
+  const r3 = await call({audioBase64: 'a'.repeat(Math.floor(4.5 * 1024 * 1024) + 1)});
   assert.equal(r3.status, 413);
 
   // ── 4) GET → 405 ──
