@@ -5,8 +5,10 @@
 | 해시 | 내용 |
 |---|---|
 | `30e14de` | feat: healstory AI 속도·past 타임아웃 개선, 채팅 세션 유지·컨텍스트 경량화, 방법 A pending_chat_drafts 백그라운드 초안 |
+| `80ddcc0` | fix: /api/chat past 프롬프트 경량 컨텍스트 위치 정리 + Gemini 배열·코드펜스 JSON 응답 파싱 방어 |
+| `0e13f5d` | docs: 검증·배포 기록(이 문서) |
 
-`main` 푸시 → GitHub commit status `Vercel: success`(2026-12-21T06:54:31Z = 15:54:31 KST, 배포 `https://vercel.com/lena18/health-record-app/5jy2QZk9EUs9hBfUXXDQ8jxjnpD2`), 프로덕션 `https://health-record-app-three.vercel.app`.
+`main` 푸시 → GitHub commit status `Vercel: success`(기능 배포 `30e14de`: 2026-12-21T06:54:31Z = 15:54:31 KST, `https://vercel.com/lena18/health-record-app/5jy2QZk9EUs9hBfUXXDQ8jxjnpD2` / 최종 `80ddcc0`: 2026-12-21T07:03:34Z = 16:03:34 KST, `https://vercel.com/lena18/health-record-app/CcYma6XukNhTDiEWWwN2RH3PZ2GH`), 프로덕션 `https://health-record-app-three.vercel.app`.
 프로덕션 `/app.js`에 `pending_chat_drafts`·`healstory.chat_session`·`이전 기록을 하나씩 정리하고 있어요`·`아까 보내신 기록 정리가 끝났어요` 반영 확인.
 
 ## 1) AI 응답 속도 & past 503 타임아웃
@@ -38,6 +40,7 @@
 - 프런트: `past` 모드 요청의 `context`에는 `records`(기존 기록 목록)를 싣지 않고 `healthCard`만 전송.
 - 서버: `PAST_SYSTEM`에는 `buildPastContextBlock(context)`로 **건강카드 핵심 요약만** 덧붙이고 기존 기록 목록은 프롬프트에서 제외(4,000자 상한).
 - 진행 문구: `past` 모드 여러 줄 입력 → `이전 기록을 하나씩 정리하고 있어요 (10~20초 정도 걸려요)`, 사진 2장 이상 → `사진을 하나씩 읽고 정리하고 있어요 (10~20초 정도 걸려요)`.
+- `parseGeminiJson`: 모델이 코드펜스(```json)나 앞뒤 설명을 붙여도 JSON만 꺼내고, 배열(`[{...}, ...]`)로 답하면 여러 건이면 `batch items`, 1건이면 `extracted`로 정규화한다. JSON이 전혀 아니면 500 `SAFE_SERVER_ERROR`(실패한 `pending_chat_drafts`는 `error`). 경량 컨텍스트 블록은 `PAST_SYSTEM`의 응답 형식 안내 **앞**에 둔다(형식 지시 뒤에 붙으면 모델이 배열·비-JSON을 내는 경우가 있어서).
 
 ### `/api/transcribe.js`
 
@@ -82,8 +85,10 @@
 | **이후** 4줄 `past` 입력(#1) | 200 | **3.82초** | `extracted` 추출 + 부족 항목(피부과 검사 비용) 질문 |
 | **이후** 4줄 `past` 입력(#2, 비용 포함) | 200 | **1.79초** | `extracted`(스케일링 50,000원) 추출 + 이어서 정리 안내 |
 | 단일 기록(두통·온유내과·12,000원·타이레놀) | 200 | **1.78초** | `intent: single`, 타이레놀(간헐) 추출 |
+| `80ddcc0` 반영 후 4줄 `past` 입력 3회 | 200 / 200 / 200 | **1.43초 / 2.63초 / 1.39초** | 3회 모두 `extracted` 객체 응답(200), 배열·500 재현 없음 |
 
-- 이전 20초대 503 재현 없음, `past` 모드가 2~4초대 200 OK로 응답.
+- 이전 20초대 503 재현 없음, `past` 모드가 1~4초대 200 OK로 응답.
+- 참고: `30e14de` 배포 직후 `past` 응답이 모델에 따라 JSON 배열로 오거나 비-JSON(500)으로 오는 경우가 한 번씩 관찰되어, `80ddcc0`에서 컨텍스트 블록 위치를 옮기고 JSON 파싱·배열 정규화를 보강함.
 - 테스트 요청은 응답만 확인했고 프로덕션 데이터에 기록을 저장하지 않았다(로그인 계정도 미리보기만 열고 취소).
 
 ## 6) 390px 실브라우저 검증 (프로덕션)
