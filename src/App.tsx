@@ -1,5 +1,7 @@
 import React,{useState,useEffect,useRef,useCallback} from 'react';
-import {RecordItem,Category,categories,key,iso,dateLabel,blank,parseEntry} from './model';
+import {RecordItem,Category,key,iso,dateLabel,blank,parseEntry} from './model';
+import {normalizeCategory,normalizeAiCategory,categoryOptions} from './lib/categories';
+import {toCsv,parseCsv} from './lib/csv';
 import {TopAppBar,GNB,RecordFab,CategoryFilter,CategoryFilterBar,ListItem,Card,Badge,
   ChatComposerFilled,
   RecordPreview,RecordReviewActions,RecordField,RecordEditField,
@@ -336,7 +338,7 @@ export default function App(){
   // Auth
   const FIRST_RUN_KEY='healstory.first_run.done';
   const [session,setSession]=useState<Session|null|undefined>(undefined);
-  const [authFlow,setAuthFlow]=useState<'onboarding'|'storage'|'login'|'terms'|'signup'|'forgot'>(
+  const [authFlow,setAuthFlow]=useState<'onboarding'|'login'|'terms'|'signup'|'forgot'>(
     ()=>localStorage.getItem('healstory.first_run.done')?'login':'onboarding'
   );
   const [onboardIdx,setOnboardIdx]=useState(0);
@@ -353,7 +355,6 @@ export default function App(){
   const [otpInput,setOtpInput]=useState('');
   const [otpError,setOtpError]=useState('');
   const [resendCooldown,setResendCooldown]=useState(0);
-  const [storageChoice,setStorageChoice]=useState<'device'|'account'|null>(null);
   const [newUserOnboarding,setNewUserOnboarding]=useState(false);
   // 약관 동의 (필수 4 · 선택 2)
   const [consentAge14,setConsentAge14]=useState(false);
@@ -387,6 +388,9 @@ export default function App(){
   // Home
   const [homeDate,setHomeDate]=useState(today);
   const [weekOffset,setWeekOffset]=useState(0);
+  // 홈 '날짜 미확인 N건' — 날짜 없이 저장된 기록에 바로 날짜를 넣어 주는 바텀시트
+  const [undatedOpen,setUndatedOpen]=useState(false);
+  const [undatedDates,setUndatedDates]=useState<Record<string,string>>({});
 
   // Calendar
   const [month,setMonth]=useState(new Date(now.getFullYear(),now.getMonth(),1));
@@ -408,6 +412,8 @@ export default function App(){
   };
   // 카테고리 색상은 사용자가 바꾼 catList를 우선하고, 없으면 기본색으로 보완한다.
   const catColor=(cat:string)=>catList.find(c=>c.name===cat)?.color||CAT_COLORS[cat]||'var(--color-primary)';
+  // 사용자가 관리하는 카테고리 이름 목록 — AI 6종 카테고리를 앱 카테고리 4종(또는 사용자 추가 카테고리)으로 맞출 때 쓴다.
+  const appCatNames=catList.map(c=>c.name);
   const [showCatSheet,setShowCatSheet]=useState(false);
   const [showAddCat,setShowAddCat]=useState(false);
   const [addCatName,setAddCatName]=useState('');
@@ -527,6 +533,10 @@ export default function App(){
   const [chatBusy,setChatBusy]=useState(false);
   const [chatError,setChatError]=useState('');
   const [chatErrorDetail,setChatErrorDetail]=useState('');
+  // 채팅 화면 안 인라인 AI 동의 카드 — 보내려던 내용을 보관했다가 동의 직후 바로 정리한다.
+  const [pendingConsentAction,setPendingConsentAction]=useState<{kind:'send'|'healthcard';text:string;mode?:'record'|'past'}|null>(null);
+  const [inlineConsentBusy,setInlineConsentBusy]=useState(false);
+  const [guestAiTransferAgreed,setGuestAiTransferAgreed]=useState<boolean>(()=>{try{return localStorage.getItem('healstory.ai_transfer_agreed')==='1';}catch{return false;}});
   const [errorDetailOpen,setErrorDetailOpen]=useState(false);
   const [draft,setDraft]=useState<RecordItem|null>(null);
   const [batchDrafts,setBatchDrafts]=useState<RecordItem[]>([]);
@@ -880,24 +890,27 @@ export default function App(){
     setPendingDraft(null);
     void updatePendingDraftStatus(row.id,'dismissed');
   };
-  // AI 국외이전 동의(P0-1·P0-6) — 로그인 사용자가 동의하지 않았으면 AI 정리·음성·건강카드 AI 대화를 막는다.
-  const AI_CONSENT_MESSAGE='AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
+  // AI 국외이전 동의(P0-1·P0-6) — 로그인 사용자가 동의하지 않았으면 AI 정리·음성·건강카드 AI 대화를 막고,
+  // 채팅 화면 안 인라인 동의 카드에서 바로 동의할 수 있게 한다.
+  const AI_CONSENT_MESSAGE='AI 전송에 동의하면 음성 입력과 AI 정리를 쓸 수 있어요. 채팅 화면의 동의 카드에서 동의해 주세요.';
   // profiles 행·약관 정보가 없는 레거시 계정(기존 구글 회원)은 서버와 같은 기준으로 차단하지 않는다.
   const isLegacyProfileUser=!!session?.user&&isGoogleUser(session.user)&&!!profile&&!profile.terms_agreed_at&&!profile.username;
   const aiConsentBlocked=!!session?.user&&profile!==null&&profile.ai_transfer_agreed===false&&!isLegacyProfileUser;
 
   // Load — 로그인 세션이 잡히고 기기 모드가 해제되면(isCloud 로 바뀌면) 서버 기록을 다시 불러온다.
+  // 예전 AI 6종 카테고리로 저장된 기록도 앱 카테고리 4종(또는 사용자 추가 카테고리)으로 맞춰 읽는다.
   useEffect(()=>{
     if(!authResolved) return;
+    const normalizeRows=(rows:RecordItem[])=>rows.map(r=>({...r,category:normalizeCategory(r.category,catList.map(c=>c.name)) as Category}));
     if(!isCloud){
-      setRecords(loadLocal());
+      setRecords(normalizeRows(loadLocal()));
       setReady(true);
       return;
     }
     let cancelled=false;
     fetchRecords()
-      .then(rows=>{if(cancelled)return;setRecords(rows);setReady(true);})
-      .catch(()=>{if(cancelled)return;setRecords(loadLocal());setReady(true);});
+      .then(rows=>{if(cancelled)return;setRecords(normalizeRows(rows));setReady(true);})
+      .catch(()=>{if(cancelled)return;setRecords(normalizeRows(loadLocal()));setReady(true);});
     return()=>{cancelled=true;};
   },[authResolved,isCloud,session?.user?.id]);
 
@@ -1067,10 +1080,8 @@ export default function App(){
   };
 
   const exportCsv=()=>{
-    const esc=(v:string)=>`"${String(v||'').replaceAll('"','""')}"`;
-    const header=['date','category','title','hospital','body','cost','planned'].join(',');
-    const rows=records.map(r=>[r.date,r.category,r.title,r.hospital,r.body,r.cost,r.planned?'true':'false'].map(esc).join(','));
-    const csv='\uFEFF'+[header,...rows].join('\n');
+    // RFC 4180: 쉼표·줄바꿈·큰따옴표가 든 값도 "..."로 감싸고 내부 "는 ""로 바꾼다(UTF-8 BOM 포함).
+    const csv=toCsv(records);
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='healstory-records.csv';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -1079,41 +1090,34 @@ export default function App(){
 
   const importCsv=async(file:File|null)=>{
     if(!file)return;
-    const text=(await file.text()).replace(/^\uFEFF/,'');
-    const parseLine=(line:string)=>{
-      const out:string[]=[];let cur='';let q=false;
-      for(let i=0;i<line.length;i++){
-        const ch=line[i];
-        if(ch==='"'){if(q&&line[i+1]==='"'){cur+='"';i++;}else q=!q;}
-        else if(ch===','&&!q){out.push(cur.trim());cur='';}
-        else cur+=ch;
-      }
-      out.push(cur.trim());return out;
-    };
-    const lines=text.split(/\r?\n/).filter(l=>l.trim());
-    if(lines.length<2){setSnackbar('가져올 기록이 없는 CSV 파일이에요.');return;}
-    const cols=parseLine(lines[0]).map(c=>c.toLowerCase());
+    const text=await file.text();
+    // 따옴표 안의 줄바꿈을 한 셀로 유지하는 RFC 4180 파서 — 다중 줄 본문이 있어도 열이 밀리지 않는다.
+    const rows=parseCsv(text);
+    if(rows.length<2){setSnackbar('가져올 기록이 없는 CSV 파일이에요.');return;}
+    const cols=rows[0].map(c=>c.trim().toLowerCase());
     const idx=(...names:string[])=>cols.findIndex(c=>names.includes(c));
     const iDate=idx('date','날짜'),iCat=idx('category','카테고리'),iTitle=idx('title','제목'),
       iHosp=idx('hospital','병원'),iBody=idx('body','내용','메모'),iCost=idx('cost','비용','금액'),iPlan=idx('planned','예정');
     const parsed:RecordItem[]=[];
-    for(const line of lines.slice(1)){
-      const vals=parseLine(line);
-      const title=iTitle>=0?vals[iTitle]:vals[2]||'';
+    for(const rawVals of rows.slice(1)){
+      const vals=rawVals.map(v=>String(v??''));
+      const title=(iTitle>=0?vals[iTitle]:vals[2]||'').trim();
       if(!title)continue;
-      const cat=(iCat>=0?vals[iCat]:vals[1])||'일상·증상';
-      const validCat=categories.includes(cat as Category)?cat:'일상·증상';
-      const planRaw=(iPlan>=0?vals[iPlan]:vals[6]||'').toLowerCase();
+      const rawCat=(iCat>=0?vals[iCat]:vals[1]||'일상·증상').trim();
+      const validCat=normalizeAiCategory(rawCat,appCatNames) as Category;
+      const dateStr=(iDate>=0?vals[iDate]:vals[0]||'').trim();
+      const planRaw=(iPlan>=0?vals[iPlan]:vals[6]||'').trim().toLowerCase();
+      const body=iBody>=0?vals[iBody]:vals[4]||'';
       parsed.push({
         id:crypto.randomUUID(),
-        date:iDate>=0?vals[iDate]:vals[0]||'',
-        dateNote:'',
-        category:validCat as Category,
+        date:/^\d{4}-\d{2}-\d{2}$/.test(dateStr)?dateStr:'',
+        dateNote:dateStr?'':(body.includes('날짜 미확인')?'날짜 미확인':''),
+        category:validCat,
         title,
-        hospital:iHosp>=0?vals[iHosp]:vals[3]||'',
-        body:iBody>=0?vals[iBody]:vals[4]||'',
-        original:line,
-        cost:iCost>=0?vals[iCost]:vals[5]||'',
+        hospital:(iHosp>=0?vals[iHosp]:vals[3]||'').trim(),
+        body,
+        original:body||title,
+        cost:(iCost>=0?vals[iCost]:vals[5]||'').trim(),
         planned:planRaw==='true'||planRaw==='1'||planRaw==='예'||planRaw==='예정',
         photos:[],
       });
@@ -1129,6 +1133,7 @@ export default function App(){
   const openChat=(date=today,opts?:{fresh?:boolean})=>{
     setChatDate(date);
     setExamContext(null);
+    setPendingConsentAction(null);
     setChatPhotos([]);setShowSource(false);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
     setChatInput('');
     if(opts?.fresh){
@@ -1159,7 +1164,7 @@ export default function App(){
     setExamContext(rec);
   };
 
-  const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);};
+  const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);setPendingConsentAction(null);};
 
   // ── AI 없는 직접(수동) 기록 입력 (P0-1) ────────────────────────
   // AI 국외이전에 동의하지 않아도 '직접 입력하기'로 제목·날짜(미확인 허용)·카테고리·병원·비용·내용을
@@ -1213,10 +1218,16 @@ export default function App(){
   };
 
   // 건강카드 모드 전송 — 1차 답변 뒤 '이런 내용도 등록 가능해요' 유도 질문을 한 번 거친다.
-  const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[]})=>{
+  const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[];consentGranted?:boolean})=>{
     const trimmed=text.trim();
     if(!trimmed||chatBusy) return;
-    if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
+    if(aiConsentBlocked&&!opts?.consentGranted){
+      // 흐름을 끊지 않고 채팅 화면 안 인라인 동의 카드에서 바로 동의하게 한다.
+      setPendingConsentAction({kind:'healthcard',text:trimmed});
+      setChatError('');
+      return;
+    }
+    if(opts?.consentGranted){setPendingConsentAction(null);setChatError('');}
     const userMsg:ChatMessage={role:'user',content:trimmed};
     const nextMessages=[...(opts?.retryMessages??chatMessages),userMsg];
     setChatMessages(nextMessages);
@@ -1260,11 +1271,12 @@ export default function App(){
       if(res.items.length===1&&!res.extracted){
         const one=res.items[0];
         const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
+        const oneCat=normalizeAiCategory(one.category,catList.map(c=>c.name)) as Category;
         const item:RecordItem=examContext
-          ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},content,photos)
+          ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:oneCat,date:safe.date,dateNote:safe.dateNote},content,photos)
           :{
             id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
-            category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
+            category:oneCat,title:one.title||'',hospital:one.hospital||'',
             body:one.body||'',original:content,cost:costValue(one.cost),planned:one.planned??false,photos,
           };
         setDraft(item);setChatMode('record');setChatStep('preview');return;
@@ -1275,7 +1287,7 @@ export default function App(){
           id:crypto.randomUUID(),
           date:safe.date,
           dateNote:safe.dateNote,
-          category:it.category||'일상·증상',
+          category:normalizeAiCategory(it.category,catList.map(c=>c.name)) as Category,
           title:it.title||'',
           hospital:it.hospital||'',
           body:it.body||'',
@@ -1300,13 +1312,14 @@ export default function App(){
       const extractedBody=appendMedicationNote(res.extracted.body||'', extractedMeds);
       // 추출 완료 — preview 단계로
       const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
+      const extractedCat=normalizeAiCategory(res.extracted.category,catList.map(c=>c.name)) as Category;
       const item:RecordItem=examContext
-        ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},content,photos)
+        ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:extractedCat,date:safe.date,dateNote:safe.dateNote},content,photos)
         :{
           id:crypto.randomUUID(),
           date:safe.date,
           dateNote:safe.dateNote,
-          category:res.extracted.category||'일상·증상',
+          category:extractedCat,
           title:res.extracted.title||'',
           hospital:res.extracted.hospital||'',
           body:extractedBody,
@@ -1341,16 +1354,22 @@ export default function App(){
       }
       setChatMessages(m=>[...m,{role:'assistant',content:'조금 더 자세히 말씀해 주시면(예: 언제, 어느 병원, 어떤 증상/치료였는지) 바로 정리해 드릴게요!'}]);
     }
-  },[examContext,today]);
+  },[examContext,today,catList]);
 
   // Send message → Gemini
-  const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
+  const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past',consentGranted=false)=>{
     const effectiveMode:('record'|'past')=modeOverride||(chatMode==='past'?'past':'record');
     // 사진·PDF만 첨부한 상태에서 전송하면 AI가 바로 읽도록 기본 안내 문구로 보낸다.
     const hasPhotoAttachments=chatPhotos.length>0;
     const content=text.trim()||(hasPhotoAttachments?ATTACHMENT_DEFAULT_PROMPT:'');
     if(!content||chatBusy)return;
-    if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
+    if(aiConsentBlocked&&!consentGranted){
+      // 보내려던 내용은 그대로 보관하고, 인라인 동의 카드에서 동의하면 즉시 이어서 정리한다.
+      setPendingConsentAction({kind:'send',text:content,mode:effectiveMode});
+      setChatError('');
+      return;
+    }
+    if(consentGranted){setPendingConsentAction(null);setChatError('');}
     const userMsg:ChatMessage={role:'user',content};
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
@@ -1448,7 +1467,8 @@ export default function App(){
     }
     if(!draft)return;
     // 저장 직전 한 번 더 — 복용약 빈도를 미리보기에서 바꿨거나 body 에 빠졌으면 "[복용약] ..." 줄을 반영한다.
-    const finalDraft=newMedSuggestion.length?{...draft,body:appendMedicationNote(draft.body,newMedSuggestion)}:draft;
+    const withMeds=newMedSuggestion.length?{...draft,body:appendMedicationNote(draft.body,newMedSuggestion)}:draft;
+    const finalDraft=draft.date?{...withMeds,dateNote:withMeds.dateNote==='날짜 미확인'?'':withMeds.dateNote}:withMeds;
     const wasExam=!!examContext&&finalDraft.id===examContext.id;
     if(saveRecord(finalDraft)){
       const savedLabel=wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!';
@@ -1693,6 +1713,7 @@ export default function App(){
     const DOW_KOR=['일','월','화','수','목','금','토'];
     // 검사결과 기록하기 버튼은 오늘을 선택했고 당일 예정 검사 기록이 하나 이상 있을 때만 노출한다.
     const examPlannedToday=homeDate===today?homeRecs.filter(isExamPlanned):[];
+    const undatedRecords=records.filter(r=>!r.date);
     return(
       <div style={scrollArea}>
 
@@ -1815,6 +1836,22 @@ export default function App(){
             직접 입력하기
           </button>
         </div>
+
+        {/* 날짜 미확인 기록 — 날짜 없이 저장된 기록이 있으면 홈에서 바로 알려 주고 날짜를 넣게 한다 */}
+        {undatedRecords.length>0&&(
+          <div style={{paddingLeft:16,paddingRight:16,paddingTop:8}}>
+            <button type="button" data-undated-home="" onClick={()=>{setUndatedDates({});setUndatedOpen(true);}}
+              style={{width:'100%',display:'flex',alignItems:'center',gap:10,minHeight:48,padding:'10px 14px',
+                borderRadius:'var(--radius-md)',border:'1px solid var(--color-outline-variant)',
+                backgroundColor:'var(--color-elevated-surface)',cursor:'pointer',fontFamily:'inherit',textAlign:'left',
+                WebkitTapHighlightColor:'transparent'}}>
+              {sym('event_busy',20,'var(--color-primary)')}
+              <span style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',fontWeight:600,color:'var(--color-on-surface)'}}>날짜 미확인 {undatedRecords.length}건</span>
+              <span style={{fontSize:13,lineHeight:'18px',color:'var(--color-primary)',fontWeight:600,whiteSpace:'nowrap'}}>날짜 정하기</span>
+              {sym('chevron_right',18,'var(--color-on-surface-muted)')}
+            </button>
+          </div>
+        )}
 
         {/* 당일 예정 검사 결과 기록하기 — 오늘을 선택했고 당일 검사·검진 예정 기록이 있을 때만 */}
         {examPlannedToday.length>0&&(
@@ -2739,6 +2776,14 @@ export default function App(){
             </div>
           </div>
 
+          {/* 아이폰 사파리 홈 화면 추가(PWA) 1줄 안내 */}
+          <div data-pwa-guide="" style={{backgroundColor:'#f7f7f7',borderRadius:16,padding:'14px 18px',display:'flex',alignItems:'center',gap:10,marginTop:-12,marginBottom:24}}>
+            {sym('ios_share',20,'#59575d')}
+            <div style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',color:'#59575d'}}>
+              아이폰 사파리에서 <b style={{color:'#25232a'}}>공유 버튼 → 홈 화면에 추가</b>를 누르면 앱처럼 열려요.
+            </div>
+          </div>
+
           {/* 기록 관리 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
           <div style={{marginBottom:24}}>
@@ -2860,6 +2905,63 @@ export default function App(){
     }
     setProfile(next);
     setSnackbar('설정을 저장했어요');
+  };
+
+  // 채팅 화면 안 인라인 동의 카드 — 누르는 즉시 ai_transfer_agreed: true를 저장하고
+  // 보내려던 내용이 있으면 바로 AI 정리를 이어서 진행한다.
+  const grantAiTransferConsent=async():Promise<boolean>=>{
+    if(inlineConsentBusy)return false;
+    const user=session?.user;
+    if(!user){
+      // 게스트: 서버 프로필 없이 로컬 상태에만 동의를 남긴다.
+      try{localStorage.setItem('healstory.ai_transfer_agreed','1');}catch{}
+      setGuestAiTransferAgreed(true);
+      return true;
+    }
+    const prevProfile=profile;
+    const meta:any=user.user_metadata||{};
+    const base:UserProfile=profile
+      ?{...profile}
+      :{
+        id:user.id,
+        email:user.email||'',
+        username:typeof meta.username==='string'?meta.username:'',
+        nickname:typeof meta.nickname==='string'?meta.nickname:(meta.full_name||meta.name||''),
+        terms_agreed_at:typeof meta.terms_agreed_at==='string'?meta.terms_agreed_at:null,
+        sensitive_agreed_at:typeof meta.sensitive_agreed_at==='string'?meta.sensitive_agreed_at:null,
+        ai_transfer_agreed:false,
+        marketing_agreed:false,
+      };
+    const next:UserProfile={...base,ai_transfer_agreed:true};
+    // 로컬 상태를 먼저 반영해 카드가 사라지고 다음 요청이 바로 진행되게 한다.
+    setProfile(next);
+    setInlineConsentBusy(true);
+    let ok=false;
+    try{
+      ok=await persistConsentProfile(next);
+      if(ok){
+        const {error}=await supabase.auth.updateUser({data:{ai_transfer_agreed:true}});
+        if(error)ok=false;
+      }
+    }catch{ok=false;}
+    setInlineConsentBusy(false);
+    if(!ok){
+      setProfile(prevProfile);
+      try{if(prevProfile)await persistConsentProfile(prevProfile);}catch{}
+      setSnackbar('동의를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return false;
+    }
+    setProfile(next);
+    return true;
+  };
+
+  const handleInlineConsent=async()=>{
+    const pending=pendingConsentAction;
+    const ok=await grantAiTransferConsent();
+    if(!ok)return;
+    if(!pending)return;
+    if(pending.kind==='healthcard') void handleHealthCardSend(pending.text,{consentGranted:true});
+    else void handleSend(pending.text,pending.mode,true);
   };
 
   const ConsentSettingsScreen=()=>{
@@ -3178,6 +3280,77 @@ export default function App(){
     );
   };
 
+  // ── 날짜 미확인 기록 날짜 지정 바텀시트 ───────────────────────
+  const saveUndatedDate=(r:RecordItem)=>{
+    const date=(undatedDates[r.id]||'').trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){setSnackbar('날짜를 선택해 주세요.');return;}
+    const next={...r,date,dateNote:''};
+    if(!saveRecord(next))return;
+    setSnackbar('날짜를 저장했어요.');
+    setHomeDate(date);
+    setCalDate(date);
+    const[y,m,d]=date.split('-').map(Number);
+    setMonth(new Date(y,m-1,1));
+    const targetSun=new Date(y,m-1,d);targetSun.setDate(targetSun.getDate()-targetSun.getDay());
+    const curSun=new Date(today+'T12:00:00');curSun.setDate(curSun.getDate()-curSun.getDay());
+    setWeekOffset(Math.round((targetSun.getTime()-curSun.getTime())/(7*86400000)));
+    setUndatedDates(prev=>{const n={...prev};delete n[r.id];return n;});
+    if(records.filter(x=>!x.date&&x.id!==r.id).length===0)setUndatedOpen(false);
+  };
+  const UndatedSheet=()=>{
+    const list=records.filter(r=>!r.date);
+    return(
+      <div data-undated-sheet-root style={{position:'fixed',inset:0,zIndex:55,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
+        <div onClick={()=>setUndatedOpen(false)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
+        <div data-undated-sheet role="dialog" aria-modal="true" aria-label="날짜 미확인 기록"
+          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'85vh',
+            backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
+            boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
+          <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
+            <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8,padding:'8px 16px 0',flexShrink:0}}>
+            {sym('event_busy',24,'var(--color-primary)')}
+            <span style={{flex:1,fontSize:20,lineHeight:'28px',fontWeight:700,color:'var(--color-on-surface)'}}>날짜 미확인 {list.length}건</span>
+            <button type="button" onClick={()=>setUndatedOpen(false)} aria-label="날짜 미확인 닫기"
+              style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,borderRadius:'50%',WebkitTapHighlightColor:'transparent'}}>
+              {sym('close',24,'var(--color-on-surface-variant)')}
+            </button>
+          </div>
+          <div style={{padding:'2px 16px 8px',fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',flexShrink:0}}>
+            날짜를 넣으면 캘린더와 홈에 바로 보여요. 날짜를 모르면 그대로 두어도 돼요.
+          </div>
+          <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'4px 16px 20px',display:'flex',flexDirection:'column',gap:10}}>
+            {list.length===0&&(
+              <div style={{padding:'20px 0',fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',textAlign:'center'}}>날짜 미확인 기록이 없어요</div>
+            )}
+            {list.map(r=>(
+              <div key={r.id} data-undated-row={r.id}
+                style={{display:'flex',flexDirection:'column',gap:10,padding:'12px 12px 12px 14px',borderRadius:14,backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)'}}>
+                <button type="button" onClick={()=>{setUndatedOpen(false);setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                  aria-label={`${r.title} 기록 보기`}
+                  style={{display:'flex',flexDirection:'column',gap:2,textAlign:'left',border:'none',background:'none',padding:0,cursor:'pointer',fontFamily:'inherit'}}>
+                  <span style={{fontSize:13,lineHeight:'18px',fontWeight:500,color:catColor(r.category)}}>{r.category}</span>
+                  <span style={{fontSize:16,lineHeight:'24px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</span>
+                  {r.body&&<span style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface-variant)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.body}</span>}
+                </button>
+                <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                  <input type="date" data-undated-date={r.id} aria-label={`${r.title} 날짜`}
+                    value={undatedDates[r.id]||''} onChange={e=>setUndatedDates(prev=>({...prev,[r.id]:e.target.value}))}
+                    style={{flex:1,minWidth:0,height:44,boxSizing:'border-box' as const,borderRadius:10,border:'1px solid var(--color-outline)',backgroundColor:'var(--color-elevated-surface)',padding:'0 12px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}/>
+                  <button type="button" data-undated-save={r.id} disabled={!undatedDates[r.id]} onClick={()=>saveUndatedDate(r)}
+                    style={{height:44,padding:'0 16px',borderRadius:10,border:'none',backgroundColor:undatedDates[r.id]?'var(--color-primary)':'var(--color-surface-container)',color:undatedDates[r.id]?'#fff':'var(--color-on-surface-muted)',fontSize:14,fontWeight:600,cursor:undatedDates[r.id]?'pointer':'not-allowed',fontFamily:'inherit',flexShrink:0}}>
+                    저장
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // ── Chat Recording Overlay ──────────────────────────────────
   const ChatOverlay=()=>{
     // '오늘의 첫 기록을 해보세요' 힌트는 기록이 하나도 없는 첫 사용자에게만, 닫기 전까지 표시
@@ -3353,6 +3526,13 @@ export default function App(){
             <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-sm)'}}>
               <RecordEditField label="제목" value={draft.title} onChange={v=>setDraft({...draft,title:v})}/>
               <RecordEditField label="날짜" value={draft.date} onChange={v=>setDraft({...draft,date:v})} type="date"/>
+              <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
+                <select data-draft-category="" value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Category})}
+                  style={{width:'100%',boxSizing:'border-box' as const,height:52,appearance:'none' as const,backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-md)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}>
+                  {categoryOptions(draft.category,catList.map(c=>c.name)).map(name=><option key={name} value={name}>{name}</option>)}
+                </select>
+              </div>
               <RecordEditField label="병원" value={draft.hospital} placeholder="병원명 입력" onChange={v=>setDraft({...draft,hospital:v})}/>
               <RecordEditField label="금액" value={draft.cost} placeholder="원 단위 숫자" onChange={v=>setDraft({...draft,cost:v})} type="number"/>
             </div>
@@ -3514,6 +3694,30 @@ export default function App(){
         <div ref={chatEndRef}/>
       </div>
 
+      {/* 채팅 안 인라인 AI 동의 카드 — 마이페이지로 가지 않고 여기서 바로 동의하고 이어서 정리한다 */}
+      {aiConsentBlocked&&(
+        <div data-inline-consent-card="" role="region" aria-label="AI 전송 동의"
+          style={{margin:'0 16px 10px',padding:'14px 16px',borderRadius:16,backgroundColor:'var(--color-primary-container)',border:'1px solid var(--color-primary)',display:'flex',flexDirection:'column',gap:10,flexShrink:0}}>
+          <div style={{fontSize:14,lineHeight:'20px',fontWeight:700,color:'var(--color-on-primary-container)'}}>AI 기록 정리를 쓰려면 동의가 필요해요</div>
+          <div style={{fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>
+            보낸 내용은 AI 정리를 위해 국외 서버로 전송돼요. 동의하면 바로 정리해 드려요.{' '}
+            <button type="button" data-inline-consent-doc="" onClick={()=>setPolicyDoc('ai_transfer')}
+              style={{background:'none',border:'none',padding:0,minHeight:'auto',minWidth:'auto',color:'var(--color-primary)',fontSize:13,lineHeight:'19px',fontWeight:600,textDecoration:'underline',cursor:'pointer',fontFamily:'inherit'}}>
+              내용 보기
+            </button>
+          </div>
+          {pendingConsentAction&&(
+            <div data-inline-consent-pending="" style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface)'}}>
+              보내려던 내용은 그대로 두었어요. 동의하고 바로 정리할게요.
+            </div>
+          )}
+          <button type="button" data-inline-consent-agree="" disabled={inlineConsentBusy} onClick={()=>{void handleInlineConsent();}}
+            style={{height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'#fff',fontSize:14,fontWeight:600,cursor:inlineConsentBusy?'default':'pointer',fontFamily:'inherit',opacity:inlineConsentBusy?0.6:1}}>
+            {inlineConsentBusy?'동의 저장 중…':'지금 동의하고 바로 정리하기'}
+          </button>
+        </div>
+      )}
+
       {/* 비로그인 안내 배너 (최초 1회 닫기) */}
       {!session&&!guestChatBannerDismissed&&(
         <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 16px',backgroundColor:'var(--color-primary-container)',borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}>
@@ -3653,10 +3857,17 @@ export default function App(){
               <>
                 <RecordEditField label="제목" value={detailEdit.title} onChange={v=>setDetailEdit({...detailEdit,title:v})}/>
                 <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v})} type="date"/>
+                <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                  <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
+                  <select data-detail-category="" value={detailEdit.category} onChange={e=>setDetailEdit({...detailEdit,category:e.target.value as Category})}
+                    style={{width:'100%',boxSizing:'border-box' as const,height:52,appearance:'none' as const,backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-md)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}>
+                    {categoryOptions(detailEdit.category,catList.map(c=>c.name)).map(name=><option key={name} value={name}>{name}</option>)}
+                  </select>
+                </div>
                 <RecordEditField label="병원" value={detailEdit.hospital} placeholder="미등록" onChange={v=>setDetailEdit({...detailEdit,hospital:v})}/>
                 <RecordEditField label="비용" value={detailEdit.cost} placeholder="원 단위" onChange={v=>setDetailEdit({...detailEdit,cost:v})} type="number"/>
                 <RecordEditField label="내용" value={detailEdit.body} onChange={v=>setDetailEdit({...detailEdit,body:v})} multiline/>
-                <button onClick={()=>{if(detailEdit){if(saveRecord(detailEdit)){setDetail(detailEdit);setDetailEditing(false);setSnackbar('수정했어요.');}}}}
+                <button onClick={()=>{if(detailEdit){const next={...detailEdit,dateNote:detailEdit.date?(detailEdit.dateNote==='날짜 미확인'?'':detailEdit.dateNote):detailEdit.dateNote};if(saveRecord(next)){setDetail(next);setDetailEditing(false);setSnackbar('수정했어요.');}}}}
                   style={{padding:'12px',borderRadius:'var(--radius-full)',border:'none',backgroundColor:'var(--color-primary)',color:'var(--color-on-primary)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
                   저장하기
                 </button>
@@ -3764,10 +3975,12 @@ export default function App(){
   const authInlineLinkBtn:React.CSSProperties={background:'none',border:'none',color:'var(--color-primary)',fontSize:14,lineHeight:'22px',fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:0,minHeight:'auto',minWidth:'auto',display:'inline-flex',alignItems:'center'};
   const authInlineRow:React.CSSProperties={display:'flex',alignItems:'center',justifyContent:'center',gap:4};
 
+  // 온보딩 카피 — 기능 나열 대신 "진료실 앞에서 기억이 안 날 때 → 한 줄만 말하면 내 몸의 기록이 완성되는 미래"가
+  // 바로 그려지도록 문제 상황에서 출발한다. 보안 표현은 실제 구조에 맞게 '안전하게 보관'으로 담백하게 적는다.
   const ONBOARDING_SLIDES=[
-    {img:'/assets/onboarding_1.png',title:'내 건강 기록, 한 곳에 모아요',desc:'진료·검사·증상을 날짜별로 정리해요',btn:'다음'},
-    {img:'/assets/onboarding_2.png',title:'기억나는 내용만 말해도 돼요',desc:'대화하듯 기록하면 AI가 카테고리와 내용을 정리해요',btn:'다음'},
-    {img:'/assets/onboarding_3.png',title:'내 기록은 나만 볼 수 있어요',desc:'기기에 암호화하여 저장하고,\n광고·마케팅에 사용하지 않아요',btn:'시작하기'},
+    {img:'/assets/onboarding_1.png',title:'진료실 앞에서\n기억이 안 날 때',desc:'지난번 무슨 약을 먹었는지, 어느 병원에 갔는지\n떠오르지 않아 당황했던 적 있나요?',btn:'다음'},
+    {img:'/assets/onboarding_2.png',title:'한 줄만 말하면\n내 몸의 기록이 완성돼요',desc:'“어제 내과 다녀왔어요” 한마디면\nAI가 진료 기록과 건강카드로 정리해요',btn:'다음'},
+    {img:'/assets/onboarding_3.png',title:'진료실에서\n바로 꺼내 보세요',desc:'복용약·알레르기·진료 기록을 한 장에 모아,\n기기 또는 계정에 안전하게 보관해요',btn:'시작하기'},
   ];
 
   const OnboardingView=()=>{
@@ -3775,15 +3988,15 @@ export default function App(){
     const isLast=onboardIdx===ONBOARDING_SLIDES.length-1;
     return(
       <div data-onboarding-view="" style={{position:'relative',width:'100%',height:'var(--app-vh)',maxHeight:'var(--app-vh)',minHeight:0,display:'flex',flexDirection:'column',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-        {/* Skip */}
-        <div style={{display:'flex',justifyContent:'flex-end',flexShrink:0,padding:'4px 8px 0'}}>
-          <button onClick={()=>{
+        {/* Skip — 첫 진입에서는 별도 저장 방식 화면 대신 마지막 슬라이드(저장 방식 선택 포함)로 바로 이동한다 */}
+        <div style={{display:'flex',justifyContent:'flex-end',flexShrink:0,padding:'4px 8px 0',minHeight:44}}>
+          {!isLast&&<button onClick={()=>{
               if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
-              else setAuthFlow('storage');
+              else setOnboardIdx(ONBOARDING_SLIDES.length-1);
             }}
             style={{minHeight:44,background:'none',border:'none',color:'var(--color-on-surface-variant)',fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:'0 8px'}}>
             건너뛰기
-          </button>
+          </button>}
         </div>
         {/* 상단 콘텐츠 — 화면이 짧으면 이 영역만 스크롤된다 */}
         <div data-onboarding-content="" style={{flex:1,minHeight:0,overflowY:'auto',display:'flex',flexDirection:'column',alignItems:'center',padding:'8px 24px 12px',boxSizing:'border-box'}}>
@@ -3804,87 +4017,39 @@ export default function App(){
             ))}
           </div>
         </div>
-        {/* 하단 CTA — 항상 뷰포트 안에 고정한다 */}
-        <div data-onboarding-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)'}}>
-          <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
-            onClick={()=>{
-              if(isLast){
-                if(newUserOnboarding){setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}
-                else setAuthFlow('storage');
-              } else {
-                setOnboardIdx(i=>i+1);
-              }
-            }}>
-            {slide.btn}
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  const StorageSelectView=()=>{
-    const selCard:React.CSSProperties={border:'2px solid var(--color-primary)',backgroundColor:'var(--color-surface-container)'};
-    const unselCard:React.CSSProperties={border:'1px solid #ddd5e9',backgroundColor:'#ede8f5'};
-    const iconCircle:React.CSSProperties={width:40,height:40,borderRadius:20,backgroundColor:'rgba(91,111,166,0.12)',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'};
-    const cardBase:React.CSSProperties={position:'relative',width:'100%',borderRadius:24,overflow:'hidden',cursor:'pointer',textAlign:'left',fontFamily:'inherit',flexShrink:0};
-    return(
-      <div data-storage-view="" style={{position:'relative',width:'100%',height:'var(--app-vh)',maxHeight:'var(--app-vh)',minHeight:0,display:'flex',flexDirection:'column',overflow:'hidden',backgroundColor:'var(--color-background)'}}>
-        <div style={{flex:1,minHeight:0,overflowY:'auto',display:'flex',flexDirection:'column',gap:12,padding:'32px 16px 12px',boxSizing:'border-box'}}>
-          {/* Title */}
-          <div style={{fontSize:24,fontWeight:700,lineHeight:'34px',color:'var(--color-on-surface)',letterSpacing:-0.3}}>
-            어디에 기록을<br/>저장할까요?
-          </div>
-          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-            저장 방식은 나중에 변경할 수 있어요
-          </div>
-          {/* Device card */}
-          <button onClick={()=>setStorageChoice('device')}
-            style={{...cardBase,height:190,...(storageChoice==='device'?selCard:unselCard)}}>
-            <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
-              {sym('smartphone',22,'#5b6fa6')}
-            </div>
-            <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>기기</div>
-            <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>이 기기에 저장</div>
-            <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>
-              계정 없이 바로 시작해요. 기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸면 기록을 잃을 수 있어요.
-            </div>
-          </button>
-          {/* Account card */}
-          <button onClick={()=>setStorageChoice('account')}
-            style={{...cardBase,height:176,...(storageChoice==='account'?selCard:unselCard)}}>
-            <div style={{position:'absolute',left:15,top:15,...iconCircle}}>
-              {sym('cloud',22,'#5b6fa6')}
-            </div>
-            <div style={{position:'absolute',left:15,top:63,fontSize:12,fontWeight:500,color:'#5b6fa6',width:40,textAlign:'center'}}>클라우드</div>
-            <div style={{position:'absolute',left:71,top:18,right:16,fontSize:20,fontWeight:700,color:'var(--color-primary)'}}>계정으로 저장</div>
-            <div style={{position:'absolute',left:71,top:56,right:16,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface)'}}>
-              이메일 계정으로 로그인하면 이후 기록을 클라우드에 저장해요. 기존 기기 기록은 직접 선택하기 전까지 옮기지 않아요.
-            </div>
-          </button>
-          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-            저장 방식을 선택하면 다음 단계로 이동해요.
-          </div>
-          <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-            저장 방식은 프로필에서 확인할 수 있어요.
-          </div>
-        </div>
-        {/* 선택 후 계속 button — 항상 뷰포트 안에 고정 */}
-        <div data-storage-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)'}}>
-          <button
-            disabled={!storageChoice}
-            onClick={()=>{
-              if(storageChoice==='device'){
-                localStorage.setItem('storage_mode','device');
-                localStorage.setItem(FIRST_RUN_KEY,'1');
-                setDeviceMode(true);
-                setSession(null);
-              } else {
-                setAuthFlow('login');
-              }
-            }}
-            style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block',opacity:storageChoice?1:0.38,cursor:storageChoice?'pointer':'default'}}>
-            선택 후 계속
-          </button>
+        {/* 하단 CTA — 항상 뷰포트 안에 고정한다. 마지막 장에서는 저장 방식 선택을 함께 받아 화면 한 단계를 덜 거친다. */}
+        <div data-onboarding-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',gap:8}}>
+          {isLast&&newUserOnboarding?(
+            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+              onClick={()=>{setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}}>
+              시작하기
+            </button>
+          ):isLast?(
+            <>
+              <button data-onboarding-device="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+                onClick={()=>{
+                  localStorage.setItem('storage_mode','device');
+                  localStorage.setItem(FIRST_RUN_KEY,'1');
+                  setDeviceMode(true);
+                  setSession(null);
+                }}>
+                이 기기에 저장하고 시작하기
+              </button>
+              <button data-onboarding-account=""
+                onClick={()=>{setAuthFlow('login');}}
+                style={{width:'100%',height:48,borderRadius:100,border:'1px solid #909090',background:'transparent',color:'var(--color-on-surface)',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+                계정으로 저장하기
+              </button>
+              <div style={{fontSize:13,lineHeight:'18px',textAlign:'center',color:'var(--color-on-surface-variant)'}}>
+                저장 방식은 나중에 MY에서 바꿀 수 있어요
+              </div>
+            </>
+          ):(
+            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+              onClick={()=>{setOnboardIdx(i=>i+1);}}>
+              {slide.btn}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -4453,7 +4618,6 @@ export default function App(){
 
   const AuthFlowScreen=()=>{
     if(authFlow==='onboarding')return OnboardingView();
-    if(authFlow==='storage')return StorageSelectView();
     if(authFlow==='login')return LoginView();
     if(authFlow==='terms')return TermsView();
     if(authFlow==='signup')return SignupView();
@@ -4812,6 +4976,7 @@ export default function App(){
       {PolicyOverlay()}
       {chatOpen&&ChatOverlay()}
       {manualOpen&&ManualInputOverlay()}
+      {undatedOpen&&UndatedSheet()}
       {recordCatOpen&&RecordGroupSheet()}
       {detail&&DetailOverlay()}
       {showCatSheet&&CatSheet()}

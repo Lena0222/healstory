@@ -336,7 +336,8 @@ function photoCount() {return document.querySelectorAll('[data-chat-photo]').len
   await tap(byLabel('전송'));
   await settle(100);
   assert.equal(state.calls.chat.length, 0, '동의 false → 첨부 전송도 /api/chat 호출 없음');
-  assert.ok(text().includes(AI_CONSENT_MSG), 'AI 국외이전 동의 안내 표시');
+  assert.ok(document.querySelector('[data-inline-consent-card]'), '채팅 화면 안 인라인 AI 동의 카드 표시');
+  assert.match(text(), /지금 동의하고 바로 정리하기/);
   await unmount();
 
   // ════════════════════════════════════════════════════════════

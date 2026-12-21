@@ -26,7 +26,7 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 window.HTMLElement.prototype.scrollIntoView = function () {};
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
+const AI_CONSENT_MSG = 'AI 기록 정리를 쓰려면 동의가 필요해요';
 
 function jsonRes(status, payload) {
   return {ok: status >= 200 && status < 300, status, json: async () => payload};
@@ -319,11 +319,12 @@ async function tryChatSend() {
   await tap(byLabel('뒤로가기'));
   assert.equal(consentScreen(), null, '뒤로가기로 약관 동의 설정 닫힘');
 
-  // 3) 동의 OFF 상태: AI 채팅 차단 + 새 문구 안내
+  // 3) 동의 OFF 상태: AI 채팅 차단 + 채팅 안 인라인 동의 카드
   await tryChatSend();
   assert.equal(state.calls.chat.length, 0, '동의 false → /api/chat 호출 없음');
-  assert.ok(text().includes(AI_CONSENT_MSG), '약관 동의 설정 안내 문구 표시');
-  assert.ok(text().includes('마이 > 약관 동의 설정'), '새 안내 문구');
+  assert.ok(document.querySelector('[data-inline-consent-card]'), '인라인 동의 카드 표시');
+  assert.ok(text().includes(AI_CONSENT_MSG), '인라인 동의 카드 안내 문구 표시');
+  assert.ok(text().includes('지금 동의하고 바로 정리하기'), '인라인 동의 버튼 표시');
   await tap(byLabel('뒤로가기')); // 채팅 닫기
 
   // 4) AI 국외 이전 토글 ON → 저장 + 즉시 aiConsentBlocked 해제
@@ -363,6 +364,7 @@ async function tryChatSend() {
   await tap(byLabel('뒤로가기'));
   await tryChatSend();
   assert.equal(state.calls.chat.length, 1, '동의 OFF → 다시 /api/chat 호출 없음');
+  assert.ok(document.querySelector('[data-inline-consent-card]'), '다시 인라인 동의 카드 표시');
   assert.ok(text().includes(AI_CONSENT_MSG), '차단 안내 표시');
   await tap(byLabel('뒤로가기'));
 

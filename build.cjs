@@ -17,6 +17,8 @@ function bundle(filename){
 }
 const entry=bundle(path.join(root,'src/browser.tsx'));fs.mkdirSync(path.join(root,'dist'),{recursive:true});fs.writeFileSync(path.join(root,'dist/app.js'),`(()=>{const modules=[${modules.join(',\n')}];const cache={};function require(id){if(cache[id])return cache[id].exports;const module={exports:{}};cache[id]=module;modules[id](module,module.exports,require);return module.exports;}require(${entry});})();`);
 fs.copyFileSync(path.join(root,'src/styles.css'),path.join(root,'dist/styles.css'));fs.mkdirSync(path.join(root,'dist/app'),{recursive:true});fs.copyFileSync(path.join(root,'src/app/globals.css'),path.join(root,'dist/app/globals.css'));fs.copyFileSync(path.join(root,'index.html'),path.join(root,'dist/index.html'));
+// PWA manifest (iPhone Safari 홈 화면 추가용) — dist/manifest.webmanifest 로 배포
+const manifestSrc=path.join(root,'manifest.webmanifest');if(fs.existsSync(manifestSrc))fs.copyFileSync(manifestSrc,path.join(root,'dist/manifest.webmanifest'));
 // Copy static assets
 const srcAssets=path.join(root,'src/assets');if(fs.existsSync(srcAssets)){const copyDir=(src,dest)=>{fs.mkdirSync(dest,{recursive:true});for(const f of fs.readdirSync(src)){const s=path.join(src,f),d=path.join(dest,f);fs.statSync(s).isDirectory()?copyDir(s,d):fs.copyFileSync(s,d);}};copyDir(srcAssets,path.join(root,'dist/assets'));}
 // 독립 랜딩페이지: dist/landing.html + dist/landing/* 로 출력한다(루트 '/\' 앱 index.html은 그대로).

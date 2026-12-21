@@ -394,7 +394,7 @@ const nowIso = () => new Date().toISOString();
 
   // 신규 이메일 회원 → 온보딩 → 건너뛰고 홈
   await settle(100);
-  assert.match(text(), /내 건강 기록, 한 곳에 모아요/, '신규 가입 후 온보딩');
+  assert.match(text(), /진료실 앞에서/, '신규 가입 후 온보딩');
   await tap(byText('건너뛰기'));
   await settle(1700);
   assert.match(text(), /기록하기|오늘의 기록|Healstory/, '온보딩 후 홈');

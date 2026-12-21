@@ -26,7 +26,7 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 window.HTMLElement.prototype.scrollIntoView = function () {};
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const AI_CONSENT_MSG = 'AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
+const AI_CONSENT_MSG = '채팅 화면의 동의 카드에서 동의해 주세요.';
 
 function jsonRes(status, payload) {
   return {ok: status >= 200 && status < 300, status, json: async () => payload};
@@ -357,39 +357,51 @@ const localRecord = (id, title) => ({id, date: today, dateNote: '', category: '�
   await unmount();
 
   // ════════════════════════════════════════════════════════════
-  // 4) AI 국외이전 동의 false → AI 채팅·음성·건강카드 AI 대화 차단 + 안내, 직접 입력 안내
+  // 4) AI 국외이전 동의 false → 채팅 화면 안 인라인 동의 카드 + [지금 동의하고 바로 정리하기]
   // ════════════════════════════════════════════════════════════
   resetAll(); loginScreen(); loginSession({}, {ai_transfer_agreed: false});
   state.healthCardRow = {medications: ['약A'], allergies: [], conditions: [], family_history: []}; // 건강카드가 비어있지 않아 record 모드
   await mount();
   await tap(byLabel('기록하기'));
   assert.match(text(), /진료 내용을 편하게 말해줘요/);
+  assert.ok(document.querySelector('[data-inline-consent-card]'), '채팅 화면 안 인라인 동의 카드 표시');
+  assert.match(text(), /지금 동의하고 바로 정리하기/);
   setInput(document.querySelector('textarea[placeholder="건강 기록 남기기"]'), '어제 두통 있었어요');
   await tap(byLabel('전송'));
   await settle(80);
   assert.equal(state.calls.chat.length, 0, '동의 false → /api/chat 호출 없음');
-  assert.ok(text().includes(AI_CONSENT_MSG), 'AI 국외이전 동의 안내 표시');
+  assert.ok(document.querySelector('[data-inline-consent-card]'), '동의 전에는 카드 유지');
+  assert.equal(/마이 > 약관 동의 설정/.test(text()), false, '마이페이지로 보내지 않는다');
   // 음성 입력도 차단
   await tap(byLabel('음성 입력'));
   await settle(50);
   assert.equal(state.calls.transcribe.length, 0, '동의 false → /api/transcribe 호출 없음');
-  assert.ok(text().includes(AI_CONSENT_MSG));
+  assert.ok(text().includes(AI_CONSENT_MSG), '음성 입력 차단 안내');
+  // 카드에서 바로 동의 → 프로필 저장 + 보내려던 내용 즉시 정리
+  await tap(document.querySelector('[data-inline-consent-agree]'));
+  await settle(120);
+  assert.equal(state.calls.chat.length, 1, '동의 직후 보내려던 내용 /api/chat 호출');
+  assert.ok(state.calls.updateUser.some(c => c.data && c.data.ai_transfer_agreed === true), 'updateUser ai_transfer_agreed: true');
+  assert.equal(document.querySelector('[data-inline-consent-card]'), null, '동의 후 인라인 카드 제거');
   // AI 없이 직접 입력하기로 이동 가능
   await tap(document.querySelector('[data-manual-entry-chat]'));
   assert.match(text(), /AI 없이 직접 적어서 저장해요/, '직접 입력 모달로 전환');
   await unmount();
 
-  // 건강카드 AI 대화(healthcard 모드)도 차단
+  // 건강카드 AI 대화(healthcard 모드)도 인라인 동의 카드로 이어서 진행
   resetAll(); loginScreen(); loginSession({}, {ai_transfer_agreed: false});
   state.healthCardRow = null; // 빈 카드 → healthcard 모드
   await mount();
   await tap(byLabel('기록하기'));
   assert.match(text(), /기본 건강카드를 먼저 만들어요/);
+  assert.ok(document.querySelector('[data-inline-consent-card]'), 'healthcard 모드에서도 인라인 동의 카드');
   setInput(document.querySelector('textarea[placeholder="건강 기록 남기기"]'), '고혈압약 먹어요');
   await tap(byLabel('전송'));
   await settle(80);
   assert.equal(state.calls.healthcard.length, 0, '동의 false → /api/health-card 호출 없음');
-  assert.ok(text().includes(AI_CONSENT_MSG));
+  await tap(document.querySelector('[data-inline-consent-agree]'));
+  await settle(120);
+  assert.equal(state.calls.healthcard.length, 1, '동의 직후 보내려던 건강카드 대화 진행');
   await unmount();
 
   // 동의 true → 호출 시 Authorization: Bearer <access_token> 자동 첨부(P0-7)
@@ -426,7 +438,7 @@ const localRecord = (id, title) => ({id, date: today, dateNote: '', category: '�
   assert.equal(state.calls.rpc.filter(c => c.name === 'delete_user').length, 2);
   assert.equal(state.calls.signOut, 1, '성공 시 signOut');
   assert.equal(window.localStorage.length, 0, 'localStorage.clear()');
-  assert.match(text(), /내 건강 기록, 한 곳에 모아요/, '온보딩으로 초기화');
+  assert.match(text(), /진료실 앞에서/, '온보딩으로 초기화');
   await unmount();
 
   // ════════════════════════════════════════════════════════════

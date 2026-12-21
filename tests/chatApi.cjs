@@ -84,6 +84,9 @@ function reply(extracted, extra = {}) {
   assert.match(systemPrompt, /specialtyCards/);
   assert.match(systemPrompt, /치과·교정/);
   assert.match(systemPrompt, /가다실/);
+  // 카테고리 4종 통일 — 프롬프트에 6종 목록이 남지 않는다
+  assert.match(systemPrompt, /반드시 아래 4개 중 하나/);
+  assert.doesNotMatch(systemPrompt, /갑상선·내분비" \| "피부·기타/);
   // 모델이 question 없이 확정해도 검사 종류를 묻도록 응답 방어
   assert.equal(r1.body.question, api.EXAM_KIND_QUESTION, '검사 종류가 없으면 question으로 되묻는다');
   assert.ok(r1.body.missing.includes('검사 종류'), 'missing에 검사 종류 포함');
@@ -191,10 +194,27 @@ function reply(extracted, extra = {}) {
   assert.equal(rArr1.status, 200);
   assert.equal(rArr1.body.items.length, 0);
   assert.equal(rArr1.body.extracted.title, '알레르기 검사');
+  // AI가 예전 6종 카테고리를 돌려줘도 응답 단계에서 앱 4종으로 맞춘다
+  const rCat1 = await call(
+    {messages: [{role: 'user', content: '갑상선 초음파 다녀왔어요'}], mode: 'record'},
+    reply({...baseExtracted, category: '갑상선·내분비', title: '갑상선 초음파', planned: false}),
+  );
+  assert.equal(rCat1.body.extracted.category, '검사·치료', '갑상선·내분비 → 검사·치료');
+  const rCat2 = await call(
+    {messages: [{role: 'user', content: '피부과 다녀왔어요'}], mode: 'past'},
+    reply({...baseExtracted, category: '피부·기타', title: '피부 진료', planned: false}),
+  );
+  assert.equal(rCat2.body.extracted.category, '일상·증상', '피부·기타 → 일상·증상');
+  const rCatBatch = await callRaw(JSON.stringify([
+    {extracted: {date: '2026-12-01', date_note: null, category: '갑상선·내분비', title: 'A', hospital: null, body: null, cost: null, planned: false}},
+    {extracted: {date: '2026-12-02', date_note: null, category: '피부·기타', title: 'B', hospital: null, body: null, cost: null, planned: false}},
+  ]));
+  assert.equal(rCatBatch.body.items[0].category, '검사·치료', 'batch 항목도 4종');
+  assert.equal(rCatBatch.body.items[1].category, '일상·증상');
   // JSON이 전혀 아니면 500 안전 오류
   const rBad = await callRaw('죄송합니다, JSON을 만들 수 없어요');
   assert.equal(rBad.status, 500);
   assert.equal(rBad.body.error, api.SAFE_SERVER_ERROR);
 
-  console.log('PASS: /api/chat — 검사·검진인데 검사 종류가 빠지면 missing "검사 종류" + question으로 되묻기(SYSTEM/PAST_SYSTEM 프롬프트 및 응답 방어), Gemini 배열·코드펜스 JSON 응답 정규화');
+  console.log('PASS: /api/chat — 검사·검진인데 검사 종류가 빠지면 missing "검사 종류" + question으로 되묻기(SYSTEM/PAST_SYSTEM 프롬프트 및 응답 방어), 카테고리 6종→4종 정규화, Gemini 배열·코드펜스 JSON 응답 정규화');
 })().catch(e => {console.error(e); process.exit(1);});

@@ -57,7 +57,8 @@
     "test:meds": "node tests/chatMedsApi.cjs && node tests/medicationUi.cjs",
     "test:polish": "node tests/uiPolishUi.cjs",
     "test:consent": "node tests/consentSettingsUi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent",
+    "test:step2": "node tests/step2Data.cjs && node tests/step2Ui.cjs",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent && npm run test:step2",
     "test:p0": "node tests/policies.cjs && node tests/sqlDocs.cjs && node tests/securityApi.cjs && node tests/supportApi.cjs && node tests/storageApi.cjs && node tests/p0Ui.cjs"
   },
   "private": true

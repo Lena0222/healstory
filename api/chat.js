@@ -136,6 +136,22 @@ function safeGeminiMessage(status) {
   return SAFE_SERVER_ERROR;
 }
 
+// 기록 카테고리 4종 — 앱 표시 카테고리(src/lib/categories.ts)와 같은 목록.
+// 모델이 예전 6종(갑상선·내분비, 피부·기타)을 돌려줘도 응답 단계에서 4종으로 맞춘다.
+export const APP_CATEGORIES = ['일상·증상', '여성 건강', '치과·교정', '검사·치료'];
+const CATEGORY_ALIAS = { '갑상선·내분비': '검사·치료', '피부·기타': '일상·증상' };
+export function normalizeChatCategory(raw) {
+  const name = String(raw ?? '').trim();
+  if (APP_CATEGORIES.includes(name)) return name;
+  if (CATEGORY_ALIAS[name]) return CATEGORY_ALIAS[name];
+  if (/갑상선|내분비/.test(name)) return '검사·치료';
+  if (/피부/.test(name)) return '일상·증상';
+  if (/여성|산부인과|생리/.test(name)) return '여성 건강';
+  if (/치과|교정|치아/.test(name)) return '치과·교정';
+  if (/검사|치료|검진/.test(name)) return '검사·치료';
+  return '일상·증상';
+}
+
 export const EXAM_KIND_MISSING = '검사 종류';
 export const EXAM_KIND_QUESTION = '어떤 검사인지도 알려주시겠어요? (예: 피검사, 초음파, 건강검진)';
 // 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)
@@ -350,7 +366,7 @@ ${buildPastContextBlock(context)}
 추출 필드와 응답 형식은 아래 동일:
 - date: YYYY-MM-DD. 모호하면 추정값. 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로. 확실하면 null.
-- category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
+- category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" 중 하나 (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
 - title, hospital, body, cost, planned, missing, question, new_medications
 ${MED_RULES}
 
@@ -376,7 +392,7 @@ ${MED_RULES}
 - date: YYYY-MM-DD 형식. 모호하면 추정값 제안 (예: "겨울쯤"→해당 연도 12-01). 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로 (예: "2023년 겨울쯤"). 확실하면 null.
 ${MED_RULES}
-- category: 반드시 아래 6개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" | "갑상선·내분비" | "피부·기타"
+- category: 반드시 아래 4개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
 - title: 한 줄 제목 (예: "혈압약 처방", "갑상선 초음파 검사", "피검사 예정")
 - hospital: 병원명. 없으면 null.
 - body: 상세 메모. 없으면 null.
@@ -534,6 +550,7 @@ ${ATTACHMENT_RULES}
     const fixDates = (obj, allowTodayFill) => {
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
       obj.cost = normalizeCost(obj.cost);
+      obj.category = normalizeChatCategory(obj.category);
       const saidToday = /오늘|방금|아까|지금/.test(userText);
       if (allowTodayFill && !obj.date && saidToday) obj.date = todayKST;
       if (typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date)) {

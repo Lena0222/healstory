@@ -191,9 +191,8 @@ function record(over = {}) {
   assert.equal(window.localStorage.getItem('healstory.fab_hint.seen'), null, '온보딩 중에는 힌트 표시 기록 없음');
   assert.equal(fabHintEl(), null, '온보딩 중에는 힌트 없음');
   await tap(byText('건너뛰기'));
-  assert.match(text(), /이 기기에 저장/, '저장 방식 선택 화면');
-  await tap(allButtons().find(b => (b.textContent || '').includes('이 기기에 저장')));
-  await tap(byText('선택 후 계속'));
+  assert.match(text(), /이 기기에 저장하고 시작하기/, '온보딩 마지막 장에서 저장 방식 선택');
+  await tap(byText('이 기기에 저장하고 시작하기'));
   await settle(60);
   assert.equal(fabHintEl()?.getAttribute('data-fab-hint-phase'), 'shown', '메인 진입 시점부터 힌트 표시');
   assert.equal(window.localStorage.getItem('healstory.fab_hint.seen'), '1', '메인에 표시될 때 1회 기록');

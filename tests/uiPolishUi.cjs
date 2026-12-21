@@ -485,18 +485,20 @@ async function openCalendar() {
   assert.equal(nextBtn.style.height, '48px');
   assert.equal(nextBtn.style.width, '100%');
   assert.equal(obContent.contains(nextBtn), false, '다음 버튼은 스크롤 콘텐츠 밖 CTA에 있음');
-  // 슬라이드 이동 후 마지막 버튼은 '시작하기', 그다음 저장 방식 선택 화면도 같은 구조
+  // 슬라이드 이동 후 마지막 장에서는 저장 방식 선택을 함께 받는다(별도 저장 방식 화면 없이 한 단계 덜 거침)
   await tap(nextBtn);
   await tap(document.querySelector('[data-onboarding-next]'));
-  assert.equal((document.querySelector('[data-onboarding-next]').textContent || '').trim(), '시작하기');
-  await tap(document.querySelector('[data-onboarding-next]'));
-  const stView = document.querySelector('[data-storage-view]');
-  assert.ok(stView, '저장 방식 선택 화면');
-  assert.equal(stView.style.height, 'var(--app-vh)');
-  const stCta = document.querySelector('[data-storage-cta]');
-  assert.equal(stCta.style.flexShrink, '0', '저장 방식 하단 CTA flexShrink:0');
-  assert.match(appSrcEarly, /data-storage-cta[\s\S]{0,220}safe-area-inset-bottom/, '저장 방식 하단 safe-area-inset-bottom 패딩');
-  assert.ok(byText('선택 후 계속'), '선택 후 계속 버튼');
+  assert.equal(document.querySelector('[data-onboarding-next]'), null, '마지막 장은 다음 버튼 대신 저장 방식 버튼');
+  assert.equal(document.querySelector('[data-storage-view]'), null, '별도 저장 방식 선택 화면 없음');
+  const deviceBtn = document.querySelector('[data-onboarding-device]');
+  const accountBtn = document.querySelector('[data-onboarding-account]');
+  assert.ok(deviceBtn, '이 기기에 저장 버튼');
+  assert.ok(accountBtn, '계정으로 저장 버튼');
+  assert.match(deviceBtn.textContent || '', /이 기기에 저장하고 시작하기/);
+  assert.match(accountBtn.textContent || '', /계정으로 저장하기/);
+  assert.equal(obCta.contains(deviceBtn), true, '저장 방식 버튼은 스크롤 콘텐츠 밖 CTA에 있음');
+  assert.equal(obCta.style.flexShrink, '0', '온보딩 마지막 장 하단 CTA flexShrink:0');
+  assert.match(appSrcEarly, /data-onboarding-cta[\s\S]{0,220}safe-area-inset-bottom/, '온보딩 CTA safe-area-inset-bottom 패딩');
   await unmount();
 
   // CSS·소스 확인: 100vh 폴백 + dvh 지원, App.tsx에 100vh 직접 사용 없음
