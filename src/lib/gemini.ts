@@ -1,6 +1,8 @@
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  // 기록 저장 완료 표시 — 대화 내역에는 남기고 /api/chat에는 보내지 않으며, 다음 주제의 경계로 쓴다.
+  saved?: boolean;
 }
 
 export interface ExtractedRecord {
@@ -82,10 +84,15 @@ export async function sendChat(
   mode: 'record' | 'past' = 'record',
   context?: { records?: any[]; healthCard?: HealthCard },
   attachments?: AiAttachment[],
+  draftId?: string,
 ): Promise<ChatResponse> {
-  const body: Record<string, unknown> = {messages, mode, context};
+  // saved 표시 같은 UI용 필드는 서버로 보내지 않는다(role·content만).
+  const payloadMessages = messages.map(({role, content}) => ({role, content}));
+  const body: Record<string, unknown> = {messages: payloadMessages, mode, context};
   // 사진·PDF 첨부가 있을 때만 attachments를 싣는다([{ mimeType, data(base64) }], 최대 3개).
   if (attachments && attachments.length) body.attachments = attachments;
+  // 로그인 사용자의 백그라운드 초안 추적용 id — 서버는 토큰·id가 있을 때만 pending_chat_drafts에 기록한다.
+  if (draftId) body.draftId = draftId;
   return postJson('/api/chat', body);
 }
 

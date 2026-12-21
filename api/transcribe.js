@@ -13,8 +13,20 @@ function safeGeminiMessage(status) {
   return SAFE_SERVER_ERROR;
 }
 // 음성 받아쓰기처럼 단순한 작업은 응답이 가장 빠른 Flash Lite를 최우선으로 두고,
-// 실패·과부하 시에만 상위 Flash 모델로 넘어간다.
-export const TRANSCRIBE_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
+// 실패·과부하·무응답 시에만 다음 모델로 넘어간다(2026-12-18 Gemini API 문서 기준 GA 모델 위주).
+export const TRANSCRIBE_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+// 모델별 응답 대기 한도 — 시간 안에 응답이 없으면 요청을 끊고 바로 다음 모델로 넘어간다.
+export const TRANSCRIBE_TIMEOUT_MS = 15000;
+// Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산.
+export const TRANSCRIBE_TOTAL_TIMEOUT_MS = 45000;
+
+// Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
+export function buildTranscribeGenerationConfig(model, base = {}) {
+  const config = { ...base };
+  if (model === 'gemini-2.5-flash') config.thinkingConfig = { thinkingBudget: 0 };
+  else if (model === 'gemini-3.8-flash' || model === 'gemini-3.6-flash') config.thinkingConfig = { thinkingLevel: 'LOW' };
+  return config;
+}
 export const DEFAULT_AUDIO_MIME = 'audio/webm';
 
 export const TRANSCRIBE_PROMPT = [
@@ -113,11 +125,16 @@ export default async function handler(req, res) {
   const cleanMimeType = cleanAudioMimeType(mimeType);
 
   try {
+    const startedAt = Date.now();
     let data = null;
     let lastStatus = 500;
     let ok = false;
 
     for (const model of TRANSCRIBE_MODELS) {
+      // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
+      const remainingMs = TRANSCRIBE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+      if (remainingMs <= 0) { lastStatus = 503; break; }
+      const timeoutMs = Math.min(TRANSCRIBE_TIMEOUT_MS, remainingMs);
       let response = null;
       try {
         response = await fetch(
@@ -135,17 +152,25 @@ export default async function handler(req, res) {
                 ],
               },
             ],
-            generationConfig: { temperature: 0 },
+            generationConfig: buildTranscribeGenerationConfig(model, { temperature: 0 }),
           }),
+          // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
+          signal: AbortSignal.timeout(timeoutMs),
         }
         );
+        try { data = await response.json(); } catch (parseErr) {
+          // 응답 본문을 읽다 타임아웃된 경우도 다음 모델로 넘긴다.
+          if (parseErr && (parseErr.name === 'TimeoutError' || parseErr.name === 'AbortError')) throw parseErr;
+          data = null;
+        }
       } catch (fetchErr) {
-        // 네트워크 예외는 다음 모델로 넘어가 본다.
+        // 타임아웃·네트워크 예외는 로그만 남기고 다음 모델로 넘어간다.
+        const timedOut = !!fetchErr && (fetchErr.name === 'TimeoutError' || fetchErr.name === 'AbortError');
+        console.error(`[api/transcribe] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, fetchErr?.message || String(fetchErr));
         lastStatus = 503;
         data = { error: { message: fetchErr?.message || 'network error' } };
         continue;
       }
-      try { data = await response.json(); } catch { data = null; }
       lastStatus = response.status;
       if (response.ok) { ok = true; break; }
       const msg = (data?.error?.message || '').toLowerCase();

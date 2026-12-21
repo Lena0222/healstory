@@ -16,20 +16,94 @@ export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠�
 export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
 export const SAFE_INVALID_ATTACHMENT_ERROR = '첨부 파일 형식이 올바르지 않아요. JPG·PNG·WebP·HEIC 이미지 또는 PDF만 보낼 수 있어요.';
 
-// 모델 우선순위: 응답이 가장 빠른 Flash Lite를 1순위로 두고, 실패·과부하·무응답이면 상위 모델로 넘어간다.
-export const CHAT_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
+// 모델 우선순위: 2026-12-18 Gemini API 문서 기준으로 실제로 응답하는 GA 모델 위주로 정리했다.
+// - gemini-2.5-flash-lite: 응답이 가장 빠르고 기존 키로 계속 사용 가능(1순위)
+// - gemini-3.5-flash-lite: 2026-07 GA, 기본 thinking MINIMAL — JSON 추출용 저지연 모델(2.5-flash의 공식 대체)
+// - gemini-3.8-flash / gemini-3.6-flash: GA. 기본 thinking MEDIUM이라 thinkingLevel LOW로 지연을 줄인다.
+// - gemini-2.5-flash는 2026-12-01 폐기되어 3.5-flash-lite로 자동 라우팅되고, gemini-3-flash-preview는
+//   프리뷰(권장 대체 3.6-flash)라 목록에서 뺐다.
+export const CHAT_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 // 모델별 응답 대기 한도 — 시간 안에 응답이 없으면 요청을 끊고 바로 다음 모델로 넘어간다.
-export const CHAT_TIMEOUT_MS = 10000;
-export const CHAT_ATTACHMENT_TIMEOUT_MS = 20000; // 사진·PDF 판독은 오래 걸릴 수 있어 넉넉히
+export const CHAT_TIMEOUT_MS = 12000; // 단일 텍스트 record 요청
+// past 모드 여러 줄 과거 기록 정리·사진/PDF 판독은 오래 걸릴 수 있어 넉넉히 기다린다.
+export const CHAT_PAST_TIMEOUT_MS = 25000;
+export const CHAT_ATTACHMENT_TIMEOUT_MS = 25000;
 // Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산(남은 시간만큼만 다음 모델을 기다린다).
-export const CHAT_TOTAL_TIMEOUT_MS = 50000;
+export const CHAT_TOTAL_TIMEOUT_MS = 53000;
 
-// gemini-2.5-flash 는 thinking 이 켜져 있으면 오래 멈출 수 있어 끈다(thinkingBudget: 0).
-// 이 옵션을 거부하는 다른 모델에는 넣지 않도록 모델명으로 분기한다.
+// Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
+// - gemini-2.5-flash: thinkingBudget 0 (과거 호환)
+// - gemini-3.8-flash / gemini-3.6-flash: 기본 MEDIUM → LOW로 낮춰 응답을 빠르게
+// - 3.5-flash-lite는 기본이 MINIMAL이라 별도 옵션을 넣지 않는다.
 export function buildGenerationConfig(model, base = {}) {
   const config = { ...base };
   if (model === 'gemini-2.5-flash') config.thinkingConfig = { thinkingBudget: 0 };
+  else if (model === 'gemini-3.8-flash' || model === 'gemini-3.6-flash') config.thinkingConfig = { thinkingLevel: 'LOW' };
   return config;
+}
+
+// past 모드 프롬프트용 경량 컨텍스트 — 기존 기록 목록은 넣지 않고 건강카드 핵심 요약만 전달한다.
+export function buildPastContextBlock(context) {
+  const card = context && typeof context === 'object' && context.healthCard && typeof context.healthCard === 'object' ? context.healthCard : null;
+  if (!card) return '\n\n[사용자 저장 기록 참고 데이터 — 최소 요약]\n기존 기록 목록은 과거 기록 추출에 넣지 않는다. 저장된 건강카드 없음.';
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const slim = {
+    medications: arr(card.medications),
+    allergies: arr(card.allergies),
+    conditions: arr(card.conditions),
+    familyHistory: arr(card.familyHistory),
+    pastMedications: arr(card.pastMedications),
+    supplements: arr(card.supplements),
+    vaccinations: arr(card.vaccinations),
+    specialtyCards: card.specialtyCards && typeof card.specialtyCards === 'object' && !Array.isArray(card.specialtyCards) ? card.specialtyCards : {},
+  };
+  let json = JSON.stringify(slim);
+  if (json.length > 4000) json = json.slice(0, 4000);
+  return `\n\n[사용자 저장 기록 참고 데이터 — 최소 요약]\n기존 기록 목록은 넣지 않았다. 기본 건강카드 핵심 요약(이미 아는 상시 이력이므로 과거 기록으로 중복 생성하지 않는다): ${json}`;
+}
+
+// ── 방법 A: 백그라운드 초안(pending_chat_drafts) 동기화 ──
+// 로그인 사용자의 JWT로 Supabase REST에 직접 기록한다(service_role 불필요).
+// 테이블 미생성(PGRST205/42P01)·네트워크 오류는 로그만 남기고 본 응답을 실패시키지 않는다.
+export const PENDING_DRAFT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const PENDING_DRAFT_SYNC_TIMEOUT_MS = 5000;
+
+export async function syncPendingDraft(draft, patch) {
+  if (!draft || !draft.id || !draft.userId || !draft.token) return false;
+  const url = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const anonKey = process.env.SUPABASE_ANON_KEY || '';
+  if (!url || !anonKey) return false;
+  const row = {
+    id: draft.id,
+    user_id: draft.userId,
+    mode: draft.mode,
+    status: patch.status,
+    user_messages: draft.userMessages,
+    result_json: patch.result_json ?? null,
+    error_message: patch.error_message ?? null,
+    updated_at: new Date().toISOString(),
+  };
+  try {
+    const res = await fetch(`${url}/rest/v1/pending_chat_drafts?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${draft.token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify(row),
+      signal: AbortSignal.timeout(PENDING_DRAFT_SYNC_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn('[api/chat] pending_chat_drafts sync skipped:', res.status);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn('[api/chat] pending_chat_drafts sync failed:', e && e.message ? e.message : e);
+    return false;
+  }
 }
 
 function isTimeoutError(e) {
@@ -149,7 +223,7 @@ export default async function handler(req, res) {
   const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
   if (!guard.ok) return;
 
-  const { messages, mode, context, attachments: rawAttachments } = req.body || {};
+  const { messages, mode, context, attachments: rawAttachments, draftId: rawDraftId } = req.body || {};
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'messages required' });
   }
@@ -221,6 +295,19 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: apiGuard.MESSAGES.CONFIG_ERROR });
   }
 
+  // 방법 A: 로그인 사용자 + 유효한 draftId + Bearer 토큰이 있으면 백그라운드 초안 행을 동기화한다.
+  const pendingUserId = guard.userId || (guard.user && guard.user.id ? String(guard.user.id) : '');
+  const pendingToken = apiGuard.getBearerToken(req);
+  const pendingDraft = (typeof rawDraftId === 'string' && PENDING_DRAFT_ID_RE.test(rawDraftId) && pendingUserId && pendingToken)
+    ? {
+        id: rawDraftId,
+        userId: pendingUserId,
+        token: pendingToken,
+        mode: mode === 'past' ? 'past' : 'record',
+        userMessages: messages.map(m => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user', content: typeof m?.content === 'string' ? m.content : '' })),
+      }
+    : null;
+
   const todayKST = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
 
   const PAST_SYSTEM = `당신은 힐스토리의 건강 기록 도우미입니다. 오늘 날짜는 ${todayKST}입니다. 사용자가 과거 기억을 떠올릴 수 있도록 단계적으로 질문하세요.
@@ -246,7 +333,7 @@ ${ATTACHMENT_RULES}
 ${MED_RULES}
 
 응답 형식 (JSON만):
-{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
+{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}${buildPastContextBlock(context)}`;
 
   const contextBlock = context?.records?.length || context?.healthCard
     ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드(현재 복용약·알레르기·진단·가족력 + 확장: 과거 장기복용 약 pastMedications, 영양제 supplements, 예방접종 vaccinations, 과별 상시 이력 specialtyCards): ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
@@ -324,7 +411,11 @@ ${ATTACHMENT_RULES}
 
   try {
     const startedAt = Date.now();
-    const perModelTimeoutMs = attachments.length ? CHAT_ATTACHMENT_TIMEOUT_MS : CHAT_TIMEOUT_MS;
+    if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'processing' });
+    // past 모드(여러 줄 과거 기록 정리)·첨부 판독은 모델당 25초, 단일 텍스트는 12초까지 기다린다.
+    const perModelTimeoutMs = attachments.length
+      ? CHAT_ATTACHMENT_TIMEOUT_MS
+      : mode === 'past' ? CHAT_PAST_TIMEOUT_MS : CHAT_TIMEOUT_MS;
     let data = null;
     let lastStatus = 500;
     let lastTimedOut = false;
@@ -358,6 +449,7 @@ ${ATTACHMENT_RULES}
         }
         // 업스트림(Gemini) 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
         console.error('[api/chat] gemini upstream error:', response.status, data?.error?.message || '');
+        if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: safeGeminiMessage(response.status) });
         return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
       } catch (modelErr) {
         // 타임아웃·네트워크 예외도 다음 모델로 넘어간다. 원문은 서버 로그에만 남긴다.
@@ -372,7 +464,9 @@ ${ATTACHMENT_RULES}
 
     if (!data?.candidates?.[0]?.content?.parts?.[0]?.text) {
       console.error('[api/chat] empty gemini response:', lastStatus, lastTimedOut ? 'timeout' : (data?.error?.message || ''));
-      return res.status(lastStatus).json({ error: safeGeminiMessage(lastStatus) });
+      const errMsg = safeGeminiMessage(lastStatus);
+      if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: errMsg });
+      return res.status(lastStatus).json({ error: errMsg });
     }
 
     const text = data.candidates[0].content.parts[0].text;
@@ -430,9 +524,11 @@ ${ATTACHMENT_RULES}
       }
     }
 
+    if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'ready', result_json: parsed });
     return res.status(200).json(parsed);
   } catch (e) {
     console.error('[api/chat] handler error:', e && e.stack ? e.stack : e);
+    if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: SAFE_SERVER_ERROR });
     return res.status(500).json({ error: SAFE_SERVER_ERROR });
   }
 }

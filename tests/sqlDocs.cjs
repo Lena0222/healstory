@@ -8,6 +8,7 @@ const photos = fs.readFileSync('docs/supabase-storage-photos.sql', 'utf8');
 const checkEmail = fs.readFileSync('docs/supabase-check-email.sql', 'utf8');
 const profilesSql = fs.readFileSync('docs/supabase-profiles.sql', 'utf8');
 const healthCardsV2 = fs.readFileSync('docs/supabase-health-cards-v2.sql', 'utf8');
+const pendingDrafts = fs.readFileSync('docs/supabase-pending-drafts.sql', 'utf8');
 
 // 1) delete_user: security definer + 빈 search_path + authenticated만 EXECUTE + 본인 데이터 삭제
 assert.match(del, /create or replace function public\.delete_user\(\)/);
@@ -63,4 +64,16 @@ assert.match(healthCardsV2, /add column if not exists supplements jsonb not null
 assert.match(healthCardsV2, /add column if not exists vaccinations jsonb not null default '\[\]'::jsonb/i);
 assert.match(healthCardsV2, /add column if not exists specialty_cards jsonb not null default '\{\}'::jsonb/i);
 
-console.log('PASS: SQL 문서 — delete_user(security definer·빈 search_path·authenticated 전용), support_inquiries(RLS insert·본인 select), record-photos(비공개 버킷·본인 폴더 RLS), check_email_available(security definer·빈 search_path·미인증 계정 true 유지·anon/authenticated 실행)');
+// 6) pending_chat_drafts: 방법 A 백그라운드 초안 테이블 + 본인 전용 RLS 4개(SELECT/INSERT/UPDATE/DELETE)
+assert.match(pendingDrafts, /create table if not exists public\.pending_chat_drafts/i);
+for (const col of ['id uuid primary key default gen_random_uuid', 'user_id uuid not null references auth.users(id) on delete cascade', 'mode text not null', 'status text not null', 'user_messages jsonb not null', 'result_json jsonb', 'error_message text', 'created_at timestamptz', 'updated_at timestamptz']) {
+  assert.ok(pendingDrafts.toLowerCase().includes(col.toLowerCase()), `pending_chat_drafts 컬럼: ${col}`);
+}
+assert.match(pendingDrafts, /alter table public\.pending_chat_drafts enable row level security/i);
+for (const op of ['select', 'insert', 'update', 'delete']) {
+  assert.match(pendingDrafts, new RegExp(`create policy "pending_chat_drafts_${op}_own"[\\s\\S]{0,120}?for ${op}[\\s\\S]{0,200}?auth\\.uid\\(\\) = user_id`, 'i'), `${op} 정책은 본인만`);
+}
+assert.match(pendingDrafts, /for insert[\s\S]{0,140}?with check \(auth\.uid\(\) = user_id\)/i, 'insert with check 본인');
+assert.match(pendingDrafts, /for update[\s\S]{0,220}?using \(auth\.uid\(\) = user_id\)[\s\S]{0,80}?with check \(auth\.uid\(\) = user_id\)/i, 'update using·with check 본인');
+
+console.log('PASS: SQL 문서 — delete_user(security definer·빈 search_path·authenticated 전용), support_inquiries(RLS insert·본인 select), record-photos(비공개 버킷·본인 폴더 RLS), check_email_available(security definer·빈 search_path·미인증 계정 true 유지·anon/authenticated 실행), pending_chat_drafts(본인 전용 RLS 4개·updated_at 트리거)');

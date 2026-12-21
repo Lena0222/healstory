@@ -213,19 +213,32 @@ function record(over = {}) {
   assert.equal(chatCalls[1].body.mode, 'past', '후속 답변도 past 모드 유지');
   assert.ok(chatCalls[1].body.messages.some(m => m.content === '2022년 겨울쯤이에요'));
   await tap(byLabel('뒤로가기'));
+  // 채팅 세션 유지 — 다시 열면 떠나기 전 past 대화가 그대로 이어진다(저장/새 주제 전까지).
+  await tap(byLabel('기록하기'));
+  assert.match(text(), /언제쯤 다녀오셨나요\?/, '다시 열어도 past 대화가 유지된다');
+  await tap(byLabel('뒤로가기'));
+  await unmount();
 
-  // 다른 칩은 record 모드로 그대로 전송
+  // 저장된 세션이 없는 새 시작에서 다른 칩은 record 모드로 그대로 전송
+  reset(); deviceMode(); setRecords([record()]);
+  chatResponder = (body) => ({intent: 'single', summary: null, items: [], extracted: null, missing: [], question: body.mode === 'past' ? '언제쯤 다녀오셨나요?' : '어떤 진료였는지 알려주세요.', new_medications: []});
+  await mount();
   await tap(byLabel('기록하기'));
   await tap(byText('검사 예약이 있어요'));
-  assert.equal(chatCalls.length, 3);
-  assert.equal(chatCalls[2].body.mode, 'record', '일반 칩은 record 모드');
-  assert.equal(chatCalls[2].body.messages[chatCalls[2].body.messages.length - 1].content, '검사 예약이 있어요');
+  assert.equal(chatCalls.length, 1);
+  assert.equal(chatCalls[0].body.mode, 'record', '일반 칩은 record 모드');
+  assert.equal(chatCalls[0].body.messages[chatCalls[0].body.messages.length - 1].content, '검사 예약이 있어요');
   await tap(byLabel('뒤로가기'));
+  await unmount();
+
+  reset(); deviceMode(); setRecords([record()]);
+  chatResponder = (body) => ({intent: 'single', summary: null, items: [], extracted: null, missing: [], question: body.mode === 'past' ? '언제쯤 다녀오셨나요?' : '어떤 진료였는지 알려주세요.', new_medications: []});
+  await mount();
   await tap(byLabel('기록하기'));
   await tap(byText('저장된 내 기록 요약해줘'));
-  assert.equal(chatCalls.length, 4);
-  assert.equal(chatCalls[3].body.mode, 'record');
-  assert.equal(chatCalls[3].body.messages[chatCalls[3].body.messages.length - 1].content, '저장된 내 기록 요약해줘');
+  assert.equal(chatCalls.length, 1);
+  assert.equal(chatCalls[0].body.mode, 'record');
+  assert.equal(chatCalls[0].body.messages[chatCalls[0].body.messages.length - 1].content, '저장된 내 기록 요약해줘');
   await tap(byLabel('뒤로가기'));
   await unmount();
 

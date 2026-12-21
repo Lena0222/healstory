@@ -28,13 +28,29 @@ async function call(body, opts = {}) {
   if (opts.env !== false) process.env.GEMINI_API_KEY = 'test-key';
   else delete process.env.GEMINI_API_KEY;
   const captured = [];
+  const timeoutMsAsked = [];
   const responses = Array.isArray(opts.responses) ? opts.responses : [opts.response];
   let i = 0;
   const originalFetch = global.fetch;
+  const originalTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    timeoutMsAsked.push(ms);
+    if (opts.fastTimeout) {
+      const ctrl = new AbortController();
+      setTimeout(() => ctrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 15);
+      return ctrl.signal;
+    }
+    return originalTimeout.call(AbortSignal, ms);
+  };
   global.fetch = async (url, init) => {
-    captured.push({url: String(url), request: JSON.parse(init.body)});
+    captured.push({url: String(url), request: JSON.parse(init.body), signal: init.signal});
     const r = responses[Math.min(i, responses.length - 1)];
     i++;
+    if (r && r.hang) {
+      return new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason || new DOMException('aborted', 'TimeoutError')));
+      });
+    }
     if (r && r.throw) throw r.throw;
     return {ok: !!(r && r.ok), status: (r && r.status) ?? 200, json: async () => (r && r.json) ?? {}};
   };
@@ -47,8 +63,9 @@ async function call(body, opts = {}) {
     await handler({method: opts.method || 'POST', body}, res);
   } finally {
     global.fetch = originalFetch;
+    AbortSignal.timeout = originalTimeout;
   }
-  return {...out, captured};
+  return {...out, captured, timeoutMsAsked};
 }
 
 const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{content: {parts: [{text: textVal}]}}]}});
@@ -56,9 +73,18 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
 (async () => {
   // ── 상수 ──
   assert.equal(api.MAX_AUDIO_BASE64_LENGTH, Math.floor(4.5 * 1024 * 1024)); // P0-7: 4.5MB 이내
-  // 응답이 가장 빠른 Flash Lite를 최우선으로, 상위 Flash 모델은 실패 시 폴백으로 둔다.
-  assert.deepEqual(api.TRANSCRIBE_MODELS, ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview']);
+  // 응답이 가장 빠른 Flash Lite를 최우선으로, 2026-12 GA 모델 위주로 정리한 목록.
+  assert.deepEqual(api.TRANSCRIBE_MODELS, ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
   assert.equal(api.TRANSCRIBE_MODELS[0], 'gemini-2.5-flash-lite', 'Flash Lite 최우선');
+  assert.equal(api.TRANSCRIBE_TIMEOUT_MS, 15000, '모델당 15초 타임아웃');
+  assert.equal(api.TRANSCRIBE_TOTAL_TIMEOUT_MS, 45000, '전체 예산 45초');
+  assert.ok(api.TRANSCRIBE_TOTAL_TIMEOUT_MS < 60000, '함수 60초 제한 안');
+  // thinkingConfig 분기: 2.5-flash는 thinkingBudget 0, Gemini 3(3.8·3.6)는 thinkingLevel LOW
+  assert.deepEqual(api.buildTranscribeGenerationConfig('gemini-2.5-flash', {temperature: 0}), {temperature: 0, thinkingConfig: {thinkingBudget: 0}});
+  assert.deepEqual(api.buildTranscribeGenerationConfig('gemini-3.8-flash', {temperature: 0}), {temperature: 0, thinkingConfig: {thinkingLevel: 'LOW'}});
+  assert.deepEqual(api.buildTranscribeGenerationConfig('gemini-3.6-flash', {temperature: 0}), {temperature: 0, thinkingConfig: {thinkingLevel: 'LOW'}});
+  assert.equal('thinkingConfig' in api.buildTranscribeGenerationConfig('gemini-2.5-flash-lite', {temperature: 0}), false);
+  assert.equal('thinkingConfig' in api.buildTranscribeGenerationConfig('gemini-3.5-flash-lite', {temperature: 0}), false);
 
   // ── cleanAudioMimeType: codec 파라미터 제거, 이상한 값은 기본값 ──
   assert.equal(api.cleanAudioMimeType('audio/webm;codecs=opus'), 'audio/webm');
@@ -116,6 +142,8 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   const req6 = r6.captured[0];
   assert.match(req6.url, /models\/gemini-2\.5-flash-lite:generateContent/);
   assert.match(req6.url, /key=test-key/);
+  assert.ok(req6.signal instanceof AbortSignal, 'fetch에 AbortSignal 전달');
+  assert.deepEqual(r6.timeoutMsAsked, [15000], '모델당 15초 타임아웃');
   const parts6 = req6.request.contents[0].parts;
   assert.equal(parts6[0].inlineData.mimeType, 'audio/webm', 'codec 파라미터 없이 전달');
   assert.equal(parts6[0].inlineData.data, 'QUJD');
@@ -192,7 +220,19 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r11.body.text, '폴백 성공');
   assert.equal(r11.captured.length, 2);
   assert.match(r11.captured[0].url, /gemini-2\.5-flash-lite:/);
-  assert.match(r11.captured[1].url, /gemini-2\.5-flash:/);
+  assert.match(r11.captured[1].url, /gemini-3\.5-flash-lite:/);
+
+  // ── 11-2) 첫 모델이 응답하지 않으면 15초(테스트에서는 15ms) 뒤 끊고 다음 모델로 넘어가 200 ──
+  const r11b = await call(
+    {audioBase64: 'QUJD'},
+    {fastTimeout: true, responses: [{hang: true}, okText('폴백 성공2')]},
+  );
+  assert.equal(r11b.status, 200);
+  assert.equal(r11b.body.text, '폴백 성공2');
+  assert.equal(r11b.captured.length, 2);
+  assert.match(r11b.captured[0].url, /gemini-2\.5-flash-lite:/);
+  assert.match(r11b.captured[1].url, /gemini-3\.5-flash-lite:/);
+  assert.deepEqual(r11b.timeoutMsAsked, [15000, 15000]);
 
   // ── 12) 429·404도 fallback, 모두 실패하면 마지막 상태로 에러 ──
   const r12 = await call(
@@ -228,5 +268,5 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r14.status, 503);
   assert.equal(r14.captured.length, 4);
 
-  console.log('PASS: /api/transcribe — 요청 검증(400/413/405/500), inlineData+프롬프트 구조, MIME 정리, 따옴표·코드펜스 제거, 빈 음성 빈 문자열, 모델 fallback(503/429/404·예외)');
+  console.log('PASS: /api/transcribe — 요청 검증(400/413/405/500), inlineData+프롬프트 구조, MIME 정리, 따옴표·코드펜스 제거, 빈 음성 빈 문자열, 모델 fallback(503/429/404·예외), 모델별 AbortSignal.timeout(15초·전체 45초)와 thinkingConfig 분기');
 })().catch(e => {console.error(e); process.exit(1);});

@@ -8,18 +8,21 @@ export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 �
 export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
 export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
 
-// 모델 우선순위: 응답이 가장 빠른 Flash Lite를 1순위로 두고, 실패·과부하·무응답이면 상위 모델로 넘어간다.
-export const HEALTH_CARD_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
+// 모델 우선순위: 응답이 가장 빠른 Flash Lite를 1순위로 두고, 실패·과부하·무응답이면 다음 GT 모델로 넘어간다(2026-12-18 Gemini API 문서 기준 GA 모델 위주).
+export const HEALTH_CARD_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 // 모델별 응답 대기 한도 — 시간 안에 응답이 없으면 요청을 끊고 바로 다음 모델로 넘어간다.
 export const HEALTH_CARD_TIMEOUT_MS = 10000;
 // Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산(남은 시간만큼만 다음 모델을 기다린다).
 export const HEALTH_CARD_TOTAL_TIMEOUT_MS = 40000;
 
-// gemini-2.5-flash 는 thinking 이 켜져 있으면 오래 멈출 수 있어 끈다(thinkingBudget: 0).
-// 이 옵션을 거부하는 다른 모델에는 넣지 않도록 모델명으로 분기한다.
+// Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
+// - gemini-2.5-flash: thinkingBudget 0 (과거 호환)
+// - gemini-3.8-flash / gemini-3.6-flash: 기본 MEDIUM → LOW로 낮춰 응답을 빠르게
+// - 3.5-flash-lite는 기본이 MINIMAL이라 별도 옵션을 넣지 않는다.
 export function buildGenerationConfig(model, base = {}) {
   const config = { ...base };
   if (model === 'gemini-2.5-flash') config.thinkingConfig = { thinkingBudget: 0 };
+  else if (model === 'gemini-3.8-flash' || model === 'gemini-3.6-flash') config.thinkingConfig = { thinkingLevel: 'LOW' };
   return config;
 }
 

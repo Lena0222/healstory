@@ -17,6 +17,9 @@ import {prepareAiAttachments,ATTACHMENT_DEFAULT_PROMPT,ATTACHMENT_SKIPPED_TOO_LA
 import type {AiAttachment} from './lib/chatAttachments';
 import {parseNewMedications,formatMedicationEntry,parseMedicationEntry,isMedNameInCard,appendMedicationNote,MED_FREQ_LABEL} from './lib/medication';
 import type {MedSuggestion,MedFrequency} from './lib/medication';
+import {chatSessionKey,loadChatSession,saveChatSession,clearChatSession,sliceMessagesForChatApi} from './lib/chatSession';
+import {createDraftId,fetchLatestPendingDraft,updatePendingDraftStatus} from './lib/pendingDrafts';
+import type {PendingDraftRow} from './lib/pendingDrafts';
 import {uploadPhoto,deletePhoto} from './lib/storage';
 import {POLICY_DOCS} from './lib/policies';
 import type {PolicyDocType} from './lib/policies';
@@ -527,6 +530,12 @@ export default function App(){
   const [errorDetailOpen,setErrorDetailOpen]=useState(false);
   const [draft,setDraft]=useState<RecordItem|null>(null);
   const [batchDrafts,setBatchDrafts]=useState<RecordItem[]>([]);
+  // 진행 문구 — 과거 기록 여러 줄·사진 여러 장처럼 오래 걸리는 요청은 미리 안내한다.
+  const [chatProgress,setChatProgress]=useState('');
+  // 방법 A: 로그인 사용자의 백그라운드 초안(앱을 닫아도 분석 결과가 남는다)
+  const [pendingDraft,setPendingDraft]=useState<PendingDraftRow|null>(null);
+  const chatBusyRef=useRef(false);
+  const myDraftIdRef=useRef<string|null>(null);
   // 당일 예정 검사 기록에 결과를 기록하는 채팅 문맥(대상 기록). 일반 기록 채팅에서는 null.
   const [examContext,setExamContext]=useState<RecordItem|null>(null);
   const [chatDate,setChatDate]=useState(today);
@@ -783,6 +792,94 @@ export default function App(){
   // Save · 클라우드 저장 여부 — 세션이 있고 기기 저장 모드가 아닐 때만 서버에 저장한다.
   const isCloud=!!session&&!deviceMode;
   const authResolved=session!==undefined;
+
+  // ── 채팅 세션 유지(사용자별 localStorage) ───────────────────
+  // 대화·미리보기 초안을 채팅창을 닫거나 앱을 나갔다 와도 유지한다. 계정이 바뀌면 다른 키를 쓴다.
+  const chatUserId=(session?.user&&!deviceMode)?session.user.id:null;
+  const chatSessionStorageKey=chatSessionKey(chatUserId);
+  const [activeChatSessionKey,setActiveChatSessionKey]=useState<string|null>(null);
+
+  // 저장된 세션 복원 — 인증이 결정되고 키(사용자)가 바뀔 때 한 번
+  useEffect(()=>{
+    if(!authResolved)return;
+    const saved=loadChatSession(chatSessionStorageKey);
+    const base=saved||{chatMessages:[],draft:null,batchDrafts:[],newMedSuggestion:[],chatStep:'greeting' as const,chatMode:'record' as const,chatQuestion:null,chatExtracted:null};
+    setChatMessages(base.chatMessages);
+    setDraft(base.draft);
+    setBatchDrafts(base.batchDrafts);
+    setNewMedSuggestion(base.newMedSuggestion);
+    setChatStep(base.chatStep);
+    setChatMode(base.chatMode);
+    setChatQuestion(base.chatQuestion);
+    setChatExtracted(base.chatExtracted);
+    setChatError('');setChatErrorDetail('');setChatPhotos([]);setShowSource(false);
+    setActiveChatSessionKey(chatSessionStorageKey);
+  },[authResolved,chatSessionStorageKey]);
+
+  // 저장 — 복원이 끝난 같은 키일 때만(계정 전환 중 이전 사용자 대화가 새 키로 넘어가지 않게)
+  useEffect(()=>{
+    if(activeChatSessionKey===null||activeChatSessionKey!==chatSessionStorageKey)return;
+    saveChatSession(chatSessionStorageKey,{chatMessages,draft,batchDrafts,newMedSuggestion,chatStep,chatMode,chatQuestion,chatExtracted});
+  },[activeChatSessionKey,chatSessionStorageKey,chatMessages,draft,batchDrafts,newMedSuggestion,chatStep,chatMode,chatQuestion,chatExtracted]);
+
+  useEffect(()=>{chatBusyRef.current=chatBusy;},[chatBusy]);
+
+  // ── 방법 A: 앱을 닫아도 남는 백그라운드 초안 확인 ─────────────
+  const refreshPendingDraft=useCallback(async()=>{
+    if(!isCloud||!session?.user)return;
+    if(chatBusyRef.current)return; // 이 화면에서 요청 중이면 응답을 기다린다
+    const row=await fetchLatestPendingDraft();
+    if(!row){setPendingDraft(null);return;}
+    // 이 화면에서 방금 보낸 초안은 결과를 이미 화면에 반영했으므로 배너를 다시 띄우지 않는다.
+    if(myDraftIdRef.current&&row.id===myDraftIdRef.current)return;
+    setPendingDraft(row);
+  },[isCloud,session?.user?.id]);
+
+  // 앱 실행·포커스 복귀 시 최신 processing/ready 건 조회
+  useEffect(()=>{
+    if(!isCloud||!session?.user){setPendingDraft(null);return;}
+    void refreshPendingDraft();
+    const onFocus=()=>{void refreshPendingDraft();};
+    const onVisible=()=>{if(document.visibilityState==='visible')void refreshPendingDraft();};
+    window.addEventListener('focus',onFocus);
+    document.addEventListener('visibilitychange',onVisible);
+    return()=>{window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
+  },[isCloud,session?.user?.id,refreshPendingDraft]);
+
+  // processing 건은 짧은 간격(3초)으로 완료 여부를 확인한다.
+  useEffect(()=>{
+    if(!isCloud||!pendingDraft||pendingDraft.status!=='processing')return;
+    const t=setInterval(()=>{void refreshPendingDraft();},3000);
+    return()=>clearInterval(t);
+  },[isCloud,pendingDraft?.id,pendingDraft?.status,refreshPendingDraft]);
+
+  const dismissPendingDraft=()=>{
+    const row=pendingDraft;
+    setPendingDraft(null);
+    if(row)void updatePendingDraftStatus(row.id,'dismissed');
+  };
+
+  const openPendingDraft=()=>{
+    const row=pendingDraft;
+    if(!row||row.status!=='ready')return;
+    const result=row.result_json;
+    if(!result||typeof result!=='object'){dismissPendingDraft();return;}
+    const msgs:ChatMessage[]=(Array.isArray(row.user_messages)?row.user_messages:[])
+      .filter((m:any)=>m&&typeof m.content==='string'&&(m.role==='user'||m.role==='assistant'))
+      .map((m:any)=>({role:m.role,content:m.content}));
+    const userText=msgs.filter(m=>m.role==='user').map(m=>m.content).join(' ');
+    const content=[...msgs].reverse().find(m=>m.role==='user')?.content||'';
+    const mode:('record'|'past')=row.mode==='past'?'past':'record';
+    setChatMessages(msgs);
+    setDraft(null);setBatchDrafts([]);setNewMedSuggestion([]);setChatQuestion(null);setChatExtracted(null);
+    setChatPhotos([]);setChatError('');setChatErrorDetail('');setExamContext(null);
+    setChatMode(mode);setChatStep('greeting');setChatDate(today);
+    setChatOpen(true);
+    // 응답을 미리보기 카드로 연다(질문·요약이면 말풍선으로 이어서).
+    applyChatResult(result,content,userText,mode,[]);
+    setPendingDraft(null);
+    void updatePendingDraftStatus(row.id,'dismissed');
+  };
   // AI 국외이전 동의(P0-1·P0-6) — 로그인 사용자가 동의하지 않았으면 AI 정리·음성·건강카드 AI 대화를 막는다.
   const AI_CONSENT_MESSAGE='AI 국외이전 동의가 필요한 기능이에요. 마이 > 약관 동의 설정 또는 직접 입력을 이용해 주세요';
   // profiles 행·약관 정보가 없는 레거시 계정(기존 구글 회원)은 서버와 같은 기준으로 차단하지 않는다.
@@ -1027,22 +1124,37 @@ export default function App(){
     }
   };
 
-  // Open chat
-  const openChat=(date=today)=>{
+  // Open chat — 저장된 대화·초안(로컬 세션)을 그대로 이어서 연다.
+  // opts.fresh=true면 새 주제로 시작한다(예: 당일 예정 검사 결과 기록).
+  const openChat=(date=today,opts?:{fresh?:boolean})=>{
     setChatDate(date);
     setExamContext(null);
-    setChatStep('greeting');setChatInput('');setDraft(null);setBatchDrafts([]);setChatPhotos([]);setShowSource(false);
-    setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
-    setHcDraft(null);setHcPartial(null);setNewMedSuggestion([]);
-    // 첫 진입이고 건강카드가 비어있으면 healthcard 온보딩 모드
-    const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
-    setChatMode(mode);
+    setChatPhotos([]);setShowSource(false);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
+    setChatInput('');
+    if(opts?.fresh){
+      setChatStep('greeting');setDraft(null);setBatchDrafts([]);
+      setChatMessages([]);setChatExtracted(null);setChatQuestion(null);setNewMedSuggestion([]);
+      setHcDraft(null);setHcPartial(null);
+      clearChatSession(chatSessionStorageKey);
+      const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
+      setChatMode(mode);
+    } else {
+      // 세션이 비어 있을 때만 첫 진입 모드(건강카드가 비어 있으면 healthcard 온보딩)를 정한다.
+      const hasSessionContent=chatMessages.length>0||draft!==null||batchDrafts.length>0||chatStep!=='greeting';
+      if(!hasSessionContent){
+        const mode=(hcLoaded&&isEmptyCard(healthCard)&&isCloud)?'healthcard':'record';
+        setChatMode(mode);
+      } else if(chatMode==='healthcard'&&hcLoaded&&!isEmptyCard(healthCard)){
+        // 건강카드가 이미 등록됐으면 healthcard 모드로 남지 않는다.
+        setChatMode('record');
+      }
+    }
     setChatOpen(true);
   };
 
   // 당일 예정 검사 기록에 결과를 기록하는 채팅 열기 — 대상 기록(r.id)에 결과를 이어서 저장한다.
   const openExamResultChat=(rec:RecordItem)=>{
-    openChat(rec.date);
+    openChat(rec.date,{fresh:true});
     setChatMode('record');
     setExamContext(rec);
   };
@@ -1137,11 +1249,105 @@ export default function App(){
     }
   },[chatBusy,chatMessages,hcPartial,aiConsentBlocked]);
 
+  // AI 응답을 현재 화면 상태(미리보기 초안/질문 말풍선/요약)로 반영한다.
+  // handleSend와 '아까 보낸 기록' 백그라운드 초안 복원에서 함께 쓴다.
+  const applyChatResult=useCallback((res:any,content:string,userText:string,effectiveMode:'record'|'past',photos:RecordItem['photos'])=>{
+    if(res.summary){
+      setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
+      return;
+    }
+    if(res.items&&res.items.length>0){
+      if(res.items.length===1&&!res.extracted){
+        const one=res.items[0];
+        const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
+        const item:RecordItem=examContext
+          ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},content,photos)
+          :{
+            id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
+            category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
+            body:one.body||'',original:content,cost:costValue(one.cost),planned:one.planned??false,photos,
+          };
+        setDraft(item);setChatMode('record');setChatStep('preview');return;
+      }
+      const batch:RecordItem[]=res.items.map((it:any)=>{
+        const safe=guardRelativeDate(it.date||'',it.date_note||'',userText,today);
+        return {
+          id:crypto.randomUUID(),
+          date:safe.date,
+          dateNote:safe.dateNote,
+          category:it.category||'일상·증상',
+          title:it.title||'',
+          hospital:it.hospital||'',
+          body:it.body||'',
+          original:content,
+          cost:costValue(it.cost),
+          planned:it.planned??false,
+          photos:[],
+        };
+      });
+      setBatchDrafts(batch);
+      setChatMode('record');
+      setChatStep('preview');
+      return;
+    }
+    setChatExtracted(res.extracted);
+    setChatQuestion(res.question);
+    if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body||examContext)){
+      // 복용약 추출분 — 신규 {name, frequency} 객체·구버전 문자열 배열 모두 호환하고, 카드에 이미 있는 약은 UI에서 숨긴다.
+      const extractedMeds=parseNewMedications(res.new_medications);
+      setNewMedSuggestion(extractedMeds);
+      // 기록 body 에 복용약 정보가 빠져 있으면 "[복용약] ..." 줄을 함께 남긴다.
+      const extractedBody=appendMedicationNote(res.extracted.body||'', extractedMeds);
+      // 추출 완료 — preview 단계로
+      const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
+      const item:RecordItem=examContext
+        ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},content,photos)
+        :{
+          id:crypto.randomUUID(),
+          date:safe.date,
+          dateNote:safe.dateNote,
+          category:res.extracted.category||'일상·증상',
+          title:res.extracted.title||'',
+          hospital:res.extracted.hospital||'',
+          body:extractedBody,
+          original:content,
+          cost:costValue(res.extracted.cost),
+          planned:res.extracted.planned??false,
+          photos,
+        };
+      setDraft(item);
+      // 과거 기록(past) 대화에서도 추출이 끝나면 일반 기록 미리보기로 전환한다.
+      setChatMode('record');
+      setChatStep('preview');
+    } else if(res.question) {
+      // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
+      setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
+    } else {
+      // 모델이 비어 있는 JSON을 줄 때도 날짜 패턴이 2개 이상이면 일괄 추출 백업
+      const raw=content.trim();
+      const dateMatches=[...raw.matchAll(/(20\d{2}-\d{2}-\d{2})\s+([^\n]*?)(?=(?:\s+20\d{2}-\d{2}-\d{2})|$)/g)];
+      if(dateMatches.length>=2){
+        const fallbackBatch:RecordItem[]=dateMatches.map(m=>{
+          const date=m[1];const rest=m[2].trim();
+          const costMatch=rest.match(/([\d,]+)\s*원/);
+          const cost=costMatch?costMatch[1].replaceAll(',',''):'';
+          const cat:Category=/치과|스케일링|충치|교정/.test(rest)?'치과·교정':/검사|혈액|갑상선|내과|초음파/.test(rest)?'검사·치료':/산부인과|생리|여성/.test(rest)?'여성 건강':'일상·증상';
+          const parts=rest.split(/\s+/);
+          const hospital=parts[0]&&/(치과|병원|의원|내과|이비인후과|피부과|한의원|산부인과|정형외과|안과|소아과)$/.test(parts[0])?parts[0]:'';
+          const title=(hospital?parts.slice(1).join(' '):rest).replace(/([\d,]+)\s*원/,'').trim().slice(0,32)||'진료 기록';
+          return{id:crypto.randomUUID(),date,dateNote:'',category:cat,title,hospital,body:rest,original:raw,cost,planned:/예정/.test(rest),photos:[]};
+        });
+        setBatchDrafts(fallbackBatch);setChatStep('preview');return;
+      }
+      setChatMessages(m=>[...m,{role:'assistant',content:'조금 더 자세히 말씀해 주시면(예: 언제, 어느 병원, 어떤 증상/치료였는지) 바로 정리해 드릴게요!'}]);
+    }
+  },[examContext,today]);
+
   // Send message → Gemini
   const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past')=>{
-    const effectiveMode=modeOverride||chatMode;
+    const effectiveMode:('record'|'past')=modeOverride||(chatMode==='past'?'past':'record');
     // 사진·PDF만 첨부한 상태에서 전송하면 AI가 바로 읽도록 기본 안내 문구로 보낸다.
-    const hasPhotoAttachments=chatPhotos.length>0&&effectiveMode!=='healthcard';
+    const hasPhotoAttachments=chatPhotos.length>0;
     const content=text.trim()||(hasPhotoAttachments?ATTACHMENT_DEFAULT_PROMPT:'');
     if(!content||chatBusy)return;
     if(aiConsentBlocked){setChatError(AI_CONSENT_MESSAGE);setSnackbar(AI_CONSENT_MESSAGE);return;}
@@ -1153,11 +1359,23 @@ export default function App(){
     setBatchDrafts([]);
     setNewMedSuggestion([]);
     setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
+    // 오래 걸리는 요청은 진행 문구로 미리 안내한다.
+    const multiLine=content.split(/\r?\n/).filter(l=>l.trim()).length>=2;
+    const progressLabel=(effectiveMode==='past'&&multiLine)
+      ?'이전 기록을 하나씩 정리하고 있어요 (10~20초 정도 걸려요)'
+      :(chatPhotos.length>=2?'사진을 하나씩 읽고 정리하고 있어요 (10~20초 정도 걸려요)':'');
+    setChatProgress(progressLabel);
+    let draftId:string|null=null;
     try{
-      const ctx={
-        records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
-        healthCard,
-      };
+      // /api/chat에는 현재 진행 중인 주제의 최근 6개 메시지만 보낸다(채팅이 길어져도 AI 요청이 무거워지지 않게).
+      const apiMessages=sliceMessagesForChatApi(nextMessages);
+      const ctx=effectiveMode==='past'
+        // past 모드: 기존 기록 목록은 보내지 않고 건강카드만 — 과거 기록 추출에는 기록 요약이 필요 없다.
+        ?{healthCard}
+        :{
+          records:records.map(r=>({date:r.date,category:r.category,title:r.title,hospital:r.hospital,body:r.body,cost:r.cost,planned:r.planned})),
+          healthCard,
+        };
       // 첨부 사진·PDF를 AI 분석용 inline_data(mimeType+base64)로 변환 — 이미지는 1280px JPEG, PDF는 3MB 이하만.
       let attachments:AiAttachment[]=[];
       if(hasPhotoAttachments){
@@ -1165,97 +1383,13 @@ export default function App(){
         attachments=prep.attachments;
         if(prep.notices.length)setSnackbar(prep.notices[0]);
       }
-      const res=await sendChat(nextMessages,effectiveMode==='past'?'past':'record',ctx,attachments);
-      const userText=nextMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
-      if(res.summary){
-        setChatMessages(m=>[...m,{role:'assistant',content:res.summary!}]);
-        return;
-      }
-      if(res.items&&res.items.length>0){
-        if(res.items.length===1&&!res.extracted){
-          const one=res.items[0];
-          const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
-          const item:RecordItem=examContext
-            ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:one.category,date:safe.date,dateNote:safe.dateNote},content,chatPhotos)
-            :{
-              id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
-              category:one.category||'일상·증상',title:one.title||'',hospital:one.hospital||'',
-              body:one.body||'',original:content,cost:costValue(one.cost),planned:one.planned??false,photos:chatPhotos,
-            };
-          setDraft(item);setChatMode('record');setChatStep('preview');return;
-        }
-        const batch:RecordItem[]=res.items.map(it=>{
-          const safe=guardRelativeDate(it.date||'',it.date_note||'',userText,today);
-          return {
-            id:crypto.randomUUID(),
-            date:safe.date,
-            dateNote:safe.dateNote,
-            category:it.category||'일상·증상',
-            title:it.title||'',
-            hospital:it.hospital||'',
-            body:it.body||'',
-            original:content,
-            cost:costValue(it.cost),
-            planned:it.planned??false,
-            photos:[],
-          };
-        });
-        setBatchDrafts(batch);
-        setChatMode('record');
-        setChatStep('preview');
-        return;
-      }
-      setChatExtracted(res.extracted);
-      setChatQuestion(res.question);
-      if(!res.question&&res.extracted&&(res.extracted.title||res.extracted.hospital||res.extracted.body||examContext)){
-        // 복용약 추출분 — 신규 {name, frequency} 객체·구버전 문자열 배열 모두 호환하고, 카드에 이미 있는 약은 UI에서 숨긴다.
-        const extractedMeds=parseNewMedications(res.new_medications);
-        setNewMedSuggestion(extractedMeds);
-        // 기록 body 에 복용약 정보가 빠져 있으면 "[복용약] ..." 줄을 함께 남긴다.
-        const extractedBody=appendMedicationNote(res.extracted.body||'', extractedMeds);
-        // 추출 완료 — preview 단계로
-        const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
-        const item:RecordItem=examContext
-          ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:res.extracted.category,date:safe.date,dateNote:safe.dateNote},content,chatPhotos)
-          :{
-            id:crypto.randomUUID(),
-            date:safe.date,
-            dateNote:safe.dateNote,
-            category:res.extracted.category||'일상·증상',
-            title:res.extracted.title||'',
-            hospital:res.extracted.hospital||'',
-            body:extractedBody,
-            original:content,
-            cost:costValue(res.extracted.cost),
-            planned:res.extracted.planned??false,
-            photos:chatPhotos,
-          };
-        setDraft(item);
-        // 과거 기록(past) 대화에서도 추출이 끝나면 일반 기록 미리보기로 전환한다.
-        setChatMode('record');
-        setChatStep('preview');
-      } else if(res.question) {
-        // AI가 추가 질문 중 — 메시지 목록에 AI 답변 추가
-        setChatMessages(m=>[...m,{role:'assistant',content:res.question!}]);
-      } else {
-        // 모델이 비어 있는 JSON을 줄 때도 날짜 패턴이 2개 이상이면 일괄 추출 백업
-        const raw=text.trim();
-        const dateMatches=[...raw.matchAll(/(20\d{2}-\d{2}-\d{2})\s+([^\n]*?)(?=(?:\s+20\d{2}-\d{2}-\d{2})|$)/g)];
-        if(dateMatches.length>=2){
-          const fallbackBatch:RecordItem[]=dateMatches.map(m=>{
-            const date=m[1];const rest=m[2].trim();
-            const costMatch=rest.match(/([\d,]+)\s*원/);
-            const cost=costMatch?costMatch[1].replaceAll(',',''):'';
-            const cat:Category=/치과|스케일링|충치|교정/.test(rest)?'치과·교정':/검사|혈액|갑상선|내과|초음파/.test(rest)?'검사·치료':/산부인과|생리|여성/.test(rest)?'여성 건강':'일상·증상';
-            const parts=rest.split(/\s+/);
-            const hospital=parts[0]&&/(치과|병원|의원|내과|이비인후과|피부과|한의원|산부인과|정형외과|안과|소아과)$/.test(parts[0])?parts[0]:'';
-            const title=(hospital?parts.slice(1).join(' '):rest).replace(/([\d,]+)\s*원/,'').trim().slice(0,32)||'진료 기록';
-            return{id:crypto.randomUUID(),date,dateNote:'',category:cat,title,hospital,body:rest,original:raw,cost,planned:/예정/.test(rest),photos:[]};
-          });
-          setBatchDrafts(fallbackBatch);setChatStep('preview');return;
-        }
-        setChatMessages(m=>[...m,{role:'assistant',content:'조금 더 자세히 말씀해 주시면(예: 언제, 어느 병원, 어떤 증상/치료였는지) 바로 정리해 드릴게요!'}]);
-      }
+      // 방법 A: 로그인 사용자는 백그라운드 초안을 추적한다(앱을 닫아도 서버가 결과를 pending_chat_drafts에 남긴다).
+      if(isCloud&&session?.user){draftId=createDraftId();myDraftIdRef.current=draftId;}
+      const res=await sendChat(apiMessages,effectiveMode==='past'?'past':'record',ctx,attachments,draftId||undefined);
+      // 이 화면에서 결과를 받았으므로 서버 초안은 닫힘 처리한다(결과는 화면·로컬 세션이 들고 있다).
+      if(draftId){void updatePendingDraftStatus(draftId,'dismissed');}
+      const userText=apiMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
+      applyChatResult(res,content,userText,effectiveMode,chatPhotos);
     }catch(e:any){
       // Gemini 전체 서버 장애(503/429) 시 날짜형 일괄 입력·요약 로컬 백업
       const raw=text.trim();
@@ -1293,16 +1427,22 @@ export default function App(){
       setChatError(friendlyChatError(rawErr));
       setChatErrorDetail(rawErr);
     }finally{
-      setChatBusy(false);
+      setChatBusy(false);setChatProgress('');
     }
-  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext,aiConsentBlocked]);
+  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext,aiConsentBlocked,isCloud,session?.user?.id,applyChatResult]);
 
   // Confirm save
   const handleConfirm=()=>{
     // 건강카드 모드
     if(chatMode==='healthcard'&&hcDraft){
       upsertHealthCard(hcDraft)
-        .then(()=>{setHealthCard(hcDraft);setHcPartial(null);setChatOpen(false);setSnackbar('기본 건강카드를 등록했어요!');})
+        .then(()=>{
+          setHealthCard(hcDraft);setHcPartial(null);setChatOpen(false);
+          setChatMessages([]);setDraft(null);setBatchDrafts([]);setNewMedSuggestion([]);
+          setChatStep('greeting');setChatMode('record');setChatQuestion(null);setChatExtracted(null);
+          clearChatSession(chatSessionStorageKey);
+          setSnackbar('기본 건강카드를 등록했어요!');
+        })
         .catch(()=>setSnackbar('저장 중 오류가 생겼어요.'));
       return;
     }
@@ -1311,10 +1451,14 @@ export default function App(){
     const finalDraft=newMedSuggestion.length?{...draft,body:appendMedicationNote(draft.body,newMedSuggestion)}:draft;
     const wasExam=!!examContext&&finalDraft.id===examContext.id;
     if(saveRecord(finalDraft)){
+      const savedLabel=wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!';
+      // 채팅 내역에 저장 완료 표시를 남긴다. 다음 기록 입력은 이 표시 이후의 새 주제로 가볍게 이어진다.
+      setChatMessages(m=>[...m,{role:'assistant',content:`✅ ${savedLabel} 다음 기록은 새로 말씀해 주세요.`,saved:true}]);
+      setDraft(null);setBatchDrafts([]);setNewMedSuggestion([]);setChatQuestion(null);setChatExtracted(null);
+      setChatStep('greeting');setChatMode('record');setShowSource(false);setChatPhotos([]);
       setChatOpen(false);
       setExamContext(null);
-      setNewMedSuggestion([]);
-      setSnackbar(wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!');
+      setSnackbar(savedLabel);
       if(finalDraft.date){
         setCalDate(finalDraft.date);setHomeDate(finalDraft.date);
         const[y,m,dayNum]=finalDraft.date.split('-').map(Number);
@@ -1520,6 +1664,30 @@ export default function App(){
     </div>
   );
 
+  // ── 방법 A: 백그라운드 초안 안내 배너 ──────────────────────
+  const PendingDraftNotice=()=>{
+    if(!pendingDraft)return null;
+    const ready=pendingDraft.status==='ready';
+    return(
+      <div data-pending-draft-banner={pendingDraft.status} role="status"
+        style={{padding:'12px 14px',borderRadius:16,backgroundColor:'var(--color-primary-container)',border:'1px solid var(--color-primary)',display:'flex',alignItems:'center',gap:10}}>
+        <span style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-primary-container)'}}>
+          {ready?'아까 보내신 기록 정리가 끝났어요! 등록할까요?':'아까 보내신 기록을 정리하고 있어요. 끝나면 알려드릴게요.'}
+        </span>
+        {ready&&(
+          <button type="button" data-pending-draft-open="" onClick={openPendingDraft}
+            style={{height:40,padding:'0 14px',borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'#fff',fontSize:14,fontWeight:600,whiteSpace:'nowrap',cursor:'pointer',fontFamily:'inherit',flexShrink:0}}>
+            등록할까요?
+          </button>
+        )}
+        <button type="button" data-pending-draft-dismiss="" aria-label="알림 닫기" onClick={dismissPendingDraft}
+          style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:4,display:'flex',alignItems:'center',flexShrink:0}}>
+          {sym('close',18,'var(--color-on-surface-variant)')}
+        </button>
+      </div>
+    );
+  };
+
   // ── Home Screen ─────────────────────────────────────────────
   const HomeScreen=()=>{
     const DOW_KOR=['일','월','화','수','목','금','토'];
@@ -1527,6 +1695,9 @@ export default function App(){
     const examPlannedToday=homeDate===today?homeRecs.filter(isExamPlanned):[];
     return(
       <div style={scrollArea}>
+
+        {/* 방법 A: 아까 보낸 기록 정리 완료·진행 중 안내 */}
+        {pendingDraft&&<div style={{padding:'10px 16px 0'}}>{PendingDraftNotice()}</div>}
 
         {/* MonthNav */}
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',height:44,paddingLeft:16,paddingRight:16,backgroundColor:'var(--color-surface)'}}>
@@ -3011,12 +3182,19 @@ export default function App(){
   const ChatOverlay=()=>{
     // '오늘의 첫 기록을 해보세요' 힌트는 기록이 하나도 없는 첫 사용자에게만, 닫기 전까지 표시
     const showFirstRecordHint=chatMode!=='healthcard'&&chatStep==='greeting'&&records.length===0&&!chatHintDismissed;
+    // 저장 완료 표시(saved)만 남고 진행 중인 대화가 없거나, 마지막 말풍선이 저장 완료 표시면 새 기록 안내·스타터 칩을 보여준다.
+    const hasActiveConversation=chatMessages.some(m=>!m.saved);
+    const lastMsgSaved=chatMessages.length>0&&!!chatMessages[chatMessages.length-1].saved;
+    const showChatWelcome=!hasActiveConversation||lastMsgSaved;
     return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
 
       {/* Scroll area */}
       <div style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
+
+        {/* 방법 A: 앱을 닫았다 와도 정리 결과가 있으면 바로 안내 */}
+        {chatStep==='greeting'&&PendingDraftNotice()}
 
         {/* ── Greeting / AI 대화 ─────────────────────── */}
         {chatStep==='greeting'&&<>
@@ -3029,7 +3207,7 @@ export default function App(){
                 <span data-exam-result-guide="" style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{`오늘 예정된 [${examContext.title}] 검사 결과는 어땠나요? 결과나 의사 선생님 말씀을 편하게 적어주세요.`}</span>
               </div>
             </div>
-          ):chatMessages.length===0&&<>
+          ):showChatWelcome&&<>
             <div style={{position:'relative',paddingLeft:8}}>
               <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
               <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
@@ -3067,7 +3245,7 @@ export default function App(){
           {/* 대화 메시지 목록 — AI 말풍선은 마크다운 기호를 서식(소제목·볼드·불릿)으로 안전 렌더링 */}
           {chatMessages.map((msg,i)=>(
             <div key={i} style={{display:'flex',justifyContent:msg.role==='user'?'flex-end':'flex-start'}}>
-              <div data-chat-message={msg.role} style={{
+              <div data-chat-message={msg.role} data-chat-saved={msg.saved?'1':undefined} style={{
                 maxWidth:'80%',padding:'10px 14px',borderRadius:16,
                 backgroundColor:msg.role==='user'?'var(--color-primary)':'var(--color-chat-reply)',
                 color:msg.role==='user'?'white':'var(--color-on-surface)',
@@ -3082,7 +3260,7 @@ export default function App(){
           {chatBusy&&(
             <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--color-on-surface-muted)',fontSize:14}}>
               <div style={{width:8,height:8,borderRadius:'50%',backgroundColor:'var(--color-primary)',animation:'spin 1s linear infinite'}}/>
-              정리하는 중...
+              <span data-chat-progress={chatProgress?'1':undefined}>{chatProgress||'정리하는 중...'}</span>
             </div>
           )}
 
@@ -3290,9 +3468,12 @@ export default function App(){
                 취소
               </button>
               <button onClick={()=>{
+                const savedCount=batchDrafts.length;
                 if(saveRecordsBulk(batchDrafts)){
-                  setBatchDrafts([]);setChatOpen(false);
-                  setSnackbar(`${batchDrafts.length}건의 기록을 저장했어요!`);
+                  // 채팅 내역에 저장 완료 표시를 남기고 다음 기록은 새 주제로 이어지게 한다.
+                  setChatMessages(m=>[...m,{role:'assistant',content:`✅ ${savedCount}건의 기록을 저장했어요! 다음 기록은 새로 말씀해 주세요.`,saved:true}]);
+                  setBatchDrafts([]);setChatStep('greeting');setChatMode('record');setChatQuestion(null);setChatExtracted(null);setChatOpen(false);
+                  setSnackbar(`${savedCount}건의 기록을 저장했어요!`);
                 }
               }}
                 style={{flex:2,height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:14,fontWeight:600,whiteSpace:'nowrap',cursor:'pointer',fontFamily:'inherit'}}>
