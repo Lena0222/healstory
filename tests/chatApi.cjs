@@ -159,5 +159,42 @@ function reply(extracted, extra = {}) {
   assert.equal(r8.body.question, null);
   assert.equal(r8.body.missing.includes('검사 종류'), false);
 
-  console.log('PASS: /api/chat — 검사·검진인데 검사 종류가 빠지면 missing "검사 종류" + question으로 되묻기(SYSTEM/PAST_SYSTEM 프롬프트 및 응답 방어)');
+  // ── 9) 모델이 코드펜스·배열로 답해도 JSON을 꺼내 batch/single로 정규화한다 ──
+  assert.equal(api.parseGeminiJson('```json\n{"a":1}\n```').a, 1, '코드펜스 안 JSON');
+  assert.equal(api.parseGeminiJson('설명입니다. {"a":2} 끝').a, 2, '앞뒤 설명이 있어도 JSON 꺼내기');
+  assert.throws(() => api.parseGeminiJson('no json here'));
+  async function callRaw(rawText) {
+    process.env.GEMINI_API_KEY = 'test-key';
+    const originalFetch = global.fetch;
+    global.fetch = async () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: rawText}]}}]})});
+    const out = {status: 200, body: null};
+    const res = {status(code) {out.status = code; return res;}, json(payload) {out.body = payload; return res;}};
+    try {
+      await handler({method: 'POST', body: {messages: [{role: 'user', content: '과거 진료 여러 개'}], mode: 'past'}}, res);
+    } finally {
+      global.fetch = originalFetch;
+    }
+    return out;
+  }
+  // 배열 2건 → batch items 2건
+  const rArr = await callRaw('```json\n' + JSON.stringify([
+    {extracted: {date: '2021-12-01', date_note: '2021년 겨울', category: '치과·교정', title: '스케일링', hospital: '동네 치과', body: '스케일링', cost: 50000, planned: false}},
+    {extracted: {date: '2019-03-01', date_note: '2019년 봄', category: '검사·치료', title: '위내시경', hospital: '내과', body: '위내시경', cost: 120000, planned: false}},
+  ]) + '\n```');
+  assert.equal(rArr.status, 200);
+  assert.equal(rArr.body.intent, 'batch');
+  assert.equal(rArr.body.items.length, 2, '배열 응답은 batch items로 정규화');
+  assert.equal(rArr.body.items[0].title, '스케일링');
+  assert.equal(String(rArr.body.items[0].cost), '50000');
+  // 배열 1건 → single extracted
+  const rArr1 = await callRaw(JSON.stringify([{date: '2022-05-01', date_note: null, category: '피부·기타', title: '알레르기 검사', hospital: '피부과', body: '검사', cost: '60000', planned: false}]));
+  assert.equal(rArr1.status, 200);
+  assert.equal(rArr1.body.items.length, 0);
+  assert.equal(rArr1.body.extracted.title, '알레르기 검사');
+  // JSON이 전혀 아니면 500 안전 오류
+  const rBad = await callRaw('죄송합니다, JSON을 만들 수 없어요');
+  assert.equal(rBad.status, 500);
+  assert.equal(rBad.body.error, api.SAFE_SERVER_ERROR);
+
+  console.log('PASS: /api/chat — 검사·검진인데 검사 종류가 빠지면 missing "검사 종류" + question으로 되묻기(SYSTEM/PAST_SYSTEM 프롬프트 및 응답 방어), Gemini 배열·코드펜스 JSON 응답 정규화');
 })().catch(e => {console.error(e); process.exit(1);});

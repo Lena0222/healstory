@@ -42,6 +42,27 @@ export function buildGenerationConfig(model, base = {}) {
   return config;
 }
 
+// 모델이 코드펜스·설명을 섞거나 배열로 답해도 안전하게 JSON만 꺼낸다.
+export function parseGeminiJson(raw) {
+  let t = String(raw ?? '').trim();
+  const fence = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fence) t = fence[1].trim();
+  try { return JSON.parse(t); } catch {}
+  const firstObj = t.indexOf('{');
+  const firstArr = t.indexOf('[');
+  let start = -1;
+  if (firstObj >= 0 && (firstArr < 0 || firstObj < firstArr)) start = firstObj;
+  else if (firstArr >= 0) start = firstArr;
+  if (start >= 0) {
+    const endChar = t[start] === '[' ? ']' : '}';
+    const end = t.lastIndexOf(endChar);
+    if (end > start) {
+      try { return JSON.parse(t.slice(start, end + 1)); } catch {}
+    }
+  }
+  throw new Error('invalid json');
+}
+
 // past 모드 프롬프트용 경량 컨텍스트 — 기존 기록 목록은 넣지 않고 건강카드 핵심 요약만 전달한다.
 export function buildPastContextBlock(context) {
   const card = context && typeof context === 'object' && context.healthCard && typeof context.healthCard === 'object' ? context.healthCard : null;
@@ -324,6 +345,7 @@ export default async function handler(req, res) {
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 ${HEALTH_CARD_RULES}
 ${ATTACHMENT_RULES}
+${buildPastContextBlock(context)}
 
 추출 필드와 응답 형식은 아래 동일:
 - date: YYYY-MM-DD. 모호하면 추정값. 전혀 모르면 null.
@@ -333,7 +355,7 @@ ${ATTACHMENT_RULES}
 ${MED_RULES}
 
 응답 형식 (JSON만):
-{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}${buildPastContextBlock(context)}`;
+{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
 
   const contextBlock = context?.records?.length || context?.healthCard
     ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드(현재 복용약·알레르기·진단·가족력 + 확장: 과거 장기복용 약 pastMedications, 영양제 supplements, 예방접종 vaccinations, 과별 상시 이력 specialtyCards): ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
@@ -470,7 +492,28 @@ ${ATTACHMENT_RULES}
     }
 
     const text = data.candidates[0].content.parts[0].text;
-    const parsed = JSON.parse(text);
+    let parsed = parseGeminiJson(text);
+    // 모델이 배열([{...}, ...])로 답하면 여러 건(batch) 응답으로 정규화한다.
+    if (Array.isArray(parsed)) {
+      const rawItems = parsed
+        .map((p) => (p && typeof p === 'object' && p.extracted && typeof p.extracted === 'object' ? p.extracted : p))
+        .filter((p) => p && typeof p === 'object' && !Array.isArray(p));
+      const mergedMeds = parsed.flatMap((p) => (
+        p && typeof p === 'object' && !Array.isArray(p) && p.new_medications
+          ? (Array.isArray(p.new_medications) ? p.new_medications : [p.new_medications])
+          : []
+      ));
+      parsed = {
+        intent: rawItems.length > 1 ? 'batch' : 'single',
+        summary: null,
+        items: rawItems.length > 1 ? rawItems : [],
+        extracted: rawItems.length === 1 ? rawItems[0] : null,
+        missing: [],
+        question: null,
+        new_medications: mergedMeds,
+      };
+    }
+    if (!parsed || typeof parsed !== 'object') throw new Error('unexpected gemini json');
 
     // ── 응답 방어: 비용 문자열 → 숫자, "오늘"인데 다른 연도로 추출된 날짜 → 오늘 ──
     const userText = (messages || [])
