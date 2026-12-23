@@ -31,7 +31,7 @@ export function RecordPreview({title='교정 진료', status='치과 · 다녀�
       aria-label="저장 전 기록 제안"
       style={{
         width:'100%',
-        maxWidth:358,
+        maxWidth:'100%',
         padding:'var(--spacing-lg)',
         display:'flex',
         flexDirection:'column',

@@ -16,8 +16,8 @@ export function ChatMessageUser({message='오늘 예시 미소치과에서 얇�
         backgroundColor:'var(--color-primary-soft)',
         borderRadius:'var(--radius-lg)',
         padding:'var(--spacing-lg)',
-        width:320,
-        maxWidth:'100%',
+        width:'100%',
+        maxWidth:320,
         overflow:'hidden',
         ...style,
       }}

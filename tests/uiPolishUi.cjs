@@ -303,14 +303,14 @@ async function openCalendar() {
   const sheet = document.querySelector('[data-record-sheet="여성 건강"]');
   assert.ok(sheet, '여성 건강 과별 기록 팝업 열림');
   assert.equal(sheet.getAttribute('role'), 'dialog');
-  // 좌우 꽉 찬 반응형 바텀시트: 루트 flex 중앙 정렬 + 본체 relative width 100% / maxWidth 390 / border-box
+  // 좌우 꽉 찬 반응형 바텀시트: 루트 flex 중앙 정렬 + 본체 relative width 100% / maxWidth var(--app-max-w) / border-box
   const recRoot = document.querySelector('[data-record-sheet-root]');
   assert.equal(recRoot.style.display, 'flex', '기록 팝업 루트 flex 중앙 정렬');
   assert.equal(recRoot.style.justifyContent, 'center', '기록 팝업 루트 가로 중앙');
   assert.equal(recRoot.style.alignItems, 'flex-end', '기록 팝업 루트 하단 정렬');
   assert.equal(sheet.style.position, 'relative', '기록 팝업 본체는 flex 아이템');
   assert.equal(sheet.style.width, '100%');
-  assert.equal(sheet.style.maxWidth, '390px', '앱 셸과 같은 390px 최대 폭');
+  assert.equal(sheet.style.maxWidth, 'var(--app-max-w)', '앱 셸과 같은 최대 폭 토큰(--app-max-w: 모바일 100% / 600px+ 640px)');
   assert.equal(sheet.style.boxSizing, 'border-box', '패딩 포함 좌우 폭 일치');
   assert.doesNotMatch(sheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
   assert.equal(document.querySelector('[data-record-sheet-count]').textContent.trim(), '4건', '팝업 총 건수');
@@ -505,6 +505,8 @@ async function openCalendar() {
   const globals = fs.readFileSync(path.join(root, 'src/app/globals.css'), 'utf8');
   assert.match(globals, /:root\s*\{\s*--app-vh:\s*100vh;/, '--app-vh 100vh 폴백');
   assert.match(globals, /@supports\s*\(height:\s*100dvh\)\s*\{\s*:root\s*\{\s*--app-vh:\s*100dvh;/, '100dvh 지원 시 --app-vh:100dvh');
+  assert.match(globals, /:root\s*\{\s*--app-max-w:\s*100%;\s*\}/, '모바일 앱 셸 최대 폭 100%');
+  assert.match(globals, /@media\s*\(min-width:\s*600px\)\s*\{\s*:root\s*\{\s*--app-max-w:\s*640px;\s*\}\s*\}/, '600px 이상 앱 셸 최대 폭 640px 중앙');
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
   assert.equal(/100vh/.test(appSrc), false, 'App.tsx에 100vh 고정 높이 없음');
   assert.match(appSrc, /var\(--app-vh\)/);

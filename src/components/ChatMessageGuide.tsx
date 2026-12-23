@@ -19,7 +19,7 @@ export function ChatMessageGuide({heading='기억나는 것만 알려주세요',
         flexDirection:'column',
         gap:'var(--spacing-sm)',
         width:'100%',
-        maxWidth:358,
+        maxWidth:'100%',
         color:'var(--color-on-surface)',
         ...style,
       }}

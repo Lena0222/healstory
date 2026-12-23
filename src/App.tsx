@@ -197,10 +197,10 @@ const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.React
 );
 
 // ── Layout shells ─────────────────────────────────────────────
-const shell:React.CSSProperties={width:'100%',maxWidth:390,margin:'0 auto',minHeight:'var(--app-vh)',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
+const shell:React.CSSProperties={width:'100%',maxWidth:'var(--app-max-w)',margin:'0 auto',minHeight:'var(--app-vh)',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
 const scrollArea:React.CSSProperties={flex:1,overflowY:'auto',paddingBottom:160};
-const fixedBottom:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:390,zIndex:40};
-const fabWrap:React.CSSProperties={position:'fixed',bottom:96,right:'max(16px, calc(50% - 195px + 16px))',zIndex:41,display:'flex',flexDirection:'column',alignItems:'flex-end'};
+const fixedBottom:React.CSSProperties={position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:'var(--app-max-w)',zIndex:40};
+const fabWrap:React.CSSProperties={position:'fixed',bottom:'calc(96px + env(safe-area-inset-bottom))',right:'max(16px, calc((100% - var(--app-max-w)) / 2 + 16px))',zIndex:41,display:'flex',flexDirection:'column',alignItems:'flex-end'};
 
 // ── Divider ────────────────────────────────────────────────────
 const Div=()=><div style={{height:1,backgroundColor:'var(--color-outline-variant)',margin:'0 var(--spacing-lg)'}}/>;
@@ -478,8 +478,11 @@ export default function App(){
   const [policyDoc,setPolicyDoc]=useState<PolicyDocType|null>(null);
   // 로그인 화면에서 기기(게스트) 모드로 돌아갈 수 있는지 — 저장 모드가 기기였거나, 기기에 기록이 남아 있으면 항상 허용
   const [cameFromGuest,setCameFromGuest]=useState(false);
+  // 온보딩 마지막 장 '계정으로 저장하기'로 로그인 화면에 들어왔는지 — 뒤로가기 시 온보딩으로 복귀
+  const loginFromOnboardingRef=useRef(false);
   const hasGuestRecords=():boolean=>{try{const s=localStorage.getItem(key);return !!s&&Array.isArray(JSON.parse(s))&&JSON.parse(s).length>0;}catch{return false;}};
   const goToLogin=()=>{
+    loginFromOnboardingRef.current=false;
     setChatOpen(false);
     // 저장 모드(storage_mode)는 지우지 않는다. 로그인이 실제로 성공했을 때만 정리한다.
     setCameFromGuest(localStorage.getItem('storage_mode')==='device'||hasGuestRecords());
@@ -1671,6 +1674,116 @@ export default function App(){
   const homeRecs=records.filter(r=>r.date===homeDate);
   const calDayRecs=filtRecs.filter(r=>r.date===calDate);
 
+  // ── 뒤로가기(Android 하드웨어 back·브라우저 뒤로) 히스토리 스택 ─────────
+  // 화면 상태에서 지금 닫을 수 있는 레이어를 아래→위(먼저 열린 것→나중에 겹친 것) 순서로 모은다.
+  // 뒤로가기 한 번에 맨 위 레이어 하나만 닫고, 레이어가 없으면(home) 브라우저가 하던 대로 뒤로 이동한다.
+  // 레이어가 하나라도 열려 있는 동안 history sentinel 엔트리 하나를 유지한다(pushState / popstate).
+  type BackLayer={key:string;close:()=>void};
+  const backLayers:BackLayer[]=[];
+  const gsNow=!!session?.user&&isGoogleUser(session.user);
+  let renderBranch:'loading'|'reset'|'auth'|'google-loading'|'google-signup'|'onboarding'|'main'='loading';
+  if(session===undefined) renderBranch='loading';
+  else if(resetPasswordMode) renderBranch='reset';
+  else if(!session&&!deviceMode) renderBranch='auth';
+  else if(gsNow&&!profileChecked) renderBranch='google-loading';
+  else if(gsNow&&!profileComplete) renderBranch='google-signup';
+  else if(newUserOnboarding) renderBranch='onboarding';
+  else renderBranch='main';
+  if(renderBranch==='auth'){
+    if(authFlow==='onboarding'){
+      if(onboardIdx>0) backLayers.push({key:`onboarding:${onboardIdx}`,close:()=>setOnboardIdx(i=>Math.max(0,i-1))});
+    } else if(authFlow==='login'){
+      if(cameFromGuest) backLayers.push({key:'auth:login',close:()=>{void backToDeviceMode();}});
+      else if(loginFromOnboardingRef.current) backLayers.push({key:'auth:login',close:()=>{loginFromOnboardingRef.current=false;setOnboardIdx(2);setAuthFlow('onboarding');}});
+    } else if(authFlow==='terms'){
+      backLayers.push({key:'auth:terms',close:()=>{setAuthError('');setAuthFlow('login');}});
+    } else if(authFlow==='signup'){
+      if(signupDone) backLayers.push({key:'auth:signup-otp',close:()=>{setSignupDone(false);setOtpInput('');setOtpError('');}});
+      else backLayers.push({key:'auth:signup',close:()=>{setAuthError('');setAuthFlow('terms');}});
+    } else if(authFlow==='forgot'){
+      backLayers.push({key:'auth:forgot',close:()=>{setAuthError('');setForgotResult(null);setAuthPassword('');setAuthConfirm('');setAuthFlow('login');}});
+    }
+  } else if(renderBranch==='google-signup'){
+    if(googleStep==='profile') backLayers.push({key:'google:profile',close:()=>setGoogleStep('terms')});
+  } else if(renderBranch==='onboarding'){
+    if(onboardIdx>0) backLayers.push({key:`onboarding:${onboardIdx}`,close:()=>setOnboardIdx(i=>Math.max(0,i-1))});
+  } else if(renderBranch==='main'){
+    // 5) 메인 탭 → home
+    if(screen!=='home') backLayers.push({key:`tab:${screen}`,close:()=>setScreen('home')});
+    // 바텀시트·전체화면 오버레이(아래→위). 겹치면 실제로 위에 그려진(z-index) 쪽이 먼저 닫힌다.
+    if(recordCatOpen) backLayers.push({key:`recordCat:${recordCatOpen}`,close:()=>setRecordCatOpen(null)});
+    if(specialtyOpen) backLayers.push({key:'specialty',close:()=>setSpecialtyOpen(false)});
+    if(undatedOpen) backLayers.push({key:'undated',close:()=>setUndatedOpen(false)});
+    if(commonInfoOpen) backLayers.push({key:'commonInfo',close:()=>setCommonInfoOpen(false)});
+    if(consentSettingsOpen) backLayers.push({key:'consentSettings',close:()=>setConsentSettingsOpen(false)});
+    if(dataManagementOpen) backLayers.push({key:'dataManagement',close:()=>setDataManagementOpen(false)});
+    if(supportOpen){
+      if(supportStep!=='main') backLayers.push({key:`support:${supportStep}`,close:()=>setSupportStep('main')});
+      else backLayers.push({key:'support:main',close:()=>{setSupportOpen(false);setSupportStep('main');setSupportEmail('');setSupportBody('');setSupportAgreed(false);setSupportBusy(false);setSupportFaqOpen(null);setSupportError('');}});
+    }
+    if(manualOpen) backLayers.push({key:'manual',close:()=>closeManual()});
+    if(chatOpen) backLayers.push({key:'chat',close:()=>closeChat()});
+    if(detail) backLayers.push({key:`detail:${detail.id}`,close:()=>setDetail(null)});
+    if(detail&&detailEditing) backLayers.push({key:`detailEdit:${detail.id}`,close:()=>setDetailEditing(false)});
+  }
+  // 약관·정책 문서(최상위 z) — 인증·구글 가입·메인 셸 모두에서 그 위에 열린다.
+  if((renderBranch==='main'||renderBranch==='auth'||renderBranch==='google-signup')&&policyDoc){
+    backLayers.push({key:`policy:${policyDoc}`,close:()=>setPolicyDoc(null)});
+  }
+  if(renderBranch==='main'){
+    // 카테고리 시트는 '추가' 모달이 시트 위에 겹친다 → 추가를 먼저 닫고 그다음 시트.
+    if(showCatSheet){
+      backLayers.push({key:'catSheet',close:()=>closeCatSheet()});
+      if(showAddCat) backLayers.push({key:'catSheet:add',close:()=>setShowAddCat(false)});
+    }
+    // 1) 최상위 모달·뷰어
+    if(recordDeleteConfirm) backLayers.push({key:'recordDeleteConfirm',close:()=>setRecordDeleteConfirm(null)});
+    if(deleteDialog) backLayers.push({key:'deleteDialog',close:()=>setDeleteDialog(false)});
+    if(migrationPrompt) backLayers.push({key:'migrationPrompt',close:()=>setMigrationPrompt(null)});
+    if(photoSrc) backLayers.push({key:'photoSrc',close:()=>setPhotoSrc(null)});
+    if(showSignupComplete) backLayers.push({key:'signupComplete',close:()=>setShowSignupComplete(false)});
+    if(errorDetailOpen) backLayers.push({key:'errorDetail',close:()=>setErrorDetailOpen(false)});
+  }
+  const backLayersRef=useRef<BackLayer[]>([]);
+  const backSentinelRef=useRef(false);
+  const backIgnorePopRef=useRef(0);
+  // 열려 있는 레이어가 있는 동안 history sentinel 엔트리 하나를 유지·동기화한다.
+  useEffect(()=>{
+    backLayersRef.current=backLayers;
+    if(typeof window==='undefined'||!window.history||typeof window.history.pushState!=='function')return;
+    const len=backLayers.length;
+    let st:any=null;try{st=window.history.state;}catch{}
+    const hasSentinel=!!(st&&st.__healstoryBack);
+    if(len>0){
+      if(!backSentinelRef.current||!hasSentinel){
+        try{window.history.pushState({...(st&&typeof st==='object'?st:{}),__healstoryBack:true,depth:len},'');}catch{}
+        backSentinelRef.current=true;
+      }else if(st.depth!==len){
+        try{window.history.replaceState({...st,__healstoryBack:true,depth:len},'');}catch{}
+      }
+    }else if(backSentinelRef.current){
+      // UI 닫기 버튼으로 마지막 레이어가 닫혔다 → sentinel 엔트리를 소비한다(이 popstate는 무시).
+      backSentinelRef.current=false;
+      backIgnorePopRef.current+=1;
+      try{window.history.back();}catch{backIgnorePopRef.current=Math.max(0,backIgnorePopRef.current-1);}
+    }
+  });
+  useEffect(()=>{
+    if(typeof window==='undefined'||typeof window.addEventListener!=='function')return;
+    // 이전 로드에서 남은 sentinel 표시는 정리한다.
+    try{if(window.history.state&&window.history.state.__healstoryBack)window.history.replaceState(null,'');}catch{}
+    const onPopState=()=>{
+      let st:any=null;try{st=window.history.state;}catch{}
+      if(st&&st.__healstoryBack)return;
+      backSentinelRef.current=false;
+      if(backIgnorePopRef.current>0){backIgnorePopRef.current-=1;return;}
+      const list=backLayersRef.current||[];
+      if(list.length>0)list[list.length-1].close();
+    };
+    window.addEventListener('popstate',onPopState);
+    return ()=>window.removeEventListener('popstate',onPopState);
+  },[]);
+
   if(!ready||!splashDone)return(
     <div data-splash-view="" style={{...shell,height:'var(--app-vh)',backgroundColor:'#b5a0cf',alignItems:'center',justifyContent:'center',position:'relative',overflow:'hidden'}}>
       {/* Mascot */}
@@ -2371,7 +2484,7 @@ export default function App(){
       <div data-record-sheet-root style={{position:'fixed',inset:0,zIndex:45,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
         <div data-record-sheet-scrim onClick={()=>setRecordCatOpen(null)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
         <div data-record-sheet={cat} role="dialog" aria-modal="true" aria-label={`${cat} 진료 기록`}
-          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'82vh',
+          style={{position:'relative',width:'100%',maxWidth:'var(--app-max-w)',boxSizing:'border-box',maxHeight:'82vh',
             backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
             boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
           <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
@@ -2524,7 +2637,7 @@ export default function App(){
   );
 
   const CommonInfoOverlay=()=>(
-    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기본 건강 정보" onNavigate={()=>{setCommonInfoOpen(false);setScreen('healthcard');}} hideAction/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:16,padding:'16px 16px 32px'}}>
@@ -2618,7 +2731,7 @@ export default function App(){
       <div data-specialty-sheet-root style={{position:'fixed',inset:0,zIndex:55,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
         <div data-specialty-scrim onClick={()=>setSpecialtyOpen(false)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
         <div data-specialty-sheet role="dialog" aria-modal="true" aria-label="과별 건강카드 편집"
-          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'88vh',
+          style={{position:'relative',width:'100%',maxWidth:'var(--app-max-w)',boxSizing:'border-box',maxHeight:'88vh',
             backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
             boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
           <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
@@ -2813,6 +2926,7 @@ export default function App(){
                 await supabase.auth.signOut();
                 localStorage.removeItem('storage_mode');
                 localStorage.removeItem(FIRST_RUN_KEY);
+                loginFromOnboardingRef.current=false;
                 setDeviceMode(false);
                 setProfile(null);setProfileComplete(false);setProfileChecked(true);
                 resetSignupForm();
@@ -2830,6 +2944,7 @@ export default function App(){
                 setProfile(null);
                 setProfileComplete(false);
                 localStorage.clear();
+                loginFromOnboardingRef.current=false;
                 setCameFromGuest(false);setAuthNotice('');setRecords([]);
                 setHealthCard(emptyHealthCard());
                 setAuthFlow('onboarding');
@@ -2990,7 +3105,7 @@ export default function App(){
     );
     return(
       <div data-consent-screen role="dialog" aria-label="약관 동의 설정"
-        style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="약관 동의 설정" onNavigate={()=>setConsentSettingsOpen(false)} hideAction/>
         <div style={{flex:1,overflowY:'auto'}}>
           <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 32px'}}>
@@ -3046,7 +3161,7 @@ export default function App(){
   // ── Data Management Sub-screen ──────────────────────────────
   // Figma: 201:4033 / 203:4231
   const DataManagementScreen=()=>(
-    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="내 데이터 관리" onNavigate={()=>setDataManagementOpen(false)} hideAction/>
       <div style={{flex:1,overflowY:'auto'}}>
         <div style={{display:'flex',flexDirection:'column',gap:24,padding:'16px 16px 24px'}}>
@@ -3165,7 +3280,7 @@ export default function App(){
       }
     };
     if(supportStep==='done') return(
-      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="문의가 접수됐어요" onNavigate={closeSupport} hideAction/>
         <div style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:24,padding:'0 24px',textAlign:'center'}}>
           <div style={{width:80,height:80,borderRadius:'50%',backgroundColor:'var(--color-primary-container)',display:'flex',alignItems:'center',justifyContent:'center'}}>
@@ -3189,7 +3304,7 @@ export default function App(){
       </div>
     );
     if(supportStep==='form') return(
-      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="문의 작성" onNavigate={()=>setSupportStep('main')} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:20}}>
           <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>문제 해결에 필요한 최소한의 정보만 적어 주세요.</div>
@@ -3226,7 +3341,7 @@ export default function App(){
           </label>
         </div>
         {/* 보내기 버튼 */}
-        <div style={{padding:'0 16px 32px'}}>
+        <div style={{padding:'0 16px calc(32px + env(safe-area-inset-bottom))'}}>
           <button disabled={!supportEmail||!supportBody||!supportAgreed||supportBusy}
             onClick={()=>{void submitSupport();}}
             style={{width:'100%',height:56,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit',opacity:(!supportEmail||!supportBody||!supportAgreed||supportBusy)?0.45:1,transition:'opacity .15s'}}>
@@ -3237,7 +3352,7 @@ export default function App(){
     );
     // main
     return(
-      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="고객센터" onNavigate={closeSupport} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 32px',display:'flex',flexDirection:'column',gap:24}}>
           <div style={{fontSize:14,color:'var(--color-on-surface-variant)',lineHeight:'21px'}}>계정과 저장 방식에 대해 안내해 드려요.</div>
@@ -3303,7 +3418,7 @@ export default function App(){
       <div data-undated-sheet-root style={{position:'fixed',inset:0,zIndex:55,display:'flex',justifyContent:'center',alignItems:'flex-end'}}>
         <div onClick={()=>setUndatedOpen(false)} style={{position:'absolute',inset:0,backgroundColor:'rgba(0,0,0,0.4)'}}/>
         <div data-undated-sheet role="dialog" aria-modal="true" aria-label="날짜 미확인 기록"
-          style={{position:'relative',width:'100%',maxWidth:390,boxSizing:'border-box',maxHeight:'85vh',
+          style={{position:'relative',width:'100%',maxWidth:'var(--app-max-w)',boxSizing:'border-box',maxHeight:'85vh',
             backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',display:'flex',flexDirection:'column',
             boxShadow:'0 8px 24px rgba(0,0,0,0.18)',paddingBottom:'env(safe-area-inset-bottom)'}}>
           <div style={{display:'flex',justifyContent:'center',padding:'12px 0 0',flexShrink:0}}>
@@ -3360,7 +3475,7 @@ export default function App(){
     const lastMsgSaved=chatMessages.length>0&&!!chatMessages[chatMessages.length-1].saved;
     const showChatWelcome=!hasActiveConversation||lastMsgSaved;
     return(
-    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+    <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
 
       {/* Scroll area */}
@@ -3779,7 +3894,7 @@ export default function App(){
         hasAttachments={chatPhotos.length>0&&chatMode!=='healthcard'}
         hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
         onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
-        style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}
+        style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0,paddingBottom:'calc(var(--spacing-lg) + env(safe-area-inset-bottom))'}}
       />
     </div>
     );
@@ -3789,7 +3904,7 @@ export default function App(){
     if(!policyDoc)return null;
     const doc=POLICY_DOCS[policyDoc];
     return(
-      <div style={{position:'fixed',inset:0,zIndex:70,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:70,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title={doc.title} onNavigate={()=>setPolicyDoc(null)} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 20px 40px',display:'flex',flexDirection:'column',gap:20}}>
           {doc.sections.map((sec,i)=>(
@@ -3809,7 +3924,7 @@ export default function App(){
     const isEditing=detailEditing&&detailEdit;
 
     return(
-      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar
           type="Back"
           title={isEditing?'기록 수정':'기록 상세'}
@@ -3921,7 +4036,7 @@ export default function App(){
   const ManualInputOverlay=()=>{
     const fieldStyle:React.CSSProperties={width:'100%',boxSizing:'border-box' as const,backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:'var(--radius-md)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',fontFamily:'inherit',outline:'none'};
     return(
-      <div style={{position:'fixed',inset:0,zIndex:55,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:390,margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+      <div style={{position:'fixed',inset:0,zIndex:55,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
         <TopAppBar type="Back" title="직접 입력하기" onNavigate={closeManual} hideAction/>
         <div style={{flex:1,overflowY:'auto',padding:'16px 16px 24px',display:'flex',flexDirection:'column',gap:16}}>
           <div style={{fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)'}}>AI 없이 직접 적어서 저장해요. 제목만 있으면 날짜를 몰라도 저장할 수 있어요.</div>
@@ -3955,7 +4070,7 @@ export default function App(){
           </button>
           {manualError&&<div role="alert" data-manual-error="" style={{fontSize:13,color:'var(--color-error)',lineHeight:'18px'}}>{manualError}</div>}
         </div>
-        <div style={{padding:'12px 16px 24px',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
+        <div style={{padding:'12px 16px calc(24px + env(safe-area-inset-bottom))',borderTop:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-background)'}}>
           <button data-manual-save="" onClick={saveManual}
             style={{width:'100%',height:52,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
             저장하기
@@ -3967,7 +4082,7 @@ export default function App(){
 
   // ── Auth screens ───────────────────────────────────────────
   const authInput:React.CSSProperties={width:'100%',height:56,minHeight:56,flexShrink:0,borderRadius:4,border:'1px solid #909090',backgroundColor:'transparent',padding:'0 16px',fontSize:16,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none',boxSizing:'border-box'};
-  const authPrimaryBtn:React.CSSProperties={position:'absolute',left:16,width:358,height:48,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
+  const authPrimaryBtn:React.CSSProperties={position:'absolute',left:16,right:16,width:'auto',height:48,borderRadius:100,border:'none',backgroundColor:'var(--color-primary)',color:'white',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'};
   const authGhostBtn:React.CSSProperties={...authPrimaryBtn,backgroundColor:'transparent',color:'var(--color-on-surface)',border:'1px solid #909090'};
   // 하단 안내 문구 옆에 붙는 텍스트 버튼 — 전역 `button{min-height:36px;min-width:36px}` 때문에
   // 버튼만 커져서 좌우 텍스트가 어긋나지 않도록 버튼 기본 최소 크기를 풀고 줄 높이를 텍스트와 맞춘다.
@@ -4020,13 +4135,13 @@ export default function App(){
         {/* 하단 CTA — 항상 뷰포트 안에 고정한다. 마지막 장에서는 저장 방식 선택을 함께 받아 화면 한 단계를 덜 거친다. */}
         <div data-onboarding-cta="" style={{flexShrink:0,padding:'12px 16px calc(16px + env(safe-area-inset-bottom))',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',gap:8}}>
           {isLast&&newUserOnboarding?(
-            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',right:'auto',width:'100%',height:48,display:'block'}}
               onClick={()=>{setNewUserOnboarding(false);localStorage.setItem(FIRST_RUN_KEY,'1');}}>
               시작하기
             </button>
           ):isLast?(
             <>
-              <button data-onboarding-device="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+              <button data-onboarding-device="" style={{...authPrimaryBtn,position:'static',left:'auto',right:'auto',width:'100%',height:48,display:'block'}}
                 onClick={()=>{
                   localStorage.setItem('storage_mode','device');
                   localStorage.setItem(FIRST_RUN_KEY,'1');
@@ -4036,7 +4151,7 @@ export default function App(){
                 이 기기에 저장하고 시작하기
               </button>
               <button data-onboarding-account=""
-                onClick={()=>{setAuthFlow('login');}}
+                onClick={()=>{loginFromOnboardingRef.current=true;setAuthFlow('login');}}
                 style={{width:'100%',height:48,borderRadius:100,border:'1px solid #909090',background:'transparent',color:'var(--color-on-surface)',fontSize:16,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
                 계정으로 저장하기
               </button>
@@ -4045,7 +4160,7 @@ export default function App(){
               </div>
             </>
           ):(
-            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',width:'100%',height:48,display:'block'}}
+            <button data-onboarding-next="" style={{...authPrimaryBtn,position:'static',left:'auto',right:'auto',width:'100%',height:48,display:'block'}}
               onClick={()=>{setOnboardIdx(i=>i+1);}}>
               {slide.btn}
             </button>
@@ -4703,7 +4818,7 @@ export default function App(){
       setAddCatName('');setAddCatColor('#E8956D');setAddCatError('');
       setShowAddCat(false);
     };
-    const sheetBase:React.CSSProperties={position:'relative',width:'100%',maxWidth:430,boxSizing:'border-box',backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
+    const sheetBase:React.CSSProperties={position:'relative',width:'100%',maxWidth:'var(--app-max-w)',boxSizing:'border-box',backgroundColor:'var(--color-elevated-surface)',borderRadius:'24px 24px 0 0',paddingBottom:'env(safe-area-inset-bottom)'};
     return(
       <>
         <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'rgba(0,0,0,0.4)'}} onClick={closeCatSheet}/>
@@ -4830,7 +4945,7 @@ export default function App(){
     {x:58,delay:0.0,dur:2.9,color:'#D96B6B',size:7,shape:'rect'},
   ];
   const SignupCompleteView=()=>(
-    <div style={{position:'fixed',inset:0,zIndex:120,backgroundColor:'var(--color-surface)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
+    <div style={{position:'fixed',inset:0,zIndex:120,backgroundColor:'var(--color-surface)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',overflow:'hidden',maxWidth:'var(--app-max-w)',margin:'0 auto'}}>
       <style>{`
         @keyframes confettiFall{0%{transform:translateY(-10px) rotate(0deg);opacity:1}100%{transform:translateY(110vh) rotate(540deg);opacity:0}}
         @keyframes mascotPop{0%{transform:scale(0.4) rotate(-8deg);opacity:0}55%{transform:scale(1.12) rotate(4deg);opacity:1}75%{transform:scale(0.96) rotate(-2deg)}100%{transform:scale(1) rotate(0deg);opacity:1}}
@@ -4876,7 +4991,7 @@ export default function App(){
   // 비밀번호 재설정 링크(type=recovery)로 진입 — 세션 유무와 관계없이 새 비밀번호 설정 화면을 먼저 보여준다.
   if(resetPasswordMode){
     return(
-      <div style={{...shell,position:'relative'}}>
+      <div style={{...shell,position:'relative',paddingTop:'env(safe-area-inset-top)'}}>
         {ResetPasswordView()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
       </div>
@@ -4884,7 +4999,7 @@ export default function App(){
   }
   if(!session&&!deviceMode){
     return(
-      <div style={{...shell,position:'relative'}}>
+      <div style={{...shell,position:'relative',paddingTop:'env(safe-area-inset-top)'}}>
         {AuthFlowScreen()}
         {PolicyOverlay()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
@@ -4903,7 +5018,7 @@ export default function App(){
   }
   if(googleSession&&!profileComplete){
     return(
-      <div style={{...shell,position:'relative'}}>
+      <div style={{...shell,position:'relative',paddingTop:'env(safe-area-inset-top)'}}>
         {googleStep==='profile'?GoogleSignupView():TermsView(true)}
         {PolicyOverlay()}
         {snackbar&&<Snackbar message={snackbar} onDismiss={()=>setSnackbar('')}/>}
@@ -4914,7 +5029,7 @@ export default function App(){
   // 구글 OAuth 신규 가입 → 온보딩 먼저
   if(newUserOnboarding){
     return(
-      <div style={{...shell,position:'relative'}}>
+      <div style={{...shell,position:'relative',paddingTop:'env(safe-area-inset-top)'}}>
         {OnboardingView()}
       </div>
     );

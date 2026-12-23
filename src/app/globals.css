@@ -306,3 +306,9 @@ body {
    100dvh를 지원하지 않는 브라우저는 100vh로 폴백한다. */
 :root { --app-vh: 100vh; }
 @supports (height: 100dvh) { :root { --app-vh: 100dvh; } }
+
+/* ── 앱 셸 최대 가용 폭 ──
+   모바일(600px 미만): 화면 꽉 찬 100% / 태블릿·PC(600px 이상): 640px 중앙 배치.
+   기준: docs/design-system/responsive-readability.md */
+:root { --app-max-w: 100%; }
+@media (min-width: 600px) { :root { --app-max-w: 640px; } }

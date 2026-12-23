@@ -165,7 +165,7 @@ async function openSheet() {
   const catSheet = document.querySelector('[data-cat-sheet]');
   assert.ok(catSheet, '카테고리 관리 바텀시트 열림');
   assert.equal(catSheet.style.position, 'relative', '카테고리 시트는 flex 아이템(relative)');
-  assert.equal(catSheet.style.maxWidth, '430px', '카테고리 시트 430px 예외 유지');
+  assert.equal(catSheet.style.maxWidth, 'var(--app-max-w)', '카테고리 시트도 앱 셸 최대 폭 토큰(--app-max-w)을 따른다');
   assert.equal(catSheet.style.boxSizing, 'border-box');
   assert.doesNotMatch(catSheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
   const catLayer = catSheet.parentElement;

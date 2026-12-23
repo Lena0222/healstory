@@ -226,7 +226,7 @@ async function tap(el) {
   assert.equal(specRoot.style.justifyContent, 'center');
   assert.equal(specRoot.style.alignItems, 'flex-end');
   assert.equal(specSheet.style.position, 'relative', '과별 카드 시트 본체는 flex 아이템');
-  assert.equal(specSheet.style.maxWidth, '390px');
+  assert.equal(specSheet.style.maxWidth, 'var(--app-max-w)');
   assert.equal(specSheet.style.boxSizing, 'border-box');
   assert.doesNotMatch(specSheet.getAttribute('style') || '', /translateX/, 'left 50% translateX 오프셋 없음');
   assert.ok(document.querySelector('[data-specialty-option="여성 건강"]'), '여성 건강 과 선택 칩');

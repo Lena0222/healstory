@@ -36,7 +36,7 @@ export function ChatComposerEmpty({placeholder='건강 기록 남기기', showFi
         flexDirection:'column',
         gap:'var(--spacing-sm)',
         width:'100%',
-        maxWidth:390,
+        maxWidth:'var(--app-max-w)',
         boxSizing:'border-box',
         ...style,
       }}

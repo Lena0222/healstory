@@ -38,7 +38,10 @@ export function GNB({active='Home', onTabPress, style, ...props}: GNBProps) {
         position:'relative',
         display:'flex',
         width:'100%',
-        height:80,
+        // viewport-fit=cover에서도 홈 인디케이터 영역을 침범하지 않도록 높이는 80px 유지 + 하단 safe-area만 더한다.
+        height:'calc(80px + env(safe-area-inset-bottom))',
+        paddingBottom:'env(safe-area-inset-bottom)',
+        boxSizing:'border-box',
         backgroundColor:'var(--color-elevated-surface)',
         ...style,
       }}

@@ -51,6 +51,7 @@
     "test:healthcard-ui": "node tests/healthCardOnboardingUi.cjs && node tests/healthCardExtUi.cjs",
     "test:auth": "node tests/authFlow.cjs && node tests/authFlowUi.cjs",
     "test:ui": "node tests/uiHintsUi.cjs",
+    "test:back": "node tests/backStackUi.cjs",
     "test:chat": "node tests/chatApi.cjs && node tests/examResultUi.cjs && node tests/chatAttachments.cjs && node tests/chatAttachmentsApi.cjs && node tests/chatAttachmentUi.cjs && node tests/chatFormatUi.cjs && node tests/geminiTimeoutApi.cjs && node tests/pendingDraftsApi.cjs && node tests/chatSessionUi.cjs",
     "test:mic": "node tests/transcribeApi.cjs && node tests/micUi.cjs",
     "test:category": "node tests/categorySheetUi.cjs",
@@ -58,7 +59,7 @@
     "test:polish": "node tests/uiPolishUi.cjs",
     "test:consent": "node tests/consentSettingsUi.cjs",
     "test:step2": "node tests/step2Data.cjs && node tests/step2Ui.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent && npm run test:step2",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:back && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent && npm run test:step2",
     "test:p0": "node tests/policies.cjs && node tests/sqlDocs.cjs && node tests/securityApi.cjs && node tests/supportApi.cjs && node tests/storageApi.cjs && node tests/p0Ui.cjs"
   },
   "private": true
