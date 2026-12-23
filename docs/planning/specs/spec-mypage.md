@@ -4,6 +4,8 @@
 범위: GNB 4 — 마이페이지  
 상위 문서: `../feature-spec.md`
 
+> 기획 시점(2026-12-07) 명세 — 현재 구현은 `docs/design-system/HEALSTORY-DESIGN-SYSTEM.md`·`docs/dev/decisions.md` 기준이다. (아래 수치·화면·문구는 당시 계획이며, 현재 화면·라벨·한도는 디자인 시스템 마스터 문서를 따른다. 예: `진단·부작용` → `기록한 증상·부작용`, 파일 첨부는 최대 3개·PDF 3MB·이미지 1280px JPEG 0.82, 반응형 셸 `--app-max-w`·저장 선택은 온보딩 마지막 장 통합, `StorageSelectView` 제거.)
+
 ---
 
 ### 6-1. 마이페이지 홈

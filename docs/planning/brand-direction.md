@@ -18,6 +18,8 @@
 - 배경 `#F7F5FB` · 글자 `#191C1A`
 - 주색 위 글자는 흰색 `#FFFFFF` / 오류·성공·비활성은 시스템 색
 
+> 2026-12-23 갱신: 실제 프로덕션 코드 `src/app/globals.css`의 기본 글자 토큰은 `--color-on-surface: #1A1220`이다(이 문서의 `#191C1A`는 변수 정리 전 표기). 주색 `#845EB0`·틴트 `#B5A0CF`·배경 `#F7F5FB`·흰 글자는 코드와 일치한다. 현재 토큰·컴포넌트 기준은 `docs/design-system/HEALSTORY-DESIGN-SYSTEM.md`다. 이 문서는 2026-12-15 기획 시점의 브랜드 방향 명세다.
+
 **글꼴**
 단정하고 읽기 편한 (Pretendard Variable / Android: Noto Sans KR)
 

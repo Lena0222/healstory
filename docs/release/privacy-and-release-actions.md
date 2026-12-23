@@ -1,9 +1,25 @@
 # Healstory 개인정보·신뢰·접근성 실행 계획
 
-작성·공식 자료 확인: 2026-11-05. 대상: Android / Google Play, 계정·클라우드 없이 기기 내 저장 우선.
-상태: 실행 계획 등록. 법률 검토·기능 구현·출시 승인 완료를 뜻하지 않는다.
+작성·공식 자료 확인: 2026-11-05. 대상: Android / Google Play, 2026-12-23 (`2e30e9c`) 기준 **라이브 웹앱/PWA + Supabase 서울 리전 클라우드 + Google Gemini AI + 기기 저장 모드**.
+상태: 실행 계획 문서. 아래 본문은 11-05 시점의 체크리스트이며, **현재 구현 반영 문구는 바로 아래 ‘2026-12-23 현재 구현 반영’과 맨 아래 기록 표를 본다.** 법률 검토 완료·출시 승인을 뜻하지 않는다.
 
-2026-11-06 업데이트: 선택적 로그인·이메일 계정·클라우드 저장·기기 기록 이전은 Figma 설계만 추가됐다. 이 문서의 기능 도입 선행 작업은 여전히 미완료이며, 실제 계정/원격 저장을 구현하거나 제공 중이라고 표시하지 않는다. 화면 명세는 `design-system/account-onboarding-flow-spec.md`.
+## 2026-12-23 현재 구현 반영 (2e30e9c)
+
+- **서비스 형태**: 모바일 우선 웹앱/PWA(Vercel `https://health-record-app-three.vercel.app`)이며 Android 래핑·Google Play 출시는 준비 단계다. 로그인은 선택이며 기기 저장 모드도 유지한다.
+- **계정·클라우드(이미 구현)**: Supabase Auth(이메일+비밀번호·6자리 OTP·Google OAuth), DB·Storage 서울 리전 `ap-northeast-2`(프로덕션 프로젝트 `fozwnyxvmjaimdkydwzv`). `profiles`·`records`·`health_cards`·`support_inquiries`·`pending_chat_drafts` 테이블, `record-photos` **비공개** 버킷(본인 폴더 RLS, 1시간 `createSignedUrl`), 회원탈퇴 `delete_user()` RPC(security definer·`search_path=''`·authenticated 전용, 본인 데이터만 삭제).
+- **AI(이미 구현 — 국외 이전)**: `Google LLC (미국) — Gemini API`를 Vercel 서버 라우트(`/api/chat`·`/api/health-card`·`/api/transcribe`)로 중계. 상시 동의(`AI 기록 정리·음성 입력 국외 이전 동의`, 미동의 시 채팅 인라인 동의 카드) 없이는 AI 호출을 하지 않고 직접 입력으로만 저장 가능. 무료 티어 단계라 입력 내용이 Google 모델 학습·품질 개선에 활용될 수 있음을 고지(스토어 정식 출시 시 학습 제외 유료 모델 전환 예정). AI 입력에는 사진·PDF·음성 포함.
+- **운영자·문의처**: 운영자(개인정보 보호책임자) **김지현**, 문의 이메일 **jgim53722@gmail.com**, 약관 시행일 `2026년 12월 20일`. 고객센터 문의: `POST /api/support` → `support_inquiries` 저장 + `SMTP_USER`·`SMTP_PASS` 설정 시 `jgim53722@gmail.com` 알림 메일(미설정 시 저장만). 약관 문구는 `src/lib/policies.ts`, 공개 방침은 루트 `privacy.html` → `/privacy.html`.
+- **Google Play Health 정책 대응(12-23)**: ① 건강카드 화면·기본 건강 정보·과별 카드 시트에 의료 면책 고지(`data-disclaimer="healthcard"`: “본인이 기록한 개인 메모이며 의학적 진단·치료를 대체하지 않아요. 의료 상담은 전문 의료진과 상의하세요.”) ② 채팅 상시 AI 참고용 고지(`data-disclaimer="chat"`: “AI 정리 결과는 참고용이며 오류가 있을 수 있어요. 진단·처방 판단은 의사와 상의하세요.”) ③ 사진·PDF 첨부 시 민감정보 가림 안내(`data-disclaimer="attachment"`) ④ 첫 녹음 전 1회 마이크 사용 안내 모달(`healstory.mic_notice_seen`, “변환된 텍스트 외의 음성은 따로 저장하지 않아요.”) ⑤ UI 라벨 `진단·부작용` → **`기록한 증상·부작용`**(데이터 필드 `conditions` 유지) ⑥ 로그인 없는 공개 개인정보처리방침 `/privacy.html`(정적, 스크립트 없음) 및 앱 내 새 창 링크(`data-privacy-page-link`). 회귀 테스트 `tests/policyComplianceUi.cjs`.
+- **데이터 접근 제한·AI 안전장치**: `src/lib/apiGuard.cjs` — 잘못된 토큰 401, 로그인 사용자 AI 동의 false 403, IP/유저 분당 20회 rate limit 429(`Retry-After`), 입력 크기·첨부 초과 413. 첨부 허용 MIME 6종(`image/jpeg`·`image/png`·`image/webp`·`image/heic`·`image/heif`·`application/pdf`), 최대 3개, PDF 3MB, 서버 총 base64 4.5MB. 서버 로그에는 오류 원문만, 응답은 안전한 일반 메시지.
+- **권한·기기 저장**: 웹은 마이크 권한(첫 녹음 시 안내 후 브라우저 권한 요청), 사진은 시스템 파일 선택기로 고른 파일만 사용. 기기 저장 모드는 localStorage(평문)이며 암호화됐다고 주장하지 않는다. Android 네이티브 SQLCipher·확인 완료 여부는 기기 테스트로 남아 있다.
+- **SQL 실행 상태**(`docs/dev/decisions.md` D19 표): `delete-user`·`support-inquiries`·`storage-photos`(12-20 사용자 실행 완료 보고), `pending-drafts`(12-21 사용자 실행 완료 보고), `health-cards-v2`·`profiles`·`check-email` — 실행 확인 없음(미실행 시 앱은 fallback으로 동작; 프로덕션 `profiles`·`check_email_available`은 12-16·19·20 404 확인). **실행 여부는 사용자 확인 필요.**
+- **SQL을 수정하지 않는다**: `tests/sqlDocs.cjs`가 7개 SQL 실행문을 정적으로 검증한다. `docs/supabase-seed-test-account.sql`은 로컬 테스트 계정(`healstory1221@naver.com`) 더미 시드로 git에 올리지 않는다.
+
+---
+
+2026-11-06 업데이트(기록): 선택적 로그인·이메일 계정·클라우드 저장·기기 기록 이전은 Figma 설계만 추가됐다. (이후 2026-12-08~23에 실제 구현됨 — 위 2026-12-23 절 참조.) 화면 명세는 `docs/design-system/account-onboarding-flow-spec.md`.
+
+> 2026-11-05 아래 본문은 그 시점의 실행 계획이다. “기기 내 저장 우선”·“미연결 AI”·“Figma 설계만” 같은 표현은 11-05 당시 상태를 뜻하며, 현재 상태는 위 2026-12-23 절과 `docs/dev/decisions.md`·`docs/design-system/HEALSTORY-DESIGN-SYSTEM.md`를 따른다.
 
 현재 필요하거나 도입 조건이 명확한 작업만 관리한다. 수행 시 날짜와 근거를 남긴다. 달력상의 출시일은 미정이므로 단계별 완료 조건으로 관리한다.
 
@@ -73,3 +89,8 @@
 | --- | --- | --- |
 | 2026-11-05 | 적용 항목 선별 및 지금/구현 중/출시 직전/기능 도입 시 단계 등록 | 계획 기록 완료, 실제 이행 미완료 |
 | 2026-11-06 | 계정·클라우드 화면 설계와 실제 기능 선행 조건 구분 | Figma/명세만 완료, 인증·클라우드·법률 검토 미완료 |
+| 2026-12-16 | 약관 필수 4·선택 2, 이메일·구글 가입 플로우, `profiles` SQL | 구현·배포 완료 (`profiles` SQL 실행 확인 필요) |
+| 2026-12-20 | P0 8건: 운영자 김지현·jgim53722@gmail.com 문의 이메일·무료 Gemini 학습 고지·AI 동의 강제·직접 입력·회원탈퇴·비밀번호 재설정·게스트 이관·고객센터(`/api/support`)·`apiGuard`·비공개 사진 버킷 | 구현·배포 완료. SQL 3개 사용자 실행 완료 보고(12-20), `SMTP_USER`/`SMTP_PASS` 설정 여부 미확인 |
+| 2026-12-21 | 채팅 인라인 AI 동의, 이메일 사전 중복 차단, 방법 A `pending_chat_drafts` | 구현·배포 완료. `pending-drafts` SQL 사용자 실행 완료 보고(12-21). `check-email` 실행 확인 필요 |
+| 2026-12-23 | Google Play Health 정책 대응: 의료 면책·AI 참고용·첨부 고지, `기록한 증상·부작용` 라벨, 1회 마이크 안내, 공개 `/privacy.html` | 구현·배포 완료(`2e30e9c`), `tests/policyComplianceUi.cjs` 통과 |
+| 남은 확인 | 실제 기기(Safari PWA·Android)·OAuth 왕복·마이크·TalkBack·200% 확대, 유료 Gemini 전환·약관 수정, Data safety·Health apps declaration, 12명·14일 비공개 테스트 | 사용자·출시 단계 |

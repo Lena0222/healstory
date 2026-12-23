@@ -114,7 +114,8 @@ Figma GNB는 홈 / 캘린더 / 건강카드 / 프로필이다. 기록 작성은 
 - https://developer.android.com/design/ui/mobile/guides/foundations/accessibility
 - https://developer.android.com/design/ui/mobile/guides/styles/color
 - https://developer.android.com/design/ui/mobile/guides/layout-and-content/layout-and-nav-patterns
-- 출시 정책과 검증 상태는 docs/release-rules.md 참조.
+- 출시 정책과 검증 상태는 `docs/release/release-rules.md` 참조.
+- **색 팔레토 기준 (2026-12-23)**: 아래 2장의 초록 표(`#245c4f`), `docs/design-system/color-system.md`의 인디고(`#5B6FA6`), 초기 `figma-tokens.json`은 과거 기록이다. 현재 웹 프로덕션의 단일 기준은 `src/app/globals.css`의 **`--color-primary: #845EB0` / `--color-background: #F7F5FB` / `--color-on-surface: #1A1220`**이며(디자인 시스템 상세: `docs/design-system/HEALSTORY-DESIGN-SYSTEM.md` 3장), Android 네이티브 카탈로그만 `figma-tokens.json`을 쓴다.
 
 ## 2026-10-03 연결 상태
 
@@ -400,3 +401,30 @@ Screens는 홈·캘린더·기록 채팅·건강카드·프로필 및 공통 안
 - **과별 기록 팝업(연도·월별)**: 요약 행을 누르면 하단 시트(`data-record-sheet`, z-index 45, 스크림·닫기 버튼·Escape로 닫힘)가 열리고, 그 과의 기록만 최신순으로 `YYYY년 M월` 그룹(`data-record-month-group`)으로 묶어 보여준다. 날짜가 없는 기록은 마지막 `날짜 미확인` 그룹에 둔다. 개별 기록 행(`data-record-item`)을 누르면 기존 `DetailOverlay`(z-index 50)가 위에 열리고, 뒤로가기 시 팝업이 그대로 남아 있다.
 - **채팅 입력창 우측 아이콘 통일**: `ChatComposerFilled`·`ChatComposerEmpty` 모두 우측을 음성 입력(`mic`) + 보내기(`arrow_upward`) 두 아이콘으로 통일했다. 중복 `음성 대화`(`graphic_eq`) 버튼을 제거했다. 보내기는 텍스트나 첨부가 있을 때 `color/primary`로 활성화되고 없으면 `color/disabled-container`/`color/on-disabled`로 비활성화된다(`aria-label="전송"`, `data-can-send`).
 - **독립 랜딩페이지 임시 배포**: `projects/healstory-landing`의 정적 파일을 `landing/`로 복사해 빌드 시 `dist/landing.html`과 `dist/landing/*`(`styles.css`·`script.js`·`favicon.svg`·`og-image.png`)로 출력한다. 자산 경로를 `/landing/...`로 맞추고 `og:image`·`twitter:image`를 절대 URL로 바꿨다. 루트 `/` 앱(`dist/index.html`)과 `app.js` 등은 그대로 둔다.
+
+---
+
+## 2026-12-21 — STEP 2 사용성·PWA · AI 말풍선 마크다운 · 바텀시트 폭 · 채팅 세션 · 방법 A 초안
+
+- **온보딩 카피·저장 선택 통합 (`58ad891`)**: `ONBOARDING_SLIDES`를 “진료실 앞에서 기억이 안 날 때 → 한 줄만 말하면 내 몸의 기록이 완성돼요 → 진료실에서 바로 꺼내 보세요” 3장으로 교체하고, 마지막 장 CTA에 `이 기기에 저장하고 시작하기` / `계정으로 저장하기` + `저장 방식은 나중에 MY에서 바꿀 수 있어요`를 통합했다. 별도 `StorageSelectView`는 제거, “기기에 암호화하여 저장” 문구도 제거(안전하게 보관).
+- **채팅 인라인 AI 동의 (`data-inline-consent-card`)**: `ai_transfer_agreed=false` 사용자가 채팅을 열면 카드에서 바로 동의(`지금 동의하고 바로 정리하기`)하고, 동의 전 보내려던 내용은 API 호출 없이 보관했다가 동의 후 이어 전송한다.
+- **카테고리 6→4 정규화 (`src/lib/categories.ts`)**: `갑상선·내분비 → 검사·치료`, `피부·기타 → 일상·증상`. 사용자가 같은 이름으로 만든 카테고리는 보존. 상세 수정·채팅 미리보기에 카테고리 `<select>` 추가.
+- **CSV RFC 4180 (`src/lib/csv.ts`)**: 모든 값 따옴표 감싸기·CRLF·UTF-8 BOM, 가져오기는 따옴표 안 줄바꿈까지 한 셀로 파싱.
+- **홈 `날짜 미확인 N건` → `UndatedSheet`**: 날짜 없는 기록에 날짜 입력·저장(`dateNote: 날짜 미확인` 정리).
+- **PWA·아이폰 마감**: `manifest.webmanifest`(힐스토리·standalone·`theme_color #B5A0CF`·`background_color #F7F5FB`), 아이콘 192/512/maskable-512/apple-touch-icon 180, MY `data-pwa-guide`(“아이폰 사파리에서 공유 버튼 → 홈 화면에 추가…”).
+- **AI 말풍선 안전 마크다운 (`b22bae9`)**: `AiMessageBody` — `###`/`##` 소제목(`data-ai-heading`, 700, `marginTop 8px`), `**강조**` → `<strong>`, `-`/`*`/`•` → `•` 불릿(`data-ai-bullet`). `dangerouslySetInnerHTML` 없이 React 엘리먼트로만 변환하며 HTML·스크립트 문자열은 평문으로 표시한다.
+- **바텀시트 좌우 꽉 차게 (`cd9e894`)**: `RecordGroupSheet`·`SpecialtyCardSheet`·`CatSheet`를 `left:50%; translateX(-50%)` 대신 루트 flex 중앙 정렬(`justifyContent:center; alignItems:flex-end`) + 본체 `width:100%; maxWidth:var(--app-max-w); boxSizing:border-box`로 통일. OG 썸네일 1200×630(`og-thumbnail.png`), 카톡 OG 제목 `힐스토리, 내 몸을 알아가는 기록`(`2e98905`).
+- **AI 속도·타임아웃 (`30e14de`·`80ddcc0`)**: 모델 체인 `gemini-2.5-flash-lite → gemini-3.5-flash-lite → gemini-3.8-flash → gemini-3.6-flash`, 타임아웃 12/25/25/53초(chat)·10/40초(health-card)·15/45초(transcribe), 모델별 `thinkingBudget:0`(2.5-flash)·`thinkingLevel:'LOW'`(3.8/3.6), `parseGeminiJson` 배열·코드펜스 방어. `past` 응답 20.83초 503 → 1.4~2.6초.
+- **채팅 세션 유지 (`src/lib/chatSession.ts`)**: 사용자별 `healstory.chat_session.<userId|guest>` 저장·복원, `/api/chat`에는 마지막 `saved` 이후 최근 6개 메시지만 전송. 저장 완료 시 `✅ 기록을 저장했어요! 다음 기록은 새로 말씀해 주세요.` 말풍선.
+- **방법 A 백그라운드 초안 (`docs/supabase-pending-drafts.sql`)**: `pending_chat_drafts` 테이블 + 본인 RLS 4개, `/api/chat`이 로그인 JWT로 `processing → ready/error` 기록, 앱은 홈·채팅 상단 배너 `아까 보내신 기록 정리가 끝났어요! 등록할까요?`. 테이블 미존재·네트워크 예외는 조용히 무시.
+
+---
+
+## 2026-12-23 — 반응형 `--app-max-w` · Android 뒤로가기 스택 · UX 1차 · Google Play Health 정책 대응
+
+- **반응형 앱 셸 (`af7f3d1`)**: `--app-max-w`(600px 미만 `100%`, 600px 이상 `640px` 중앙)으로 셸·고정 하단·FAB·모든 오버레이·바텀시트 폭 통일. `index.html` `viewport-fit=cover`, `TopAppBar` 상단·`GNB` 하단·채팅 입력창·하단 CTA·바텀시트에 `env(safe-area-inset-*)`. 320px 인증 버튼 좌우 16px 유연화, `RecordPreview`·`ChatMessageGuide` `maxWidth:'100%'`, `ChatMessageUser` `maxWidth:320`. 상세 기준은 `docs/design-system/responsive-readability.md`·`HEALSTORY-DESIGN-SYSTEM.md` 3.10.
+- **Android 뒤로가기 스택**: `history.pushState` 센티널 + `popstate`로 모달 > 시트 > 오버레이 > 인증 흐름 > 탭→홈 순으로 한 겹씩 닫힘. `backLayers`에 `AllRecordsOverlay`·`UndatedSheet`·`micNotice`·`catSheet:add` 등 포함.
+- **UX 1차 개선 (`62dd682`)**: 홈·캘린더 빈 날짜 `EmptyDatePrompt`(`{YYYY년 M월 D일}로 건강 기록할까요?` + 스타터 4개 `data-empty-starter`, 탭 시 해당 날짜로 채팅 즉시 전송), 캘린더 하단 최근 5건 + `전체 기록 더보기 (N건)` → `AllRecordsOverlay`(전체/과별/미분류, 20건씩 더 보기, `data-all-records-*`), 홈 떠 있는 `직접 입력하기` 제거(채팅 안 `AI 없이 직접 입력하기` 칩 유지), 채팅 `처음 질문으로` 칩(`data-chat-back-starters`, 대화 보존).
+- **Google Play Health 정책 대응 (`2e30e9c`)**: `MedicalDisclaimerNote`(`data-disclaimer="healthcard"|"chat"|"attachment"`) — 건강카드·기본 건강 정보·과별 카드 시트에 의료 면책, 채팅에 AI 참고용 고지 상시, 사진·PDF 첨부 시 민감정보 가림 안내. 첫 녹음 전 1회 마이크 사용 안내 모달(`healstory.mic_notice_seen`). UI `진단·부작용` → **`기록한 증상·부작용`**(데이터 필드 `conditions` 유지). 공개 개인정보처리방침 `/privacy.html`(`privacy.html` → `dist/privacy.html`, `server.cjs`·`vercel.json` 라우트, PolicyOverlay 새 창 링크).
+- **문서 기준**: 이 문서는 누적 기록이고, 현재 코드 기준 정리본은 `docs/design-system/HEALSTORY-DESIGN-SYSTEM.md`, 기술 결정은 `docs/dev/decisions.md`(D1~D20)다.
+

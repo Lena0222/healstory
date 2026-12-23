@@ -1,6 +1,7 @@
 # 힐스토리 프로젝트 타임라인
 
 작성일: 2026-12-04  
+최종 갱신: 2026-12-23 (`projects/healstory` HEAD `2e30e9c`)  
 목적: 언제 무엇을 했는지, 지금 어느 단계인지, 앞으로 뭐가 남았는지 한눈에 본다.
 
 ---
@@ -9,9 +10,9 @@
 
 ```
 Phase 0  앱 프로토타입 개발      Oct 1 – Nov 6   ✅ 완료
-Phase 1  기획 & 사용자 리서치    Dec 1 – Dec 6   🔄 진행 중 (리서치 완료, PRD 보완 예정)
-Phase 2  웹앱 베타 개발·운영     미정            ⬜ 예정
-Phase 3  앱 전환 & 출시          미정            ⬜ 예정
+Phase 1  기획 & 사용자 리서치    Dec 1 – Dec 6   ✅ 완료 (PRD·페르소나·도메인 스토리·AI봇 명세)
+Phase 2  웹앱 베타 개발·운영     Dec 8 –        🔄 진행 중 (라이브 웹앱/PWA — Supabase 서울·Gemini·Vercel)
+Phase 3  앱 전환 & 출시          진행 중         🔄 준비 (Google Play 우선, iPhone은 PWA 병행)
 ```
 
 ---
@@ -174,7 +175,9 @@ Phase 3  앱 전환 & 출시          미정            ⬜ 예정
 
 ---
 
-## 현재 상태 — 2026-12-06
+## 현재 상태 — 2026-12-06 (기획 시점 기록; 실제 구현 현황은 아래 2026-12-23 절 참조)
+
+> ⚠️ 이 표는 2026-12-06 시점의 기록이다. 아래 ‘미완료 — 앱 구현’ 항목은 2026-12-23 기준으로 모두 구현됐거나 별도 상태로 대체됐다 — [현재 상태 — 2026-12-23](#현재-상태--2026-12-23) 참조.
 
 ### 완료된 것
 
@@ -193,23 +196,23 @@ Phase 3  앱 전환 & 출시          미정            ⬜ 예정
 | 심층 인터뷰 가이드 | ✅ 9섹션·Q43 | `docs/01_interview_momtest.md` |
 | 의사결정 히스토리 | ✅ | `docs/01_decision-history_2026-12-04.md` |
 
-### 미완료 — 앱 구현
+### 미완료 — 앱 구현 (2026-12-06 시점) → 2026-12-23 현황
 
-| 항목 | 상태 |
-|---|---|
-| 실제 AI 연결 (채팅형 기록 입력) | ⬜ |
-| 음성 입력 (Whisper API) | ⬜ |
-| 로컬 DB (SQLCipher) 실제 구현 | ⬜ |
-| 건강카드 화면 구현 | ⬜ |
-| 클라우드 저장 / 로그인 | ⬜ |
-| 실제 기기 테스트 (Android) | ⬜ |
-| OCR·사진 업로드 (v2) | ⬜ |
+| 항목 | 12-06 상태 | 12-23 현황 |
+|---|---|---|
+| 실제 AI 연결 (채팅형 기록 입력) | ⬜ | ✅ 완료 — Gemini 서버 중계 4모델 체인(`api/chat.js`·`api/health-card.js`, D3) |
+| 음성 입력 (Whisper API) | ⬜ | ✅ 완료 — `/api/transcribe` Gemini 음성→텍스트 + 무음 환각 방어(D9) |
+| 로컬 DB (SQLCipher) 실제 구현 | ⬜ | ⚠️ 웹/PWA는 localStorage·Supabase, Android 네이티브 SQLCipher는 기기 검증 남음 |
+| 건강카드 화면 구현 | ⬜ | ✅ 완료 — 3단 구조(기본·과별·내 진료 기록) |
+| 클라우드 저장 / 로그인 | ⬜ | ✅ 완료 — Supabase Auth(이메일·Google) + 서울 리전, 기기 모드 병행 |
+| 실제 기기 테스트 (Android) | ⬜ | ⚠️ 사용자 체크리스트 남음(`docs/release/user-test-checklist.md`) |
+| OCR·사진 업로드 (v2) | ⬜ | ✅ 완료 — 사진·PDF AI 판독(OCR), 비공개 버킷 `record-photos`·서명 URL(D8) |
 
 ---
 
-## Phase 2 — 웹앱 베타 개발·운영 (Dec 8 – )
+## Phase 2 — 웹앱 베타 개발·운영 (Dec 8 – ) → 라이브 웹앱/PWA
 
-> 앱 출시 전 4주 웹앱으로 먼저 핵심 가치를 검증한다. 서버 비용 없이 텍스트·음성 기반으로 기록 완료율과 건강카드 전환율을 측정한다.
+> 2026-12-08~23 구현 상세는 아래 ‘2026-12-08 ~ 2026-12-23 구현·출시 준비 타임라인’과 `docs/dev/vertical-slices.md`·`docs/dev/decisions.md`를 본다. (이 절의 Dec 8~11 기록은 그대로 보존한다.)
 
 ### Dec 8 — 인증 시스템 구축
 
@@ -270,19 +273,43 @@ Phase 3  앱 전환 & 출시          미정            ⬜ 예정
 
 ---
 
-## Phase 3 — 앱 전환 & Google Play 출시 (예정)
+## Phase 3 — 앱 전환 & Google Play 출시 (진행 중)
 
-> 웹앱 베타 검증 후 React Native 앱으로 전환·배포. 출시 체크리스트는 `release-roadmap.md`에 있다.
+> 웹앱/PWA로 먼저 출시 준비. **2026-12-21 사용자 결정: Google Play를 먼저 출시하고 iPhone 사용자는 당분간 웹앱(PWA)으로 둔다.** 개인 개발자 계정은 12명·14일 연속 비공개 테스트 요건이 있다.
 
-- [ ] 웹앱 → React Native 앱 이식
-- [ ] v2 기능 (사진·PDF·OCR) 추가
-- [ ] 개인정보처리방침 + 의료기기 해당 여부 식약처 확인
-- [ ] Google Play Data safety / Health apps declaration
-- [ ] 내부 → 비공개 → 공개 테스트 → 정식 출시
+- [ ] 웹앱 → Android 앱 래핑(Capacitor 등)
+- [x] v2 기능 (사진·PDF·OCR) — 2026-12-20 구현(D8)
+- [x] 개인정보처리방침 공개 URL — `/privacy.html`(2026-12-23)
+- [ ] 유료(학습 제외) Gemini 전환 + 약관 문구 수정
+- [ ] 의료기기 해당 여부 확인, Google Play Data safety / Health apps declaration
+- [ ] 내부 → 비공개 → 공개 테스트 → 정식 출시 (`docs/release/release-rules.md`·`docs/release/release-roadmap.md`)
 
 ---
 
-## 파일 목록 전체
+## 2026-12-08 ~ 2026-12-23 — 구현·출시 준비 타임라인 (12-21·12-23 기준)
+
+| 날짜 | 사건 |
+|---|---|
+| 12-08~11 | Supabase Auth(이메일·OTP·Google OAuth), 기기/클라우드 저장 선택, 웹앱 화면 구축 |
+| 12-10~12 | 서울 리전 이관(`ap-northeast-2`), 건강카드·홈·캘린더 실제 DB 연동, 약관·정책 화면 |
+| 12-13 | 비로그인 E2E 테스트·P0/P1 수정(`51ac307` 등), AI 호출 서버 통합(번들 키 제거) |
+| 12-16 | 약관 필수 4·선택 2, 이메일·구글 가입 플로우 통일(`0d276e5`), 가족력·알레르기 유형 |
+| 12-18 | OAuth 콜백·세션 복원 수정(`9ccf173`) |
+| 12-19 | FAB 힌트·`CategoryFilter`·채팅 힌트·`hideAction`·미트볼 메뉴·카테고리 관리·복용약 루틴/간헐·검사결과 버튼·비밀번호 눈 토글·가입 레이아웃·음성 입력(STT) |
+| 12-20 | 음성·채팅·건강카드 UI 9건(`8addd25`), 건강카드 3단 구조(`62efc47`), 사진·PDF OCR(`6b801e8`), P0 8건(`afec7db`), 이메일 사전 중복 차단(`1c22f66`), Gemini 타임아웃 수정(`bd6a63d`), MY 약관 동의 설정(`60edcd0`) |
+| 12-21 | OG 썸네일·랜딩, AI 말풍선 마크다운(`b22bae9`), 바텀시트 꽉 차게(`cd9e894`), AI 속도·채팅 세션·방법 A 초안(`30e14de`·`80ddcc0`), STEP 2 사용성·아이폰 PWA(`58ad891`), Google Play 우선·iPhone PWA 결정 |
+| 12-23 | 반응형 `--app-max-w`·Android 뒤로가기 스택(`af7f3d1`), UX 1차 개선(`62dd682`), Google Play Health 정책 대응(`2e30e9c`) |
+
+## 현재 상태 — 2026-12-23
+
+- **라이브**: https://health-record-app-three.vercel.app (Vercel `main` 자동 배포) · 공개 방침 `/privacy.html`
+- **코드 기준**: `2e30e9c` · `npm test` 16개 체인 · `docs/design-system/HEALSTORY-DESIGN-SYSTEM.md`(디자인 마스터)·`docs/dev/decisions.md`(D1~D20)·`docs/dev/vertical-slices.md`(슬라이스 현황)
+- **완료**: AI 채팅 정리·OCR·음성·건강카드 3단·계정/클라우드/서울 리전·약관/정책·고객센터·PWA·정책 고지
+- **남은 것**: SQL 실행 확인(`profiles`·`check-email`·`health-cards-v2`), Vercel `SMTP_USER`/`SMTP_PASS`·`GEMINI_API_KEY` 교체, 유료 Gemini 전환, Android 래핑·Play 출시, 실기기 테스트
+
+---
+
+## 파일 목록 전체 (2026-12-04 시점 기록 — 이후 `docs/` 구조는 `HEALSTORY-DESIGN-SYSTEM.md` 10장 참조)
 
 ```
 health-record-app/
