@@ -323,11 +323,10 @@ const localRecord = (id, title) => ({id, date: today, dateNote: '', category: '�
   // ════════════════════════════════════════════════════════════
   resetAll(); deviceMode();
   await mount();
-  assert.ok(byLabel('직접 입력하기'), '홈에 직접 입력하기 버튼');
-  // 기록하기(채팅) 진입 시에도 직접 입력 버튼 제공
+  assert.equal(byLabel('직접 입력하기'), undefined, '홈에는 떠 있는 직접 입력하기 버튼 없음 — 채팅 안으로 통합');
+  // 기록하기(채팅) 진입 시 직접 입력 버튼 제공
   await tap(byLabel('기록하기'));
   assert.ok(byLabel('직접 입력하기'), '채팅 화면에도 직접 입력하기 버튼');
-  await tap(byLabel('뒤로가기'));
 
   await tap(byLabel('직접 입력하기'));
   assert.match(text(), /AI 없이 직접 적어서 저장해요/);

@@ -71,6 +71,13 @@ function formatHeaderDate(iso:string){
   const d=new Date(iso+'T12:00:00');
   return `${d.getMonth()+1}월 ${d.getDate()}일 · ${['일','월','화','수','목','금','토'][d.getDay()]}요일`;
 }
+// 빈 날짜 카드 제목용 — "2026년 12월 23일로 건강 기록할까요?"
+function formatKoreanFullDate(iso:string){
+  const m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(iso||'');
+  return m?`${Number(m[1])}년 ${Number(m[2])}월 ${Number(m[3])}일`:'';
+}
+// 기록 정렬: 날짜 내림차순, 날짜 미확인('')은 맨 뒤로.
+const dateSortDesc=(a:RecordItem,b:RecordItem)=>(b.date||'').localeCompare(a.date||'');
 
 // 녹음 파일 MIME 크로스브라우저 선택: Chrome·Firefox·Android는 webm/opus, Safari·iOS는 mp4를 지원한다.
 const AUDIO_MIME_CANDIDATES=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
@@ -397,6 +404,11 @@ export default function App(){
   const [calDate,setCalDate]=useState(today);
   const [calCat,setCalCat]=useState('전체');
   const [calCatExpanded,setCalCatExpanded]=useState(false);
+  // 전체 기록 오버레이(캘린더 하단 '전체 기록 더보기' → 전체/과별/미분류 + 20건씩 더 보기)
+  const [allRecordsOpen,setAllRecordsOpen]=useState(false);
+  const [allRecordsTab,setAllRecordsTab]=useState<'all'|'category'|'undated'>('all');
+  const [allRecordsCat,setAllRecordsCat]=useState('전체');
+  const [allRecordsLimit,setAllRecordsLimit]=useState(20);
 
   // Category management sheet
   const [catList,setCatList]=useState<{name:string,color:string}[]>(loadCatList);
@@ -524,6 +536,8 @@ export default function App(){
   const [chatOpen,setChatOpen]=useState(false);
   const [chatStep,setChatStep]=useState<ChatStep>('greeting');
   const [chatMode,setChatMode]=useState<'record'|'healthcard'|'past'>('record');
+  // '처음 질문으로' — 대화는 남긴 채 4개 스타터 칩을 다시 보여 준다(한 번 누르면 다음 전송/닫기 시 해제).
+  const [chatStartersForced,setChatStartersForced]=useState(false);
   const [hcDraft,setHcDraft]=useState<HealthCard|null>(null);
   // 건강카드 온보딩 1차 추출분 — 2차 답변과 합쳐 최종 카드로 만든다.
   const [hcPartial,setHcPartial]=useState<HealthCard|null>(null);
@@ -1137,6 +1151,7 @@ export default function App(){
     setChatDate(date);
     setExamContext(null);
     setPendingConsentAction(null);
+    setChatStartersForced(false);
     setChatPhotos([]);setShowSource(false);setChatError('');setChatErrorDetail('');setErrorDetailOpen(false);
     setChatInput('');
     if(opts?.fresh){
@@ -1167,7 +1182,7 @@ export default function App(){
     setExamContext(rec);
   };
 
-  const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);setPendingConsentAction(null);};
+  const closeChat=()=>{cancelMic();setChatOpen(false);setExamContext(null);setPendingConsentAction(null);setChatStartersForced(false);};
 
   // ── AI 없는 직접(수동) 기록 입력 (P0-1) ────────────────────────
   // AI 국외이전에 동의하지 않아도 '직접 입력하기'로 제목·날짜(미확인 허용)·카테고리·병원·비용·내용을
@@ -1377,6 +1392,7 @@ export default function App(){
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
     setChatStep('greeting');
+    setChatStartersForced(false);
     setDraft(null);
     setBatchDrafts([]);
     setNewMedSuggestion([]);
@@ -1710,6 +1726,8 @@ export default function App(){
   } else if(renderBranch==='main'){
     // 5) 메인 탭 → home
     if(screen!=='home') backLayers.push({key:`tab:${screen}`,close:()=>setScreen('home')});
+    // 전체 기록 오버레이 — 캘린더 탭 위, 기록 상세(detail) 아래에 놓여 뒤로가기 시 상세를 먼저 닫는다.
+    if(allRecordsOpen) backLayers.push({key:'allRecords',close:()=>setAllRecordsOpen(false)});
     // 바텀시트·전체화면 오버레이(아래→위). 겹치면 실제로 위에 그려진(z-index) 쪽이 먼저 닫힌다.
     if(recordCatOpen) backLayers.push({key:`recordCat:${recordCatOpen}`,close:()=>setRecordCatOpen(null)});
     if(specialtyOpen) backLayers.push({key:'specialty',close:()=>setSpecialtyOpen(false)});
@@ -1821,6 +1839,39 @@ export default function App(){
     );
   };
 
+  // ── 빈 날짜 안내 카드(홈·캘린더 공통) ──────────────────────
+  // 날짜를 골랐을 때 기록이 없으면 채팅을 강제로 열지 않고, 그 자리에서 스타터로 바로 시작한다.
+  const startStarterFromDate=(date:string,chip:string)=>{
+    openChat(date);
+    setChatError('');setChatErrorDetail('');
+    if(chip===PAST_STARTER){
+      setChatMode('past');
+      void handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
+    }else{
+      setChatMode('record');
+      void handleSend(chip,'record');
+    }
+  };
+  const EmptyDatePrompt=({date}:{date:string})=>(
+    <div data-empty-date-prompt="" style={{padding:'20px 16px',borderRadius:16,backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',display:'flex',flexDirection:'column',gap:12}}>
+      <div style={{display:'flex',flexDirection:'column',gap:4}}>
+        <span data-empty-date-title="" style={{fontSize:18,lineHeight:'26px',fontWeight:700,color:'var(--color-on-surface)'}}>{formatKoreanFullDate(date)}로 건강 기록할까요?</span>
+        <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>기록하고 싶은 내용을 말해 보세요.</span>
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:8}}>
+        {STARTERS.map(chip=>(
+          <button key={chip} type="button" data-empty-starter={chip} onClick={()=>startStarterFromDate(date,chip)}
+            style={{minHeight:48,width:'100%',boxSizing:'border-box' as const,display:'flex',alignItems:'center',justifyContent:'center',padding:'8px 12px',
+              backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:12,
+              fontSize:15,lineHeight:'22px',fontWeight:500,color:'var(--color-primary)',cursor:'pointer',fontFamily:'inherit',
+              textAlign:'center',WebkitTapHighlightColor:'transparent'}}>
+            {chip}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   // ── Home Screen ─────────────────────────────────────────────
   const HomeScreen=()=>{
     const DOW_KOR=['일','월','화','수','목','금','토'];
@@ -1926,28 +1977,8 @@ export default function App(){
               />
             ))
           ):(
-            <Card
-              state="Empty"
-              category="미기록"
-              date={homeDate===today?'오늘':short(homeDate)}
-              title="기록이 없어요"
-              summary="기록하기"
-              style={{width:'100%',maxWidth:'100%'}}
-              onClick={()=>openChat(homeDate)}
-            />
+            <EmptyDatePrompt date={homeDate}/>
           )}
-        </div>
-
-        {/* 직접 입력하기 — AI 호출 없이 수동으로 기록 추가 (P0-1) */}
-        <div style={{paddingLeft:16,paddingRight:16,paddingTop:8,display:'flex',justifyContent:'flex-end'}}>
-          <button data-manual-entry="" aria-label="직접 입력하기" onClick={openManual}
-            style={{display:'inline-flex',alignItems:'center',gap:6,minHeight:40,padding:'0 14px',
-              backgroundColor:'var(--color-elevated-surface)',border:'1px solid var(--color-outline-variant)',
-              borderRadius:9999,fontSize:14,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
-              fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-            {sym('edit_note',18,'var(--color-primary)')}
-            직접 입력하기
-          </button>
         </div>
 
         {/* 날짜 미확인 기록 — 날짜 없이 저장된 기록이 있으면 홈에서 바로 알려 주고 날짜를 넣게 한다 */}
@@ -2138,33 +2169,31 @@ export default function App(){
             {calCat==='전체'?'전체 카테고리':calCat} · 기록 {calDayRecs.length}개
           </span>
           {calDayRecs.length>0
-            ?calDayRecs.map(r=>(
-              <button key={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
-                style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:'14px 16px',
-                  backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
-                  textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
-                <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
-                  <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    {r.hospital||r.category}
+            ?<>
+              {calDayRecs.map(r=>(
+                <button key={r.id} onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
+                  style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:'14px 16px',
+                    backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
+                    textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                    <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                      {r.hospital||r.category}
+                    </div>
                   </div>
-                </div>
-                {symIcon('chevron_right',20,'var(--color-outline-variant)')}
+                  {symIcon('chevron_right',20,'var(--color-outline-variant)')}
+                </button>
+              ))}
+              <button onClick={()=>openChat(calDate)}
+                style={{height:48,border:'1px solid var(--color-outline-variant)',borderRadius:9999,background:'none',
+                  color:'var(--color-on-surface-variant)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit',
+                  display:'flex',alignItems:'center',justifyContent:'center',gap:4,WebkitTapHighlightColor:'transparent'}}>
+                {symIcon('add',16,'var(--color-on-surface-variant)')}
+                기록 추가
               </button>
-            ))
-            :(
-              <div style={{padding:'8px 0'}}>
-                <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>이 날의 기록이 없어요</span>
-              </div>
-            )
+            </>
+            :(<EmptyDatePrompt date={calDate}/>)
           }
-          <button onClick={()=>openChat(calDate)}
-            style={{height:48,border:'1px solid var(--color-outline-variant)',borderRadius:9999,background:'none',
-              color:'var(--color-on-surface-variant)',fontSize:14,fontWeight:500,cursor:'pointer',fontFamily:'inherit',
-              display:'flex',alignItems:'center',justifyContent:'center',gap:4,WebkitTapHighlightColor:'transparent'}}>
-            {symIcon('add',16,'var(--color-on-surface-variant)')}
-            기록 추가
-          </button>
         </div>
 
         {/* Upcoming appointments */}
@@ -2189,17 +2218,17 @@ export default function App(){
           </div>
         )}
 
-        {/* 날짜 미확인 & 전체 기록 목록 (다른 달/날짜 없는 기록 찾기용) */}
-        {filtRecs.length>0&&(
-          <div style={{padding:16,display:'flex',flexDirection:'column',gap:8,marginTop:1}}>
+        {/* 최근 기록 5건 + 전체 기록 더보기 (전체/과별/미분류 오버레이) */}
+        {records.length>0&&(
+          <div data-cal-recent="" style={{padding:16,display:'flex',flexDirection:'column',gap:8,marginTop:1}}>
             <span style={{fontSize:18,fontWeight:700,lineHeight:'26px',color:'var(--color-on-surface)'}}>
-              전체 기록 ({filtRecs.length}건)
+              최근 기록
             </span>
             <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)'}}>
-              날짜가 미확인이거나 다른 달에 있는 기록도 여기서 바로 볼 수 있어요
+              전체 {records.length}건 · 최신 5건까지 보여드려요
             </span>
-            {[...filtRecs].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(r=>(
-              <button key={r.id} onClick={()=>{
+            {filtRecs.length>0?[...filtRecs].sort(dateSortDesc).slice(0,5).map(r=>(
+              <button key={r.id} data-cal-recent-item={r.id} onClick={()=>{
                 if(r.date){
                   setCalDate(r.date);
                   const[y,m]=r.date.split('-').map(Number);
@@ -2211,17 +2240,142 @@ export default function App(){
                   backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category)}}>
+                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
                     {r.date?dateLabel(r.date):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                 </div>
                 {symIcon('chevron_right',20,'var(--color-outline-variant)')}
               </button>
-            ))}
+            )):(
+              <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>선택한 카테고리에는 아직 기록이 없어요</span>
+            )}
+            <button type="button" data-all-records-open=""
+              onClick={()=>{setAllRecordsTab('all');setAllRecordsCat('전체');setAllRecordsLimit(20);setAllRecordsOpen(true);}}
+              style={{width:'100%',minHeight:48,display:'flex',alignItems:'center',justifyContent:'center',gap:6,
+                borderRadius:12,border:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-elevated-surface)',
+                color:'var(--color-primary)',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit',
+                WebkitTapHighlightColor:'transparent'}}>
+              전체 기록 더보기 ({records.length}건)
+              {symIcon('chevron_right',20,'var(--color-primary)')}
+            </button>
           </div>
         )}
 
+      </div>
+    );
+  };
+
+  // ── 전체 기록 오버레이 (캘린더 하단 '전체 기록 더보기') ────────
+  // 전체 / 과별(카테고리 칩) / 미분류(날짜 미확인·분류 없음) 필터 + 20건씩 더 보기.
+  // z-index 50 · DetailOverlay(50)가 JSX 상 나중에 렌더돼 위에 뜨고, 뒤로가기 시 상세 → 전체 기록 → 캘린더 순으로 닫힌다.
+  const AllRecordsOverlay=()=>{
+    if(!allRecordsOpen)return null;
+    const PAGE=20;
+    const knownCat=(c:string)=>catList.some(x=>x.name===c);
+    const isUncategorized=(r:RecordItem)=>!r.date||!r.category||!knownCat(r.category);
+    const sorted=[...records].sort(dateSortDesc);
+    const list=allRecordsTab==='undated'
+      ?sorted.filter(isUncategorized)
+      :allRecordsTab==='category'
+        ?(allRecordsCat==='전체'?sorted:sorted.filter(r=>r.category===allRecordsCat))
+        :sorted;
+    const shown=list.slice(0,allRecordsLimit);
+    const remaining=list.length-shown.length;
+    const uncatCount=sorted.filter(isUncategorized).length;
+    const tabs:[typeof allRecordsTab,string,number][]=[
+      ['all','전체',records.length],
+      ['category','과별',records.length],
+      ['undated','미분류',uncatCount],
+    ];
+    const catChips=['전체',...catList.filter(c=>records.some(r=>r.category===c.name)).map(c=>c.name)];
+    return(
+      <div data-all-records-overlay="" role="dialog" aria-modal="true" aria-label="전체 기록"
+        style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
+        <TopAppBar type="Back" title="전체 기록" onNavigate={()=>setAllRecordsOpen(false)} hideAction/>
+        <div style={{padding:'12px 16px 0',display:'flex',flexDirection:'column',gap:10,flexShrink:0}}>
+          <div role="tablist" aria-label="전체 기록 필터" style={{display:'flex',gap:8}}>
+            {tabs.map(([key,label,count])=>{
+              const active=allRecordsTab===key;
+              return(
+                <button key={key} type="button" role="tab" aria-selected={active} data-all-records-tab={key}
+                  onClick={()=>{setAllRecordsTab(key);setAllRecordsCat('전체');setAllRecordsLimit(PAGE);}}
+                  style={{flex:1,minWidth:0,minHeight:44,display:'flex',alignItems:'center',justifyContent:'center',gap:4,padding:'0 8px',
+                    borderRadius:9999,border:`1px solid ${active?'var(--color-primary)':'var(--color-outline-variant)'}`,
+                    backgroundColor:active?'var(--color-primary)':'var(--color-elevated-surface)',
+                    color:active?'#fff':'var(--color-on-surface)',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit',
+                    whiteSpace:'nowrap',WebkitTapHighlightColor:'transparent'}}>
+                  {label}
+                  <span data-all-records-tab-count={count} style={{fontSize:12,fontWeight:500,opacity:active?0.9:0.7}}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          {allRecordsTab==='category'&&(
+            <div data-all-records-cats="" style={{display:'flex',flexWrap:'wrap',gap:6}}>
+              {catChips.map(name=>{
+                const active=allRecordsCat===name;
+                return(
+                  <button key={name} type="button" data-all-records-cat={name} aria-pressed={active}
+                    onClick={()=>{setAllRecordsCat(name);setAllRecordsLimit(PAGE);}}
+                    style={{minHeight:36,padding:'0 12px',borderRadius:9999,
+                      border:`1px solid ${active?'var(--color-primary)':'var(--color-outline-variant)'}`,
+                      backgroundColor:active?'var(--color-primary-container)':'var(--color-elevated-surface)',
+                      color:active?'var(--color-primary)':'var(--color-on-surface-variant)',fontSize:13,fontWeight:600,
+                      cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',WebkitTapHighlightColor:'transparent'}}>
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {allRecordsTab==='undated'&&(
+            <span style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface-variant)'}}>날짜가 미확인이거나 분류되지 않은 기록이에요</span>
+          )}
+          <span data-all-records-count="" style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+            {allRecordsTab==='category'&&allRecordsCat!=='전체'?`${allRecordsCat} · `:''}{list.length}건{list.length>0?` · ${shown.length}건 표시 중`:''}
+          </span>
+        </div>
+        <div style={{flex:1,minHeight:0,overflowY:'auto',padding:'12px 16px calc(24px + env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',gap:8}}>
+          {shown.length>0?shown.map(r=>{
+            const catKnown=!!r.category&&knownCat(r.category);
+            return(
+              <button key={r.id} type="button" data-all-records-item={r.id}
+                onClick={()=>{
+                  if(r.date){
+                    setCalDate(r.date);
+                    const[y,m]=r.date.split('-').map(Number);
+                    if(y&&m)setMonth(new Date(y,m-1,1));
+                  }
+                  setDetail(r);setDetailEdit({...r});setDetailEditing(false);
+                }}
+                style={{width:'100%',minHeight:56,display:'flex',alignItems:'center',gap:12,padding:'12px 14px',
+                  backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'1px solid var(--color-outline-variant)',
+                  cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catKnown?catColor(r.category):'var(--color-on-surface-variant)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                    {r.date?dateLabel(r.date):'날짜 미확인'}{catKnown?` · ${r.category}`:' · 미분류'}{r.hospital?` · ${r.hospital}`:''}
+                  </div>
+                  <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
+                </div>
+                {sym('chevron_right',20,'var(--color-outline-variant)')}
+              </button>
+            );
+          }):(
+            <div style={{padding:'24px 0',textAlign:'center',fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
+              {allRecordsTab==='undated'?'미분류 기록이 없어요':'아직 기록이 없어요'}
+            </div>
+          )}
+          {remaining>0&&(
+            <button type="button" data-all-records-more="" onClick={()=>setAllRecordsLimit(l=>l+PAGE)}
+              style={{width:'100%',minHeight:48,display:'flex',alignItems:'center',justifyContent:'center',gap:6,
+                borderRadius:12,border:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-elevated-surface)',
+                color:'var(--color-primary)',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit',
+                WebkitTapHighlightColor:'transparent'}}>
+              더 보기 (남은 {remaining}건)
+            </button>
+          )}
+        </div>
       </div>
     );
   };
@@ -3474,6 +3628,19 @@ export default function App(){
     const hasActiveConversation=chatMessages.some(m=>!m.saved);
     const lastMsgSaved=chatMessages.length>0&&!!chatMessages[chatMessages.length-1].saved;
     const showChatWelcome=!hasActiveConversation||lastMsgSaved;
+    // '처음 질문으로'를 눌렀을 때는 대화를 지우지 않고 스타터 칩을 다시 보여 준다.
+    const showWelcomeBlock=chatStep==='greeting'&&(showChatWelcome||chatStartersForced);
+    const startersShown=showWelcomeBlock&&!examContext&&chatMode==='record';
+    const showBackToStarters=chatMode!=='healthcard'&&!startersShown&&!chatBusy;
+    const backToStarters=()=>{
+      // 기존 대화 메시지는 그대로 두고, 미리보기 초안·오류만 정리해 스타터 칩으로 되돌린다.
+      setChatStep('greeting');
+      if(chatMode==='past')setChatMode('record');
+      setExamContext(null);
+      setDraft(null);setBatchDrafts([]);setNewMedSuggestion([]);setShowSource(false);
+      setChatError('');setChatErrorDetail('');setPendingConsentAction(null);
+      setChatStartersForced(true);
+    };
     return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
@@ -3495,7 +3662,7 @@ export default function App(){
                 <span data-exam-result-guide="" style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{`오늘 예정된 [${examContext.title}] 검사 결과는 어땠나요? 결과나 의사 선생님 말씀을 편하게 적어주세요.`}</span>
               </div>
             </div>
-          ):showChatWelcome&&<>
+          ):showWelcomeBlock&&<>
             <div style={{position:'relative',paddingLeft:8}}>
               <div style={{position:'absolute',left:0,top:12,width:14,height:14,backgroundColor:'var(--color-chat-reply)',borderRadius:2,transform:'rotate(-45deg)'}}/>
               <div style={{backgroundColor:'var(--color-chat-reply)',borderRadius:16,padding:16,display:'flex',flexDirection:'column',gap:8}}>
@@ -3513,7 +3680,7 @@ export default function App(){
             </div>
             {/* Starter chips — record 모드만 */}
             {chatMode==='record'&&STARTERS.map(chip=>(
-              <button key={chip} onClick={()=>{
+              <button key={chip} data-chat-starter={chip} onClick={()=>{
                 if(chip===PAST_STARTER){
                   setChatMode('past');
                   handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
@@ -3867,16 +4034,28 @@ export default function App(){
       )}
 
       {/* AI 없이 직접 입력 — 입력창 위 작은 보조 칩(본문 흐름을 가리지 않는다, record/past 모드) */}
-      {chatStep==='greeting'&&chatMode!=='healthcard'&&(
-        <div style={{display:'flex',justifyContent:'flex-end',padding:'0 16px 6px',flexShrink:0}}>
-          <button data-manual-entry-chat="" aria-label="직접 입력하기" onClick={openManual}
-            style={{display:'inline-flex',alignItems:'center',gap:4,minHeight:36,padding:'0 12px',
-              backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
-              borderRadius:9999,color:'var(--color-on-surface-variant)',fontSize:13,lineHeight:'18px',fontWeight:500,
-              cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-            {sym('edit_note',16,'var(--color-on-surface-variant)')}
-            AI 없이 직접 입력하기
-          </button>
+      {chatMode!=='healthcard'&&(
+        <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,flexWrap:'wrap',padding:'0 16px 6px',flexShrink:0}}>
+          {showBackToStarters&&(
+            <button type="button" data-chat-back-starters="" onClick={backToStarters}
+              style={{display:'inline-flex',alignItems:'center',gap:4,minHeight:36,padding:'0 12px',
+                backgroundColor:'var(--color-primary-container)',border:'1px solid var(--color-primary)',
+                borderRadius:9999,color:'var(--color-primary)',fontSize:13,lineHeight:'18px',fontWeight:600,
+                cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+              {sym('restart_alt',16,'var(--color-primary)')}
+              처음 질문으로
+            </button>
+          )}
+          {chatStep==='greeting'&&(
+            <button data-manual-entry-chat="" aria-label="직접 입력하기" onClick={openManual}
+              style={{display:'inline-flex',alignItems:'center',gap:4,minHeight:36,padding:'0 12px',
+                backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
+                borderRadius:9999,color:'var(--color-on-surface-variant)',fontSize:13,lineHeight:'18px',fontWeight:500,
+                cursor:'pointer',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+              {sym('edit_note',16,'var(--color-on-surface-variant)')}
+              AI 없이 직접 입력하기
+            </button>
+          )}
         </div>
       )}
 
@@ -5093,6 +5272,7 @@ export default function App(){
       {manualOpen&&ManualInputOverlay()}
       {undatedOpen&&UndatedSheet()}
       {recordCatOpen&&RecordGroupSheet()}
+      {allRecordsOpen&&AllRecordsOverlay()}
       {detail&&DetailOverlay()}
       {showCatSheet&&CatSheet()}
       {showSignupComplete&&SignupCompleteView()}
