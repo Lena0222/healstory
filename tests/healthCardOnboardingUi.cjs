@@ -160,7 +160,7 @@ async function settle(ms = 30) {
   await act(async () => {fab.dispatchEvent(new window.MouseEvent('click', {bubbles: true}));});
   await settle();
   assert.match(text(), /기본 건강카드를 먼저 만들어요/, '건강카드 온보딩 인사말');
-  assert.match(text(), /복용 중인 약, 알레르기, 진단·부작용 중/, '1차 진입 안내 문구');
+  assert.match(text(), /복용 중인 약, 알레르기, 기록한 증상·부작용 중/, '1차 진입 안내 문구');
 
   // 2) 1차 답변 전송
   let ta = document.querySelector('textarea[placeholder="건강 기록 남기기"]');

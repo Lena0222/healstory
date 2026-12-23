@@ -203,6 +203,18 @@ const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.React
   </span>
 );
 
+// Google Play Health-app 정책 대응 고지 — 차분한 캡션(12px, muted)으로 의료 면책·마이크·첨부 주의를 안내한다.
+const MEDICAL_DISCLAIMER_TEXT={
+  healthcard:'이 화면은 본인이 기록한 개인 메모이며, 의학적 진단·치료를 대체하지 않아요. 의료 상담은 전문 의료진과 상의하세요.',
+  chat:'AI 정리 결과는 참고용이며 오류가 있을 수 있어요. 진단·처방 판단은 의사와 상의하세요.',
+  attachment:'선택한 사진·PDF만 글자 정리에 사용해요. 주민등록번호 등 민감한 정보는 가리고 올려 주세요.',
+} as const;
+const MedicalDisclaimerNote=({kind,style}:{kind:keyof typeof MEDICAL_DISCLAIMER_TEXT;style?:React.CSSProperties})=>(
+  <p data-disclaimer={kind} style={{margin:0,fontSize:12,lineHeight:'18px',fontWeight:400,color:'var(--color-on-surface-muted)',wordBreak:'keep-all',overflowWrap:'anywhere',...style}}>
+    {MEDICAL_DISCLAIMER_TEXT[kind]}
+  </p>
+);
+
 // ── Layout shells ─────────────────────────────────────────────
 const shell:React.CSSProperties={width:'100%',maxWidth:'var(--app-max-w)',margin:'0 auto',minHeight:'var(--app-vh)',backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',fontFamily:'var(--font-sans)',position:'relative'};
 const scrollArea:React.CSSProperties={flex:1,overflowY:'auto',paddingBottom:160};
@@ -575,6 +587,8 @@ export default function App(){
   const csvFileRef=useRef<HTMLInputElement>(null);
   const [isListening,setIsListening]=useState(false);
   const [isTranscribing,setIsTranscribing]=useState(false);
+  // 첫 녹음 전 마이크 권한·저장 안내(1회 확인, localStorage healstory.mic_notice_seen)
+  const [micNoticeOpen,setMicNoticeOpen]=useState(false);
   const mediaRecorderRef=useRef<any>(null);
   const mediaStreamRef=useRef<any>(null);
   const micChunksRef=useRef<Blob[]>([]);
@@ -657,6 +671,7 @@ export default function App(){
     stopMicTracks();
     setIsListening(false);
     setIsTranscribing(false);
+    setMicNoticeOpen(false);
   };
   // 채팅이 닫히면 녹음을 멈추고 마이크 스트림을 해제한다.
   useEffect(()=>{if(!chatOpen)cancelMic();},[chatOpen]);
@@ -1583,18 +1598,9 @@ export default function App(){
       setIsTranscribing(false);
     }
   };
-  const handleMic=async()=>{
-    if(isTranscribing)return;
-    if(aiConsentBlocked){setSnackbar(AI_CONSENT_MESSAGE);return;}
-    if(isListening){
-      const rec=mediaRecorderRef.current;
-      if(rec){
-        try{rec.stop();}catch{mediaRecorderRef.current=null;stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);}
-      }else{
-        stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);
-      }
-      return;
-    }
+  // 첫 녹음 전 1회 확인하는 마이크 사용 안내(권한·저장 범위).
+  const hasSeenMicNotice=()=>{try{return localStorage.getItem('healstory.mic_notice_seen')==='1';}catch{return false;}};
+  const startMicRecording=async()=>{
     const MR=(window as any).MediaRecorder;
     const md=(navigator as any).mediaDevices;
     if(!MR||!md||typeof md.getUserMedia!=='function'){
@@ -1654,6 +1660,32 @@ export default function App(){
         setSnackbar('마이크를 켜지 못했어요. 다시 시도해 주세요.');
       }
     }
+  };
+  const confirmMicNotice=()=>{
+    try{localStorage.setItem('healstory.mic_notice_seen','1');}catch{}
+    setMicNoticeOpen(false);
+    void startMicRecording();
+  };
+  const handleMic=async()=>{
+    if(isTranscribing)return;
+    if(aiConsentBlocked){setSnackbar(AI_CONSENT_MESSAGE);return;}
+    if(isListening){
+      const rec=mediaRecorderRef.current;
+      if(rec){
+        try{rec.stop();}catch{mediaRecorderRef.current=null;stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);}
+      }else{
+        stopMicMonitor();micStartRef.current=0;stopMicTracks();setIsListening(false);
+      }
+      return;
+    }
+    const MR=(window as any).MediaRecorder;
+    const md=(navigator as any).mediaDevices;
+    if(!MR||!md||typeof md.getUserMedia!=='function'){
+      setSnackbar('이 브라우저는 음성 입력을 지원하지 않아요.');
+      return;
+    }
+    if(!hasSeenMicNotice()){setMicNoticeOpen(true);return;}
+    await startMicRecording();
   };
 
   // Calendar helpers
@@ -1741,6 +1773,7 @@ export default function App(){
     }
     if(manualOpen) backLayers.push({key:'manual',close:()=>closeManual()});
     if(chatOpen) backLayers.push({key:'chat',close:()=>closeChat()});
+    if(micNoticeOpen) backLayers.push({key:'micNotice',close:()=>setMicNoticeOpen(false)});
     if(detail) backLayers.push({key:`detail:${detail.id}`,close:()=>setDetail(null)});
     if(detail&&detailEditing) backLayers.push({key:`detailEdit:${detail.id}`,close:()=>setDetailEditing(false)});
   }
@@ -2430,6 +2463,7 @@ export default function App(){
                   </button>
                 </div>
               )}
+              <MedicalDisclaimerNote kind="healthcard" style={{paddingTop:4}}/>
             </div>
           </div>
         </div>
@@ -2438,7 +2472,7 @@ export default function App(){
     const hcGroups:[string,string,string[]][]=[
       ['medication','현재 복용 중인 약',healthCard.medications||[]],
       ['warning','알레르기',healthCard.allergies||[]],
-      ['clinical_notes','진단·부작용',healthCard.conditions||[]],
+      ['clinical_notes','기록한 증상·부작용',healthCard.conditions||[]],
       ['family_restroom','가족력',healthCard.familyHistory||[]],
     ];
     // 기본 건강카드 확장 — 과거 장기복용 약 · 자주 먹는 영양제 · 예방접종 이력
@@ -2532,7 +2566,7 @@ export default function App(){
                 </div>
               ):(
                 <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-                  아직 등록된 기본 건강카드가 없어요. 복용 중인 약, 알레르기, 진단·부작용, 가족력을 추가해 보세요.
+                  아직 등록된 기본 건강카드가 없어요. 복용 중인 약, 알레르기, 기록한 증상·부작용, 가족력을 추가해 보세요.
                 </span>
               )}
               <HcDivider/>
@@ -2612,6 +2646,7 @@ export default function App(){
                 </button>
               </div>
             )}
+            <MedicalDisclaimerNote kind="healthcard" style={{paddingTop:4}}/>
           </div>
         </div>
       </div>
@@ -2801,12 +2836,13 @@ export default function App(){
           </span>
           {renderHcEditSection('medications','현재 복용약','medication','약 이름 입력')}
           {renderHcEditSection('allergies','알레르기','warning','예: 새우, 유제품, 나이아신아마이드')}
-          {renderHcEditSection('conditions','진단·부작용','clinical_notes','진단명 또는 부작용 입력')}
+          {renderHcEditSection('conditions','기록한 증상·부작용','clinical_notes','증상, 메모 또는 부작용 입력')}
           {renderHcEditSection('familyHistory','가족력','family_restroom','예: 부 - 고혈압, 모 - 당뇨')}
           {renderHcEditSection('pastMedications','과거 장기복용 약','history','예: 갑상선 저하증 - 씬지로이드 (2년)')}
           {renderHcEditSection('supplements','자주 먹는 영양제','nutrition','예: 유산균, 비타민D, 오메가3')}
           {renderHcEditSection('vaccinations','예방접종 이력','vaccines','예: 가다실9 접종, 독감')}
           <HcBtn label={hcSaving?'저장 중…':'저장하기'} onClick={saveBasicInfo}/>
+          <MedicalDisclaimerNote kind="healthcard"/>
         </div>
       </div>
     </div>
@@ -2973,6 +3009,7 @@ export default function App(){
               <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>위에서 과를 하나 선택하면 항목을 추가할 수 있어요.</span>
             )}
             <HcBtn label={hcSaving?'저장 중…':'저장하기'} onClick={saveSpecialty}/>
+            <MedicalDisclaimerNote kind="healthcard"/>
           </div>
         </div>
       </div>
@@ -3669,7 +3706,7 @@ export default function App(){
                 {chatMode==='healthcard'
                   ?<>
                     <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>기본 건강카드를 먼저 만들어요</span>
-                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'복용 중인 약, 알레르기, 진단·부작용 중\n생각나는 것만 편하게 말해줘요.\n생각나는 것만 말해도 괜찮아요.'}</span>
+                    <span style={{fontSize:14,fontWeight:400,lineHeight:'21px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{'복용 중인 약, 알레르기, 기록한 증상·부작용 중\n생각나는 것만 편하게 말해줘요.\n생각나는 것만 말해도 괜찮아요.'}</span>
                   </>
                   :<>
                     <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>진료 내용을 편하게 말해줘요</span>
@@ -3764,7 +3801,7 @@ export default function App(){
             {[
               {label:'복용 중인 약',items:hcDraft.medications||[]},
               {label:'알레르기',items:hcDraft.allergies||[]},
-              {label:'진단·부작용',items:hcDraft.conditions||[]},
+              {label:'기록한 증상·부작용',items:hcDraft.conditions||[]},
               {label:'가족력',items:hcDraft.familyHistory||[]},
               ...(hcDraft.pastMedications&&hcDraft.pastMedications.length?[{label:'과거 장기복용 약',items:hcDraft.pastMedications}]:[]),
               ...(hcDraft.supplements&&hcDraft.supplements.length?[{label:'자주 먹는 영양제',items:hcDraft.supplements}]:[]),
@@ -3948,6 +3985,7 @@ export default function App(){
         {/* Photos */}
         {chatPhotos.length>0&&(
           <>
+          {chatMode!=='healthcard'&&<MedicalDisclaimerNote kind="attachment"/>}
           <div style={{display:'flex',gap:'var(--spacing-xs)',flexWrap:'wrap'}}>
             {chatPhotos.map((p,i)=>(
               <div key={i} data-chat-photo={isPdf(p)?'pdf':'image'} style={{position:'relative'}}>
@@ -4059,6 +4097,11 @@ export default function App(){
         </div>
       )}
 
+      {/* AI 정리 결과 참고용 고지 — 인사·미리보기·요약 등 모든 채팅 상태에서 항상 보이게 둔다 */}
+      <div style={{padding:'0 16px 6px',flexShrink:0}}>
+        <MedicalDisclaimerNote kind="chat" style={{textAlign:'center'}}/>
+      </div>
+
       {/* Composer */}
       <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden
         onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('파일을 읽지 못했어요.'));e.target.value='';}}/>
@@ -4071,10 +4114,35 @@ export default function App(){
         isListening={isListening}
         isTranscribing={isTranscribing}
         hasAttachments={chatPhotos.length>0&&chatMode!=='healthcard'}
-        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 진단·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
+        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 기록한 증상·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
         onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0,paddingBottom:'calc(var(--spacing-lg) + env(safe-area-inset-bottom))'}}
       />
+
+      {/* 첫 녹음 전 1회 마이크 사용 안내 */}
+      {micNoticeOpen&&(
+        <div data-mic-notice-root="" onClick={()=>setMicNoticeOpen(false)}
+          style={{position:'fixed',inset:0,zIndex:95,backgroundColor:'rgba(0,0,0,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:24}}>
+          <div data-mic-notice="" role="dialog" aria-modal="true" aria-label="마이크 사용 안내" onClick={e=>e.stopPropagation()}
+            style={{width:'100%',maxWidth:340,boxSizing:'border-box',backgroundColor:'var(--color-surface)',borderRadius:16,padding:20,display:'flex',flexDirection:'column',gap:12,boxShadow:'0 8px 32px rgba(0,0,0,0.2)'}}>
+            <div style={{display:'flex',alignItems:'center',gap:8}}>
+              {sym('mic',22,'var(--color-primary)')}
+              <span style={{flex:1,fontSize:16,fontWeight:700,color:'var(--color-on-surface)'}}>마이크 사용 안내</span>
+            </div>
+            <div style={{fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)',wordBreak:'keep-all',overflowWrap:'anywhere'}}>
+              음성을 텍스트로 바꾸기 위해 마이크 권한을 사용해요. 변환된 텍스트 외의 음성은 따로 저장하지 않아요.
+            </div>
+            <button type="button" data-mic-notice-confirm="" aria-label="확인하고 말하기" onClick={confirmMicNotice}
+              style={{height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'#fff',fontSize:14,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}}>
+              확인하고 말하기
+            </button>
+            <button type="button" data-mic-notice-dismiss="" onClick={()=>setMicNoticeOpen(false)}
+              style={{height:36,borderRadius:9999,border:'none',backgroundColor:'transparent',color:'var(--color-on-surface-variant)',fontSize:13,fontWeight:500,cursor:'pointer',fontFamily:'inherit'}}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
     </div>
     );
   };
@@ -4092,6 +4160,12 @@ export default function App(){
               <p style={{margin:0,fontSize:14,lineHeight:'22px',color:'var(--color-on-surface-variant)',whiteSpace:'pre-line'}}>{sec.body}</p>
             </div>
           ))}
+          {policyDoc==='privacy'&&(
+            <a href="/privacy.html" target="_blank" rel="noopener noreferrer" data-privacy-page-link=""
+              style={{alignSelf:'flex-start',fontSize:13,lineHeight:'19px',fontWeight:600,color:'var(--color-primary)',textDecoration:'underline',padding:'4px 0'}}>
+              개인정보처리방침 웹페이지로 새 창에서 보기
+            </a>
+          )}
         </div>
       </div>
     );

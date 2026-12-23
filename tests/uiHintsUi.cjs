@@ -348,7 +348,7 @@ function record(over = {}) {
   state.healthCardRow = null;
   await mount();
   await tap(byLabel('기록하기'));
-  assert.match(text(), /복용 중인 약, 알레르기, 진단·부작용/, 'healthcard 모드 힌트 유지');
+  assert.match(text(), /복용 중인 약, 알레르기, 기록한 증상·부작용/, 'healthcard 모드 힌트 유지');
   assert.equal(byLabel('힌트 닫기'), undefined, 'healthcard 힌트에는 닫기 버튼 없음');
   assert.doesNotMatch(text(), /오늘의 첫 기록을 해보세요/);
   await unmount();

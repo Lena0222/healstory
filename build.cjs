@@ -30,4 +30,7 @@ if(fs.existsSync(srcLanding)){
  if(fs.existsSync(landingIndex))fs.copyFileSync(landingIndex,path.join(root,'dist/landing.html'));
  console.log('Copied landing page -> dist/landing.html + dist/landing/*');
 }
+// 공개 개인정보처리방침 페이지: 루트 privacy.html → dist/privacy.html (Vercel·로컬 모두 /privacy.html로 서빙)
+const privacySrc=path.join(root,'privacy.html');
+if(fs.existsSync(privacySrc)){fs.copyFileSync(privacySrc,path.join(root,'dist/privacy.html'));console.log('Copied privacy page -> dist/privacy.html');}
 console.log('Built local browser preview');

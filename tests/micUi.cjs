@@ -227,6 +227,12 @@ async function openChat() {
   await tap(byLabel('기록하기'));
   assert.ok(document.querySelector('textarea[placeholder="건강 기록 남기기"]'), '채팅 입력창 열림');
 }
+// 첫 녹음이면 1회 마이크 사용 안내가 뜬다 → '확인하고 말하기'로 이어서 녹음을 시작한다.
+async function startMic() {
+  await tap(byLabel('음성 입력'));
+  const confirm = byLabel('확인하고 말하기');
+  if (confirm) await tap(confirm);
+}
 function setRecorderEnv() {
   window.MediaRecorder = FakeRecorder;
   window.navigator.mediaDevices = {getUserMedia: async () => new FakeStream()};
@@ -253,8 +259,15 @@ function removeRecorderEnv() {
   assert.ok(mic, '마이크 버튼(음성 입력)');
   assert.equal(mic.getAttribute('data-mic-button'), 'true');
 
-  // 녹음 시작
+  // 녹음 시작 — 첫 녹음이면 1회 마이크 사용 안내를 먼저 보여 준다
   await tap(mic);
+  assert.ok(document.querySelector('[data-mic-notice]'), '첫 녹음 마이크 사용 안내 표시');
+  assert.match(text(), /음성을 텍스트로 바꾸기 위해 마이크 권한을 사용해요\. 변환된 텍스트 외의 음성은 따로 저장하지 않아요\./, '마이크 사용 안내 문구');
+  assert.equal(FakeRecorder.instances.length, 0, '안내 확인 전에는 녹음 시작 안 함');
+  assert.equal(window.localStorage.getItem('healstory.mic_notice_seen'), null, '안내 확인 전에는 저장하지 않음');
+  await tap(byLabel('확인하고 말하기'));
+  assert.equal(window.localStorage.getItem('healstory.mic_notice_seen'), '1', '안내 확인 후 1회 저장');
+  assert.ok(!document.querySelector('[data-mic-notice]'), '확인 후 안내 닫힘');
   assert.equal(FakeRecorder.instances.length, 1, 'MediaRecorder 생성');
   const rec1 = FakeRecorder.instances[0];
   assert.equal(rec1.mimeType, 'audio/webm;codecs=opus', 'isTypeSupported 첫 후보 선택');
@@ -315,7 +328,8 @@ function removeRecorderEnv() {
   await act(async () => {setter.call(ta, '병원비는'); ta.dispatchEvent(new window.Event('input', {bubbles: true}));});
   await settle(20);
   transcribeResponder = () => ({text: '12000원'});
-  await tap(byLabel('음성 입력'));
+  await startMic();
+  assert.ok(!document.querySelector('[data-mic-notice]'), '한 번 확인한 뒤에는 안내를 다시 띄우지 않는다');
   const rec2 = FakeRecorder.instances[1];
   rec2.pendingChunk = makeChunk('fakeaudio2');
   await recordFor();
@@ -334,7 +348,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: ''});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('emptyvoice');
   await recordFor();
   await tap(byLabel('녹음 중지'));
@@ -352,7 +366,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => new Error('Gemini error');
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('api-fail');
   await recordFor();
   await tap(byLabel('녹음 중지'));
@@ -373,7 +387,7 @@ function removeRecorderEnv() {
   };
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   await settle(80);
   assert.match(text(), /마이크 권한이 필요해요/, '권한 거부 스낵바');
   assert.equal(FakeRecorder.instances.length, 0, '권한 거부 시 녹음기 없음');
@@ -388,7 +402,7 @@ function removeRecorderEnv() {
   removeRecorderEnv();
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   await settle(60);
   assert.match(text(), /이 브라우저는 음성 입력을 지원하지 않아요/, '미지원 스낵바');
   await unmount();
@@ -402,7 +416,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '늦게 도착한 텍스트'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   const rec7 = FakeRecorder.instances[0];
   rec7.pendingChunk = makeChunk('late');
   await tap(byLabel('뒤로가기'));
@@ -424,7 +438,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '아침에 약 먹었어요'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   const rec8 = FakeRecorder.instances[0];
   assert.equal(rec8.mimeType, 'audio/mp4', 'Safari 계열 mp4 선택');
   rec8.pendingChunk = makeChunk('mp4audio');
@@ -446,7 +460,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '호환 환자'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   const rec9 = FakeRecorder.instances[0];
   assert.equal(rec9.mimeType, '', '옵션 없이 생성');
   rec9.pendingChunk = makeChunk('plain');
@@ -465,7 +479,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '지어낸 문장'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('tooshort');
   await tap(byLabel('녹음 중지'));
   await settle(40);
@@ -484,7 +498,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '지어낸 문장'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('tiny', 128);
   await recordFor();
   await tap(byLabel('녹음 중지'));
@@ -503,7 +517,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '지어낸 문장'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('silentpeak');
   await recordFor();
   await tap(byLabel('녹음 중지'));
@@ -520,7 +534,7 @@ function removeRecorderEnv() {
   transcribeResponder = () => ({text: '어제 피검사 다녀왔어요'});
   await mount();
   await openChat();
-  await tap(byLabel('음성 입력'));
+  await startMic();
   FakeRecorder.instances[0].pendingChunk = makeChunk('voicepeak');
   await recordFor();
   await tap(byLabel('녹음 중지'));
