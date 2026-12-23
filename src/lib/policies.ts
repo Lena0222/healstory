@@ -122,7 +122,34 @@ export const POLICY_DOCS: Record<PolicyDocType, { title: string; sections: { hea
     sections: [
       {
         heading: '사용된 주요 오픈소스',
-        body: '본 서비스는 아래의 오픈소스 소프트웨어를 사용하여 제작되었습니다.\n\n• React (MIT License)\n• @supabase/supabase-js (MIT License)\n• Material Symbols Rounded (Apache License 2.0)\n• @babel/core (MIT License)',
+        body: `본 서비스는 아래의 오픈소스 소프트웨어를 사용하여 제작되었습니다. 실제 웹 번들·서버 API·웹 폰트에 포함되는 것만 기재합니다.
+
+웹 프런트엔드 번들
+• React 19.2.3 (MIT License) — Copyright (c) Meta Platforms, Inc. and affiliates.
+• React DOM 19.2.3 (MIT License) — Copyright (c) Meta Platforms, Inc. and affiliates.
+• scheduler 0.27.0 (MIT License) — Copyright (c) Meta Platforms, Inc. and affiliates.
+• tslib 2.8.1 (0BSD License) — Copyright (c) Microsoft Corporation.
+• @supabase/supabase-js 2.120.0 (MIT License) — Copyright (c) 2020 Supabase
+  - @supabase/auth-js, @supabase/functions-js, @supabase/postgrest-js, @supabase/realtime-js, @supabase/storage-js 2.120.0 (MIT License) — Copyright (c) 2020 Supabase
+  - @supabase/phoenix 0.4.5 (MIT License) — Copyright (c) 2014 Chris McCord
+  - iceberg-js 0.8.1 (MIT License) — Copyright (c) 2025 Supabase
+
+서버 API (Vercel 서버리스)
+• @supabase/supabase-js 2.120.0 (MIT License) — Copyright (c) 2020 Supabase
+• nodemailer 10.6.8 (MIT License, package.json 표기 MIT-0) — Copyright (c) 2011-2023 Andris Reinman
+
+웹 폰트·아이콘
+• Pretendard Variable v1.3.9 (SIL Open Font License 1.1) — Copyright (c) 2021 Kil Hyung-jin, Reserved Font Name Pretendard
+• Material Symbols Rounded (Apache License 2.0) — Copyright Google LLC`,
+      },
+      {
+        heading: '라이선스 고지 안내',
+        body: `• MIT License: 소프트웨어의 사용·복제·수정·병합·게시·배포·재실시 및 판매를 허용합니다. 저작권 고지와 본 허락 고지를 모든 사본에 포함해야 하며, 소프트웨어는 "있는 그대로" 제공되고 보증을 제공하지 않습니다. 전문: https://opensource.org/license/mit
+• Apache License 2.0: 사용·복제·수정·배포 및 파생물 배포를 허용합니다. 저작권·특허·상표 고지를 유지하고 변경 사항을 표시하며 라이선스 사본을 포함해야 합니다. 전문: https://www.apache.org/licenses/LICENSE-2.0
+• SIL Open Font License 1.1: 폰트의 사용·연구·수정·재배포를 허용합니다. 폰트 자체를 따로 판매할 수 없으며 예약된 폰트 이름(Pretendard)은 수정본에 사용할 수 없습니다. 전문: https://scripts.sil.org/OFL
+• 0BSD License: 권리 표시 없이 사용·복제·수정·배포를 허용하며, 소프트웨어는 "있는 그대로" 제공됩니다. 전문: https://opensource.org/license/0bsd
+
+각 패키지의 전체 라이선스 전문과 저작권 고지는 각 프로젝트 저장소와 배포 패키지의 LICENSE 파일에서 확인할 수 있습니다.`,
       },
     ],
   },
