@@ -5,13 +5,29 @@ import apiGuard from '../src/lib/apiGuard.cjs';
 // P0-7: base64 문자열 기준 4.5MB 이내로 입력 크기를 제한한다.
 export const MAX_AUDIO_BASE64_LENGTH = Math.floor(4.5 * 1024 * 1024); // 4,718,592자
 export const SAFE_SERVER_ERROR = '음성 인식 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 음성 인식이 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+// 오류 원인을 사용자에게 정직하게 구분해 안내한다(타임아웃 / 과부하·속도 제한 / 모델 설정 오류).
+export const SAFE_TIMEOUT_ERROR = '음성 인식 응답이 예상보다 오래 걸려 중단됐어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 AI 서버가 혼잡해 음성 인식이 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_CONFIG_ERROR = 'AI 서비스 설정을 확인하고 있어요. 잠시 후 다시 시도해 주세요.';
 export const SAFE_TOO_LARGE_ERROR = '음성 파일이 너무 커요. 짧게 나눠서 다시 말씀해 주세요.';
 
-function safeGeminiMessage(status) {
+// 업스트림 오류 메시지를 로그용으로 짧게 넘긴다. API 키(?key=...)는 남기지 않는다.
+export function shortUpstreamMessage(message, max = 200) {
+  let s = String(message ?? '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
+  if (s.length > max) s = `${s.slice(0, max)}…`;
+  return s;
+}
+
+// timedOut이면 타임아웃, 404·not found/not supported는 모델 ID·설정 문제, 429/503은 일시적 과부하로 구분한다.
+function safeGeminiMessage(status, {timedOut = false, configError = false} = {}) {
+  if (timedOut) return SAFE_TIMEOUT_ERROR;
+  if (configError || status === 404) return SAFE_CONFIG_ERROR;
   if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
   return SAFE_SERVER_ERROR;
 }
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 음성 받아쓰기처럼 단순한 작업은 응답이 가장 빠른 Flash Lite를 최우선으로 두고,
 // 실패·과부하·무응답 시에만 다음 모델로 넘어간다(2026-12-18 Gemini API 문서 기준 GA 모델 위주).
 export const TRANSCRIBE_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
@@ -19,6 +35,10 @@ export const TRANSCRIBE_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lit
 export const TRANSCRIBE_TIMEOUT_MS = 15000;
 // Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산.
 export const TRANSCRIBE_TOTAL_TIMEOUT_MS = 45000;
+// 일시적 과부하·속도 제한(429/503)일 때만 요청당 최대 1번, 짧게 쉬었다 같은 모델을 다시 시도한다.
+export const TRANSCRIBE_RETRY_BACKOFF_MS = 800;
+// 재시도 뒤 남은 시간이 이보다 적으면(전체 예산 부족) 재시도하지 않고 다음 모델로 넘어간다.
+export const TRANSCRIBE_MIN_RETRY_BUDGET_MS = 8000;
 
 // Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
 export function buildTranscribeGenerationConfig(model, base = {}) {
@@ -128,67 +148,91 @@ export default async function handler(req, res) {
     const startedAt = Date.now();
     let data = null;
     let lastStatus = 500;
+    let lastTimedOut = false;
+    let lastConfigError = false;
     let ok = false;
+    // 429/503 같은 일시적 실패는 요청 전체에서 최대 1번만 짧게 재시도한다.
+    let retryUsed = false;
 
     for (const model of TRANSCRIBE_MODELS) {
-      // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
-      const remainingMs = TRANSCRIBE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
-      if (remainingMs <= 0) { lastStatus = 503; break; }
-      const timeoutMs = Math.min(TRANSCRIBE_TIMEOUT_MS, remainingMs);
-      let response = null;
-      try {
-        response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { inlineData: { mimeType: cleanMimeType, data: audioBase64 } },
-                  { text: TRANSCRIBE_PROMPT },
-                ],
-              },
-            ],
-            generationConfig: buildTranscribeGenerationConfig(model, { temperature: 0 }),
-          }),
-          // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
-          signal: AbortSignal.timeout(timeoutMs),
+      let attempt = 0;
+      let stop = false;
+      while (true) {
+        // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
+        const remainingMs = TRANSCRIBE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+        if (remainingMs <= 0) { lastStatus = 503; lastTimedOut = true; stop = true; break; }
+        const timeoutMs = Math.min(TRANSCRIBE_TIMEOUT_MS, remainingMs);
+        const timeoutSignal = AbortSignal.timeout(timeoutMs);
+        let response = null;
+        try {
+          response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { inlineData: { mimeType: cleanMimeType, data: audioBase64 } },
+                    { text: TRANSCRIBE_PROMPT },
+                  ],
+                },
+              ],
+              generationConfig: buildTranscribeGenerationConfig(model, { temperature: 0 }),
+            }),
+            // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
+            signal: timeoutSignal,
+          }
+          );
+          try { data = await response.json(); } catch (parseErr) {
+            // 응답 본문을 읽다 타임아웃된 경우도 다음 모델로 넘긴다.
+            if (parseErr && (parseErr.name === 'TimeoutError' || parseErr.name === 'AbortError')) throw parseErr;
+            data = null;
+          }
+        } catch (fetchErr) {
+          // 타임아웃·네트워크 예외는 재시도하지 않고 로그만 남기고 다음 모델로 넘어간다.
+          const timedOut = (!!fetchErr && (fetchErr.name === 'TimeoutError' || fetchErr.name === 'AbortError')) || timeoutSignal.aborted;
+          console.error(`[api/transcribe] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, fetchErr?.message || String(fetchErr));
+          lastStatus = 503;
+          lastTimedOut = timedOut;
+          lastConfigError = false;
+          data = { error: { message: fetchErr?.message || 'network error' } };
+          break; // 다음 모델로
         }
-        );
-        try { data = await response.json(); } catch (parseErr) {
-          // 응답 본문을 읽다 타임아웃된 경우도 다음 모델로 넘긴다.
-          if (parseErr && (parseErr.name === 'TimeoutError' || parseErr.name === 'AbortError')) throw parseErr;
-          data = null;
+        lastStatus = response.status;
+        lastTimedOut = false;
+        if (response.ok) { ok = true; stop = true; break; }
+        const msg = (data?.error?.message || '').toLowerCase();
+        const missingModel = response.status === 404 || msg.includes('not found') || msg.includes('not supported') || msg.includes('unsupported');
+        const overloaded = response.status === 503 || response.status === 429 || msg.includes('high demand') || msg.includes('overloaded');
+        lastConfigError = missingModel;
+        if (missingModel || overloaded) {
+          // 어떤 모델이 왜 실패했는지(429 할당량·503 과부하·404 모델 ID) Runtime Logs에 바로 보이게 남긴다.
+          // API 키·음성 내용은 남기지 않고 업스트림 오류 메시지만 짧게 자른다.
+          console.warn(`[api/transcribe] gemini ${model} attempt=${attempt + 1} status=${response.status} msg=${shortUpstreamMessage(data?.error?.message)}`);
+          // 404·not found(모델 ID 오류)는 재시도해도 같으므로 재시도하지 않는다.
+          // 429/503은 남은 예산이 충분하고 아직 재시도하지 않았을 때만 같은 모델을 1번 더 시도한다.
+          const retryRemainingMs = TRANSCRIBE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+          if (!missingModel && overloaded && !retryUsed && retryRemainingMs > TRANSCRIBE_MIN_RETRY_BUDGET_MS) {
+            retryUsed = true;
+            attempt += 1;
+            await sleep(TRANSCRIBE_RETRY_BACKOFF_MS);
+            continue;
+          }
+          break; // 다음 모델로 넘어간다.
         }
-      } catch (fetchErr) {
-        // 타임아웃·네트워크 예외는 로그만 남기고 다음 모델로 넘어간다.
-        const timedOut = !!fetchErr && (fetchErr.name === 'TimeoutError' || fetchErr.name === 'AbortError');
-        console.error(`[api/transcribe] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, fetchErr?.message || String(fetchErr));
-        lastStatus = 503;
-        data = { error: { message: fetchErr?.message || 'network error' } };
-        continue;
+        // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+        console.error('[api/transcribe] gemini upstream error:', response.status, data?.error?.message || '');
+        return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
       }
-      lastStatus = response.status;
-      if (response.ok) { ok = true; break; }
-      const msg = (data?.error?.message || '').toLowerCase();
-      if (
-        response.status === 503 || response.status === 429 || response.status === 404 ||
-        msg.includes('high demand') || msg.includes('overloaded') ||
-        msg.includes('not found') || msg.includes('not supported') || msg.includes('unsupported')
-      ) {
-        continue;
-      }
-      // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
-      console.error('[api/transcribe] gemini upstream error:', response.status, data?.error?.message || '');
-      return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
+      if (stop) break;
     }
 
     if (!ok) {
-      console.error('[api/transcribe] gemini failed:', lastStatus, data?.error?.message || '');
-      return res.status(lastStatus).json({ error: safeGeminiMessage(lastStatus) });
+      console.error('[api/transcribe] gemini failed:', lastStatus, lastTimedOut ? 'timeout' : (lastConfigError ? 'model config' : (data?.error?.message || '')));
+      return res.status(lastStatus).json({ error: safeGeminiMessage(lastStatus, { timedOut: lastTimedOut, configError: lastConfigError }) });
     }
 
     // 무음·인식 불가 등으로 텍스트가 비어 있으면 빈 문자열을 내려준다.

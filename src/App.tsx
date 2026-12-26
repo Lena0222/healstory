@@ -130,9 +130,16 @@ function mergeExamResult(base:RecordItem,ex:ExamExtract,userText:string,photos:R
   return {...base,title,hospital,body,category,date:(ex.date||base.date),dateNote:(ex.dateNote||base.dateNote),cost,planned:false,original:original||base.original,photos:[...(base.photos||[]),...photos]};
 }
 const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
+// 서버가 원인별로 정리해 내려준 안내문(타임아웃·혼잡·설정 오류 등)은 그대로 유지하고,
+// 원문 오류(영문·상태 코드만 있는 경우)만 사용자용 문구로 바꾼다.
+const SERVER_CHAT_ERROR_RE=/AI 응답이 예상보다|AI 서버가 혼잡해|AI 서비스 설정을 확인|AI 처리 중 문제가 생겼|AI 설정을 확인할 수 없어요|입력 내용이 너무 길어요|첨부 파일 형식이 올바르지|요청이 너무 많아요|로그인이 필요하거나|국외이전 동의가 필요한/;
 const friendlyChatError=(raw:string)=>{
-  if(/high demand|overloaded|503|429|quota|resource/i.test(raw))return '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
-  if(/network|failed to fetch|timeout|abort/i.test(raw))return '인터넷 연결이 잠시 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.';
+  const s=String(raw??'');
+  if(SERVER_CHAT_ERROR_RE.test(s))return s;
+  const status=Number((s.match(/\((\d{3})\)/)||[])[1]||0);
+  if(status===504||/timeout|timed out|abort/i.test(s))return 'AI 응답이 예상보다 오래 걸려 중단됐어요. 잠시 후 다시 시도해 주세요.';
+  if(status===503||status===429||/high demand|overloaded|quota|resource/i.test(s))return '지금 AI 서버가 혼잡해 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+  if(/network|failed to fetch|load failed/i.test(s))return '인터넷 연결이 잠시 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.';
   return '잠시 오류가 생겨 정리를 완료하지 못했어요. 다시 시도해 보시겠어요?';
 };
 // AI 말풍선용 안전 렌더러 — dangerouslySetInnerHTML 없이 마크다운 기호를 React 엘리먼트로만 바꾼다.

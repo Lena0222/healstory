@@ -266,7 +266,7 @@ function resetNet() {
   assert.equal(r.status, 503);
   assert.equal(r.body.error, chatApi.SAFE_OVERLOAD_ERROR);
   assert.equal(JSON.stringify(r.body).includes('SECRET_503'), false);
-  assert.equal(net.calls.filter(c => c.url.includes('generativelanguage')).length, 4, '503은 4개 모델 fallback 후 마지막 상태');
+  assert.equal(net.calls.filter(c => c.url.includes('generativelanguage')).length, 5, '503은 같은 모델 1회 재시도 + 4개 모델 fallback 후 마지막 상태');
 
   resetNet();
   net.gemini = () => jsonRes(200, {candidates: [{content: {parts: [{text: 'not-json SECRET_PARSE'}]}}]});

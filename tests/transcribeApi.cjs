@@ -23,8 +23,11 @@ function loadApi() {
 
 const api = loadApi();
 const handler = api.default;
+const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
 
 async function call(body, opts = {}) {
+  // 테스트끼리 IP rate limit(분당 20회)을 공유하지 않도록 매 호출 전에 초기화한다.
+  guard.resetRateLimit();
   if (opts.env !== false) process.env.GEMINI_API_KEY = 'test-key';
   else delete process.env.GEMINI_API_KEY;
   const captured = [];
@@ -208,7 +211,8 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r10c.status, 200);
   assert.equal(r10c.body.text, '');
 
-  // ── 11) 503 → 다음 모델로 fallback ──
+  // ── 11) 503 → 같은 모델 1회 재시도(짧은 백오프)로 자가 치유 ──
+  const tRetry = Date.now();
   const r11 = await call(
     {audioBase64: 'QUJD'},
     {responses: [
@@ -216,11 +220,29 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
       okText('폴백 성공'),
     ]},
   );
+  const retryElapsed = Date.now() - tRetry;
   assert.equal(r11.status, 200);
   assert.equal(r11.body.text, '폴백 성공');
   assert.equal(r11.captured.length, 2);
   assert.match(r11.captured[0].url, /gemini-2\.5-flash-lite:/);
-  assert.match(r11.captured[1].url, /gemini-3\.5-flash-lite:/);
+  assert.match(r11.captured[1].url, /gemini-2\.5-flash-lite:/, '503은 같은 모델을 1번 재시도');
+  assert.equal(api.TRANSCRIBE_RETRY_BACKOFF_MS >= 700 && api.TRANSCRIBE_RETRY_BACKOFF_MS <= 1000, true, '재시도 백오프 700~1000ms');
+  assert.ok(retryElapsed >= api.TRANSCRIBE_RETRY_BACKOFF_MS - 50, `재시도 전에 짧게 백오프한다 (${retryElapsed}ms)`);
+
+  // ── 11-a) 재시도도 실패하면 다음 모델로 fallback ──
+  const r11a = await call(
+    {audioBase64: 'QUJD'},
+    {responses: [
+      {ok: false, status: 503, json: {error: {message: 'The model is overloaded'}}},
+      {ok: false, status: 503, json: {error: {message: 'The model is overloaded'}}},
+      okText('다음 모델 성공'),
+    ]},
+  );
+  assert.equal(r11a.status, 200);
+  assert.equal(r11a.captured.length, 3);
+  assert.match(r11a.captured[0].url, /gemini-2\.5-flash-lite:/);
+  assert.match(r11a.captured[1].url, /gemini-2\.5-flash-lite:/);
+  assert.match(r11a.captured[2].url, /gemini-3\.5-flash-lite:/, '재시도 후 실패하면 다음 모델로');
 
   // ── 11-2) 첫 모델이 응답하지 않으면 15초(테스트에서는 15ms) 뒤 끊고 다음 모델로 넘어가 200 ──
   const r11b = await call(
@@ -234,7 +256,7 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.match(r11b.captured[1].url, /gemini-3\.5-flash-lite:/);
   assert.deepEqual(r11b.timeoutMsAsked, [15000, 15000]);
 
-  // ── 12) 429·404도 fallback, 모두 실패하면 마지막 상태로 에러 ──
+  // ── 12) 429·404도 fallback, 모두 실패하면 마지막 상태로 에러(429에서 1회 재시도 포함, 404는 재시도 없음) ──
   const r12 = await call(
     {audioBase64: 'QUJD'},
     {responses: [
@@ -245,7 +267,39 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
     ]},
   );
   assert.equal(r12.status, 503);
-  assert.equal(r12.captured.length, 4);
+  assert.equal(r12.body.error, api.SAFE_OVERLOAD_ERROR);
+  assert.equal(r12.captured.length, 5, '429에서 1회 재시도 후 404는 재시도하지 않고 다음 모델로');
+
+  // ── 12-2) 모든 모델이 404·미지원 모델이면 SAFE_CONFIG_ERROR, 재시도 없음 + 실패 시도·이유 로그(키 비노출) ──
+  const origWarn = console.warn;
+  const warnLogs = [];
+  console.warn = (...a) => {warnLogs.push(a.map(String).join(' '));};
+  let r12b;
+  try {
+    r12b = await call(
+      {audioBase64: 'QUJD'},
+      {responses: [{ok: false, status: 404, json: {error: {message: 'models/gemini-x is not found'}}}]},
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.equal(r12b.status, 404);
+  assert.equal(r12b.body.error, api.SAFE_CONFIG_ERROR, '404는 설정 오류 안내');
+  assert.equal(r12b.captured.length, 4, '404는 재시도하지 않는다');
+  assert.equal(warnLogs.filter(l => l.startsWith('[api/transcribe] gemini')).length, 4, '실패 시도마다 로그');
+  assert.ok(warnLogs.some(l => l.includes('[api/transcribe] gemini gemini-2.5-flash-lite attempt=1 status=404') && l.includes('is not found')));
+  assert.equal(warnLogs.some(l => l.includes('attempt=2')), false, '404는 재시도 없음');
+  assert.equal(warnLogs.some(l => l.includes('test-key') || l.includes('key=')), false, 'API 키는 로그에 남기지 않는다');
+
+  // ── 12-3) 모든 모델 타임아웃이면 SAFE_TIMEOUT_ERROR(과부하 문구가 아니다), 타임아웃은 재시도 없음 ──
+  const r12c = await call(
+    {audioBase64: 'QUJD'},
+    {fastTimeout: true, responses: [{hang: true}]},
+  );
+  assert.equal(r12c.status, 503);
+  assert.equal(r12c.body.error, api.SAFE_TIMEOUT_ERROR);
+  assert.notEqual(r12c.body.error, api.SAFE_OVERLOAD_ERROR, '타임아웃을 과부하 문구로 안내하지 않는다');
+  assert.equal(r12c.captured.length, 4, '타임아웃은 재시도하지 않는다');
 
   // ── 13) 일반 에러(예: 401)는 fallback 없이 그대로 ──
   const r13 = await call(
@@ -268,5 +322,5 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
   assert.equal(r14.status, 503);
   assert.equal(r14.captured.length, 4);
 
-  console.log('PASS: /api/transcribe — 요청 검증(400/413/405/500), inlineData+프롬프트 구조, MIME 정리, 따옴표·코드펜스 제거, 빈 음성 빈 문자열, 모델 fallback(503/429/404·예외), 모델별 AbortSignal.timeout(15초·전체 45초)와 thinkingConfig 분기');
+  console.log('PASS: /api/transcribe — 요청 검증(400/413/405/500), inlineData+프롬프트 구조, MIME 정리, 따옴표·코드펜스 제거, 빈 음성 빈 문자열, 모델 fallback(503/429/404·예외), 모델별 AbortSignal.timeout(15초·전체 45초)와 thinkingConfig 분기, 실패 시도 로그·1회 백오프 재시도(429/503만)·원인별 오류 문구(타임아웃/혼잡/404 설정)');
 })().catch(e => {console.error(e); process.exit(1);});

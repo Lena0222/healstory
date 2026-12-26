@@ -5,7 +5,10 @@ export const MAX_HEALTH_CARD_MESSAGES = 30;
 export const MAX_HEALTH_CARD_MESSAGE_CHARS = 4000;
 export const MAX_HEALTH_CARD_DATA_CHARS = 20000;
 export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
+// 오류 원인을 사용자에게 정직하게 구분해 안내한다(타임아웃 / 과부하·속도 제한 / 모델 설정 오류).
+export const SAFE_TIMEOUT_ERROR = 'AI 응답이 예상보다 오래 걸려 중단됐어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 AI 서버가 혼잡해 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_CONFIG_ERROR = 'AI 서비스 설정을 확인하고 있어요. 잠시 후 다시 시도해 주세요.';
 export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
 
 // 모델 우선순위: 응답이 가장 빠른 Flash Lite를 1순위로 두고, 실패·과부하·무응답이면 다음 GT 모델로 넘어간다(2026-12-18 Gemini API 문서 기준 GA 모델 위주).
@@ -14,6 +17,10 @@ export const HEALTH_CARD_MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-li
 export const HEALTH_CARD_TIMEOUT_MS = 10000;
 // Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산(남은 시간만큼만 다음 모델을 기다린다).
 export const HEALTH_CARD_TOTAL_TIMEOUT_MS = 40000;
+// 일시적 과부하·속도 제한(429/503)일 때만 요청당 최대 1번, 짧게 쉬었다 같은 모델을 다시 시도한다.
+export const HEALTH_CARD_RETRY_BACKOFF_MS = 800;
+// 재시도 뒤 남은 시간이 이보다 적으면(전체 예산 부족) 재시도하지 않고 다음 모델로 넘어간다.
+export const HEALTH_CARD_MIN_RETRY_BUDGET_MS = 8000;
 
 // Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
 // - gemini-2.5-flash: thinkingBudget 0 (과거 호환)
@@ -30,10 +37,23 @@ function isTimeoutError(e) {
   return !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
 }
 
-function safeGeminiMessage(status) {
+// 업스트림 오류 메시지를 로그용으로 짧게 넘긴다. API 키(?key=...)는 남기지 않는다.
+export function shortUpstreamMessage(message, max = 200) {
+  let s = String(message ?? '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
+  if (s.length > max) s = `${s.slice(0, max)}…`;
+  return s;
+}
+
+// timedOut이면 타임아웃, 404는 모델 ID·설정 문제, 429/503은 일시적 과부하로 구분한다.
+function safeGeminiMessage(status, timedOut = false) {
+  if (timedOut) return SAFE_TIMEOUT_ERROR;
+  if (status === 404) return SAFE_CONFIG_ERROR;
   if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
   return SAFE_SERVER_ERROR;
 }
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const HEALTH_CARD_FOLLOWUP_QUESTION =
   "좋아요, 기록해 둘게요! 혹시 이런 내용도 같이 등록해 두실래요?\n" +
@@ -276,51 +296,73 @@ export default async function handler(req, res) {
     let data = null;
     let lastStatus = 500;
     let lastTimedOut = false;
+    // 429/503 같은 일시적 실패는 요청 전체에서 최대 1번만 짧게 재시도한다.
+    let retryUsed = false;
+    let finished = false;
     for (const model of HEALTH_CARD_MODELS) {
-      // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
-      const remainingMs = HEALTH_CARD_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
-      if (remainingMs <= 0) { lastStatus = 503; lastTimedOut = true; break; }
-      const timeoutMs = Math.min(HEALTH_CARD_TIMEOUT_MS, remainingMs);
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-              system_instruction: {parts: [{text: SYSTEM}]},
-              contents,
-              generationConfig: buildGenerationConfig(model, {responseMimeType: 'application/json'}),
-            }),
-            // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
-            signal: AbortSignal.timeout(timeoutMs),
+      let attempt = 0;
+      while (true) {
+        // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
+        const remainingMs = HEALTH_CARD_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+        if (remainingMs <= 0) { lastStatus = 503; lastTimedOut = true; finished = true; break; }
+        const timeoutMs = Math.min(HEALTH_CARD_TIMEOUT_MS, remainingMs);
+        const timeoutSignal = AbortSignal.timeout(timeoutMs);
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                system_instruction: {parts: [{text: SYSTEM}]},
+                contents,
+                generationConfig: buildGenerationConfig(model, {responseMimeType: 'application/json'}),
+              }),
+              // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
+              signal: timeoutSignal,
+            }
+          );
+          data = await response.json();
+          lastStatus = response.status;
+          lastTimedOut = false;
+          if (response.ok) { finished = true; break; }
+          const msg = (data?.error?.message || '').toLowerCase();
+          const missingModel = response.status === 404;
+          const overloaded = response.status === 503 || response.status === 429 || msg.includes('high demand') || msg.includes('overloaded');
+          if (missingModel || overloaded) {
+            // 어떤 모델이 왜 실패했는지(429 할당량·503 과부하·404 모델 ID) Runtime Logs에 바로 보이게 남긴다.
+            // API 키·사용자 메시지·건강 데이터는 남기지 않고 업스트림 오류 메시지만 짧게 자른다.
+            console.warn(`[api/health-card] gemini ${model} attempt=${attempt + 1} status=${response.status} msg=${shortUpstreamMessage(data?.error?.message)}`);
+            // 404(모델 ID 오류)는 재시도해도 같으므로 재시도하지 않는다.
+            // 429/503은 남은 예산이 충분하고 아직 재시도하지 않았을 때만 같은 모델을 1번 더 시도한다.
+            const retryRemainingMs = HEALTH_CARD_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+            if (!missingModel && overloaded && !retryUsed && retryRemainingMs > HEALTH_CARD_MIN_RETRY_BUDGET_MS) {
+              retryUsed = true;
+              attempt += 1;
+              await sleep(HEALTH_CARD_RETRY_BACKOFF_MS);
+              continue;
+            }
+            break; // 다음 모델로 넘어간다.
           }
-        );
-        data = await response.json();
-        lastStatus = response.status;
-        lastTimedOut = false;
-        if (response.ok) break;
-        const msg = (data?.error?.message || '').toLowerCase();
-        if (response.status === 503 || response.status === 429 || response.status === 404 || msg.includes('high demand') || msg.includes('overloaded')) {
-          continue;
+          // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+          console.error('[api/health-card] gemini upstream error:', response.status, data?.error?.message || '');
+          return res.status(response.status).json({error: safeGeminiMessage(response.status)});
+        } catch (modelErr) {
+          // 타임아웃·네트워크 예외는 재시도하지 않고 다음 모델로 넘어간다. 원문은 서버 로그에만 남긴다.
+          const timedOut = isTimeoutError(modelErr) || timeoutSignal.aborted;
+          console.error(`[api/health-card] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, modelErr?.message || String(modelErr));
+          lastStatus = 503;
+          lastTimedOut = timedOut;
+          data = {error: {message: modelErr?.message || 'request failed'}};
+          break; // 다음 모델로
         }
-        // 업스트림 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
-        console.error('[api/health-card] gemini upstream error:', response.status, data?.error?.message || '');
-        return res.status(response.status).json({error: safeGeminiMessage(response.status)});
-      } catch (modelErr) {
-        // 타임아웃·네트워크 예외도 다음 모델로 넘어간다. 원문은 서버 로그에만 남긴다.
-        const timedOut = isTimeoutError(modelErr);
-        console.error(`[api/health-card] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, modelErr?.message || String(modelErr));
-        lastStatus = 503;
-        lastTimedOut = timedOut;
-        data = {error: {message: modelErr?.message || 'request failed'}};
-        continue;
       }
+      if (finished) break;
     }
     const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!raw) {
       console.error('[api/health-card] empty gemini response:', lastStatus, lastTimedOut ? 'timeout' : (data?.error?.message || ''));
-      return res.status(lastStatus).json({error: safeGeminiMessage(lastStatus)});
+      return res.status(lastStatus).json({error: safeGeminiMessage(lastStatus, lastTimedOut)});
     }
 
     const extracted = normalizeCard(JSON.parse(raw));

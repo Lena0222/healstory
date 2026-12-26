@@ -12,7 +12,10 @@ export const MAX_CHAT_ATTACHMENTS_TOTAL_BASE64 = Math.floor(4.5 * 1024 * 1024);
 export const ALLOWED_ATTACHMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
 export const ATTACHMENT_DEFAULT_PROMPT = '첨부한 사진·문서 내용을 읽고 건강 기록으로 정리해 주세요.';
 export const SAFE_SERVER_ERROR = 'AI 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-export const SAFE_OVERLOAD_ERROR = '지금 이용자가 많아 AI 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 보시겠어요?';
+// 오류 원인을 사용자에게 정직하게 구분해 안내한다(타임아웃 / 과부하·속도 제한 / 모델 설정 오류).
+export const SAFE_TIMEOUT_ERROR = 'AI 응답이 예상보다 오래 걸려 중단됐어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_OVERLOAD_ERROR = '지금 AI 서버가 혼잡해 정리가 잠시 지연되고 있어요. 잠시 후 다시 시도해 주세요.';
+export const SAFE_CONFIG_ERROR = 'AI 서비스 설정을 확인하고 있어요. 잠시 후 다시 시도해 주세요.';
 export const SAFE_TOO_LARGE_ERROR = '입력 내용이 너무 길어요. 내용을 줄여 다시 시도해 주세요.';
 export const SAFE_INVALID_ATTACHMENT_ERROR = '첨부 파일 형식이 올바르지 않아요. JPG·PNG·WebP·HEIC 이미지 또는 PDF만 보낼 수 있어요.';
 
@@ -30,6 +33,10 @@ export const CHAT_PAST_TIMEOUT_MS = 25000;
 export const CHAT_ATTACHMENT_TIMEOUT_MS = 25000;
 // Vercel 함수 60초 제한 안에 오류 응답까지 끝내기 위한 전체 예산(남은 시간만큼만 다음 모델을 기다린다).
 export const CHAT_TOTAL_TIMEOUT_MS = 53000;
+// 일시적 과부하·속도 제한(429/503)일 때만 요청당 최대 1번, 짧게 쉬었다 같은 모델을 다시 시도한다.
+export const CHAT_RETRY_BACKOFF_MS = 800;
+// 재시도 뒤 남은 시간이 이보다 적으면(전체 예산 부족) 재시도하지 않고 다음 모델로 넘어간다.
+export const CHAT_MIN_RETRY_BUDGET_MS = 8000;
 
 // Gemini 3 모델은 thinkingLevel을, 2.5 모델은 thinkingBudget을 쓴다(섞으면 400).
 // - gemini-2.5-flash: thinkingBudget 0 (과거 호환)
@@ -131,10 +138,23 @@ function isTimeoutError(e) {
   return !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
 }
 
-function safeGeminiMessage(status) {
+// 업스트림 오류 메시지를 로그용으로 짧게 넘긴다. API 키(?key=...)는 남기지 않는다.
+export function shortUpstreamMessage(message, max = 200) {
+  let s = String(message ?? '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
+  if (s.length > max) s = `${s.slice(0, max)}…`;
+  return s;
+}
+
+// timedOut이면 타임아웃, 404는 모델 ID·설정 문제, 429/503은 일시적 과부하로 구분한다.
+function safeGeminiMessage(status, timedOut = false) {
+  if (timedOut) return SAFE_TIMEOUT_ERROR;
+  if (status === 404) return SAFE_CONFIG_ERROR;
   if (status === 429 || status === 503) return SAFE_OVERLOAD_ERROR;
   return SAFE_SERVER_ERROR;
 }
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 기록 카테고리 4종 — 앱 표시 카테고리(src/lib/categories.ts)와 같은 목록.
 // 모델이 예전 6종(갑상선·내분비, 피부·기타)을 돌려줘도 응답 단계에서 4종으로 맞춘다.
@@ -457,52 +477,74 @@ ${ATTACHMENT_RULES}
     let data = null;
     let lastStatus = 500;
     let lastTimedOut = false;
+    // 429/503 같은 일시적 실패는 요청 전체에서 최대 1번만 짧게 재시도한다.
+    let retryUsed = false;
+    let finished = false;
     for (const model of CHAT_MODELS) {
-      // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
-      const remainingMs = CHAT_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
-      if (remainingMs <= 0) { lastStatus = 503; lastTimedOut = true; break; }
-      const timeoutMs = Math.min(perModelTimeoutMs, remainingMs);
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: mode === 'past' ? PAST_SYSTEM : SYSTEM }] },
-              contents,
-              generationConfig: buildGenerationConfig(model, { responseMimeType: 'application/json' }),
-            }),
-            // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
-            signal: AbortSignal.timeout(timeoutMs),
+      let attempt = 0;
+      while (true) {
+        // 전체 예산을 넘기면 함수 타임아웃에 걸리므로 남은 시간만큼만 기다린다.
+        const remainingMs = CHAT_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+        if (remainingMs <= 0) { lastStatus = 503; lastTimedOut = true; finished = true; break; }
+        const timeoutMs = Math.min(perModelTimeoutMs, remainingMs);
+        const timeoutSignal = AbortSignal.timeout(timeoutMs);
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: mode === 'past' ? PAST_SYSTEM : SYSTEM }] },
+                contents,
+                generationConfig: buildGenerationConfig(model, { responseMimeType: 'application/json' }),
+              }),
+              // 모델이 응답하지 않으면 timeoutMs 뒤 요청을 끊어(TimeoutError) 다음 모델로 넘어간다.
+              signal: timeoutSignal,
+            }
+          );
+          data = await response.json();
+          lastStatus = response.status;
+          lastTimedOut = false;
+          if (response.ok) { finished = true; break; }
+          const msg = (data?.error?.message || '').toLowerCase();
+          const missingModel = response.status === 404;
+          const overloaded = response.status === 503 || response.status === 429 || msg.includes('high demand') || msg.includes('overloaded');
+          if (missingModel || overloaded) {
+            // 어떤 모델이 왜 실패했는지(429 할당량·503 과부하·404 모델 ID) Runtime Logs에 바로 보이게 남긴다.
+            // API 키·사용자 메시지·건강 데이터는 남기지 않고 업스트림 오류 메시지만 짧게 자른다.
+            console.warn(`[api/chat] gemini ${model} attempt=${attempt + 1} status=${response.status} msg=${shortUpstreamMessage(data?.error?.message)}`);
+            // 404(모델 ID 오류)는 재시도해도 같으므로 재시도하지 않는다.
+            // 429/503은 남은 예산이 충분하고 아직 재시도하지 않았을 때만 같은 모델을 1번 더 시도한다.
+            const retryRemainingMs = CHAT_TOTAL_TIMEOUT_MS - (Date.now() - startedAt);
+            if (!missingModel && overloaded && !retryUsed && retryRemainingMs > CHAT_MIN_RETRY_BUDGET_MS) {
+              retryUsed = true;
+              attempt += 1;
+              await sleep(CHAT_RETRY_BACKOFF_MS);
+              continue;
+            }
+            break; // 다음 모델로 넘어간다.
           }
-        );
-        data = await response.json();
-        lastStatus = response.status;
-        lastTimedOut = false;
-        if (response.ok) break;
-        const msg = (data?.error?.message || '').toLowerCase();
-        if (response.status === 503 || response.status === 429 || response.status === 404 || msg.includes('high demand') || msg.includes('overloaded')) {
-          continue;
+          // 업스트림(Gemini) 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
+          console.error('[api/chat] gemini upstream error:', response.status, data?.error?.message || '');
+          if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: safeGeminiMessage(response.status) });
+          return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
+        } catch (modelErr) {
+          // 타임아웃·네트워크 예외는 재시도하지 않고 다음 모델로 넘어간다. 원문은 서버 로그에만 남긴다.
+          const timedOut = isTimeoutError(modelErr) || timeoutSignal.aborted;
+          console.error(`[api/chat] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, modelErr?.message || String(modelErr));
+          lastStatus = 503;
+          lastTimedOut = timedOut;
+          data = { error: { message: modelErr?.message || 'request failed' } };
+          break; // 다음 모델로
         }
-        // 업스트림(Gemini) 원문 오류는 로그에만 남기고 응답에는 노출하지 않는다.
-        console.error('[api/chat] gemini upstream error:', response.status, data?.error?.message || '');
-        if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: safeGeminiMessage(response.status) });
-        return res.status(response.status).json({ error: safeGeminiMessage(response.status) });
-      } catch (modelErr) {
-        // 타임아웃·네트워크 예외도 다음 모델로 넘어간다. 원문은 서버 로그에만 남긴다.
-        const timedOut = isTimeoutError(modelErr);
-        console.error(`[api/chat] gemini ${model} ${timedOut ? `timeout after ${timeoutMs}ms` : 'error'}:`, modelErr?.message || String(modelErr));
-        lastStatus = 503;
-        lastTimedOut = timedOut;
-        data = { error: { message: modelErr?.message || 'request failed' } };
-        continue;
       }
+      if (finished) break;
     }
 
     if (!data?.candidates?.[0]?.content?.parts?.[0]?.text) {
       console.error('[api/chat] empty gemini response:', lastStatus, lastTimedOut ? 'timeout' : (data?.error?.message || ''));
-      const errMsg = safeGeminiMessage(lastStatus);
+      const errMsg = safeGeminiMessage(lastStatus, lastTimedOut);
       if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: errMsg });
       return res.status(lastStatus).json({ error: errMsg });
     }
