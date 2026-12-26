@@ -320,7 +320,8 @@ function RangeBar({r,date,weekStart,weekEnd,color,showLabel}:{r:RecordItem;date:
       data-cap-left={leftRound?'round':'flat'} data-cap-right={rightRound?'round':'flat'}
       style={{flexShrink:0,height:24,display:'flex',alignItems:'center',margin:'0 -2px',boxSizing:'border-box',
         padding:showLabel?'0 6px':'0',overflow:'hidden',borderRadius:radius,
-        backgroundColor:`color-mix(in srgb, ${color} 24%, var(--color-elevated-surface))`}}>
+        backgroundColor:`color-mix(in srgb, ${color} 36%, var(--color-elevated-surface))`,
+        boxShadow:`inset 0 1px 0 0 color-mix(in srgb, ${color} 45%, transparent), inset 0 -1px 0 0 color-mix(in srgb, ${color} 45%, transparent)`}}>
       {showLabel&&(
         <span style={{fontSize:12,lineHeight:'16px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
           {r.title}
