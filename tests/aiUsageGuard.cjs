@@ -1,7 +1,7 @@
 // 비로그인 AI 차단(401) + Supabase 기반 계정당 일일 AI 사용량 상한(채팅 50 · 음성 50 · 건강카드 15, 전체 1,000) 테스트
 // 1) 서버 공통 가드: 토큰 없음/무효 401, 한도 초과 429, 사용량 확인 실패 503(fail-closed), 실패 미차감, 성공 시 +1·usage 응답
 // 2) docs/supabase-ai-usage-daily.sql 정적 검증(테이블·RLS·RPC·권한)
-// 3) UI: 비로그인 채팅 로그인 게이트 + 수기 등록, 로그인 채팅 남은 횟수 배지(실시간 갱신·5회 이하 강조·0회 한도 안내), 마이페이지 오늘 AI 사용량
+// 3) UI: 비로그인 채팅 로그인 게이트(한 줄 placeholder) + 수기 등록, 평소 숨김 사용량 ↔ 채팅 헤더 settings 아이콘·마이페이지 카드로 여는 AI 사용량 시트(실시간 갱신·0회 한도 안내·면제 계정), 빈 날짜 스타터 새 채팅방(fresh), 처음 질문으로 하단 스타터, 날짜 미확인 연도/연월(dateNote) 저장·표시
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -445,6 +445,11 @@ function testUi() {
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
     el.dispatchEvent(new window.Event('input', {bubbles: true}));
   }
+  function setSelect(el, value) {
+    assert.ok(el, '선택 요소를 찾을 수 없음');
+    el.value = value;
+    el.dispatchEvent(new window.Event('change', {bubbles: true}));
+  }
   let reactRoot;
   async function mount(wait = 1700) {
     document.body.innerHTML = '<div id="root"></div>';
@@ -475,7 +480,7 @@ function testUi() {
   }
 
   return (async () => {
-    // (A) 비로그인: 채팅 화면은 로그인 유도 게이트 + 수기 등록(직접 입력)만 허용
+    // (A) 비로그인: 채팅 화면은 로그인 유도 게이트 + 수기 등록(직접 입력)만 허용, 헤더 설정 아이콘 없음
     reset();
     window.localStorage.setItem('storage_mode', 'device');
     window.localStorage.setItem('healstory.first_run.done', '1');
@@ -489,10 +494,13 @@ function testUi() {
     assert.match(document.querySelector('[data-ai-login-cta]').textContent, /로그인 \/ 회원가입/);
     assert.ok(document.querySelector('[data-ai-manual-cta]'), '직접 입력하기(수기 등록) 버튼');
     assert.equal(document.querySelector('[data-ai-usage-badge]'), null, '비로그인은 사용량 배지 없음');
+    assert.equal(byLabel('AI 사용량 및 설정'), undefined, '비로그인 채팅 헤더에는 설정(사용량) 아이콘 없음');
 
-    // 입력창·음성·전송은 비활성 + 안내 문구
-    const taGuest = document.querySelector('textarea[placeholder="로그인 후 AI 채팅을 사용할 수 있어요"]');
-    assert.ok(taGuest, '비로그인 입력창 안내 문구');
+    // 입력창·음성·전송은 비활성 + 한 줄 안내 문구("로그인 후 이용 가능해요")
+    const taGuest = document.querySelector('textarea[placeholder="로그인 후 이용 가능해요"]');
+    assert.ok(taGuest, '비로그인 입력창 한 줄 안내 문구');
+    assert.equal(taGuest.getAttribute('placeholder'), '로그인 후 이용 가능해요', 'placeholder 다듬은 문구');
+    assert.ok(!document.querySelector('textarea[placeholder="로그인 후 AI 채팅을 사용할 수 있어요"]'), '예전 2줄 placeholder 제거');
     assert.equal(taGuest.disabled, true, '비로그인 입력창 비활성');
     const micGuest = byLabel('음성 입력');
     assert.equal(micGuest.disabled, true, '비로그인 음성 버튼 비활성');
@@ -533,16 +541,38 @@ function testUi() {
     assert.match(text(), /이메일 로그인/, '로그인 / 회원가입 → 로그인 화면으로 이동');
     await unmount();
 
-    // (B) 로그인: '오늘 남은 AI 채팅 44/50회' 배지 + 응답 usage로 실시간 갱신
+    // (B) 로그인: 평소엔 상단 사용량 띠 숨김 + 헤더 settings 아이콘 → AI 사용량 시트(상세·실시간 갱신)
     reset(); login({used: 6, limit: 50, remaining: 44});
     await mount();
     await tap(byLabel('기록하기'));
     await settle(60);
-    let badge = document.querySelector('[data-ai-usage-badge="chat"]');
-    assert.ok(badge, '로그인 채팅 사용량 배지');
-    assert.equal(badge.getAttribute('data-ai-usage-state'), 'normal');
-    assert.match(badge.textContent, /오늘 남은 AI 채팅 44\/50회/);
+    assert.equal(document.querySelector('[data-ai-usage-badge="chat"]'), null, '평소(남은 44회)에는 상단 사용량 띠 미노출');
+    let settingsBtn = byLabel('AI 사용량 및 설정');
+    assert.ok(settingsBtn, '로그인 채팅 헤더 우측 settings 아이콘 버튼');
+    assert.match(settingsBtn.textContent, /settings/, 'settings 아이콘 글리프');
     assert.ok(state.rpcCalls.some(c => c.name === 'get_my_ai_usage_today'), 'get_my_ai_usage_today RPC로 오늘 사용량 조회');
+
+    await tap(settingsBtn);
+    await settle(60);
+    let sheet = document.querySelector('[data-ai-usage-sheet]');
+    assert.ok(sheet, 'settings 아이콘 → AI 사용량 시트 열림');
+    assert.match(sheet.textContent, /오늘 AI 사용량/);
+    assert.match(sheet.textContent, /AI 채팅/);
+    assert.match(sheet.textContent, /음성 입력/);
+    assert.match(sheet.textContent, /건강카드 AI 정리/);
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '6 / 50회', 'AI 채팅 사용량 상세');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]').textContent.trim(), '남은 44회', 'AI 채팅 남은 횟수');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="transcribe"]').textContent.trim(), '0 / 50회');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="transcribe"]').textContent.trim(), '남은 50회');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="health_card"]').textContent.trim(), '0 / 15회');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="health_card"]').textContent.trim(), '남은 15회');
+    assert.match(sheet.textContent, /매일 자정\(한국시간\)에 초기화돼요/);
+    await tap(document.querySelector('[data-ai-usage-close]'));
+    assert.equal(document.querySelector('[data-ai-usage-sheet]'), null, '닫기 버튼 → 시트 닫힘');
+    // 배경 탭으로도 닫힌다
+    await tap(settingsBtn);
+    await tap(document.querySelector('[data-ai-usage-sheet-root]'));
+    assert.equal(document.querySelector('[data-ai-usage-sheet]'), null, '배경 탭 → 시트 닫힘');
 
     chatResponse = jsonRes(200, {intent: 'single', summary: null, items: [], extracted: null, missing: [], question: '어느 병원에 다녀오셨나요?', new_medications: [], usage: {kind: 'chat', used: 7, limit: 50, remaining: 43, date: '2026-12-26'}});
     const ta = document.querySelector('textarea[placeholder="건강 기록 남기기"]');
@@ -551,51 +581,77 @@ function testUi() {
     await settle(100);
     assert.equal(state.chatCalls.length, 1, '로그인은 /api/chat 호출');
     assert.equal(state.chatCalls[0].headers.Authorization, 'Bearer access-token', '세션 토큰 첨부');
-    badge = document.querySelector('[data-ai-usage-badge="chat"]');
-    assert.match(badge.textContent, /오늘 남은 AI 채팅 43\/50회/, '응답 usage로 남은 횟수 즉시 갱신');
+    assert.equal(document.querySelector('[data-ai-usage-badge="chat"]'), null, '전송 후에도 평소엔 사용량 띠 미노출');
+    // 서버 RPC도 전송 후 사용량(7회·남은 43회)을 돌려주도록 맞춘다(시트를 열 때 최신값을 다시 읽는다).
+    usageTodayOverride.chat = {used: 7, limit: 50, remaining: 43};
+    settingsBtn = byLabel('AI 사용량 및 설정');
+    await tap(settingsBtn);
+    await settle(60);
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '7 / 50회', '응답 usage로 시트 사용량 즉시 갱신');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]').textContent.trim(), '남은 43회');
+    await tap(document.querySelector('[data-ai-usage-close]'));
     await unmount();
 
-    // (C) 남은 5회 이하 → 주황 강조 / 0회 → 한도 안내 + 직접 입력하기 유도
+    // (C) 남은 5회 이하 → 평소와 같이 띠 숨김(시트에서만 확인) / 0회 → 입력창 근처 한도 안내 + 직접 입력하기 유도
     reset(); login({used: 45, limit: 50, remaining: 5});
     await mount();
     await tap(byLabel('기록하기'));
     await settle(60);
-    badge = document.querySelector('[data-ai-usage-badge="chat"]');
-    assert.equal(badge.getAttribute('data-ai-usage-state'), 'low', '5회 이하 low 강조');
-    assert.match(badge.getAttribute('style') || '', /--color-accent-container/, '주황 강조 배경');
+    assert.equal(document.querySelector('[data-ai-usage-badge="chat"]'), null, '5회 이하도 평소엔 띠 숨김');
+    await tap(byLabel('AI 사용량 및 설정'));
+    await settle(60);
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '45 / 50회');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]').textContent.trim(), '남은 5회');
+    await tap(document.querySelector('[data-ai-usage-close]'));
     await unmount();
 
     reset(); login({used: 50, limit: 50, remaining: 0});
     await mount();
     await tap(byLabel('기록하기'));
     await settle(60);
-    badge = document.querySelector('[data-ai-usage-badge="chat"]');
+    let badge = document.querySelector('[data-ai-usage-badge="chat"]');
+    assert.ok(badge, '한도 0회 소진 시에만 한도 안내 표시');
     assert.equal(badge.getAttribute('data-ai-usage-state'), 'exhausted');
     assert.match(badge.textContent, /오늘 AI 채팅 한도\(50회\)를 다 썼어요 · 내일 0시 초기화/);
     assert.ok(document.querySelector('[data-ai-usage-manual]'), '한도 소진 시 직접 입력하기 버튼');
     const taOut = document.querySelector('textarea[placeholder="오늘 AI 채팅 한도(50회)를 다 썼어요"]');
     assert.ok(taOut && taOut.disabled === true, '한도 소진 시 입력창 비활성 + 안내 문구');
     assert.equal(byLabel('전송').disabled, true);
+    assert.ok(byLabel('AI 사용량 및 설정'), '한도 소진 시에도 헤더 settings 아이콘 유지');
+    await tap(byLabel('AI 사용량 및 설정'));
+    await settle(60);
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '50 / 50회');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]').textContent.trim(), '오늘 한도를 다 썼어요 · 내일 0시 초기화');
+    await tap(document.querySelector('[data-ai-usage-close]'));
     await tap(document.querySelector('[data-ai-usage-manual]'));
+    await settle(40);
     assert.match(text(), /AI 없이 직접 적어서 저장해요/, '한도 소진 → 직접 입력 유도');
     await unmount();
 
-    // (D) 마이페이지 — '오늘 AI 사용량' 행(6 / 50회 · 매일 자정 초기화)
+    // (D) 마이페이지 — 차분한 '오늘 AI 사용량 >' 카드(숫자 압박 없음) → 탭하면 상세 시트
     reset(); login({used: 6, limit: 50, remaining: 44});
     await mount();
     await tap(byLabel('프로필'));
     await settle(80);
     const prof = document.querySelector('[data-ai-usage-profile]');
     assert.ok(prof, '마이페이지 오늘 AI 사용량 카드');
+    assert.equal(prof.tagName, 'BUTTON', '카드가 button 시맨틱');
     assert.match(prof.textContent, /오늘 AI 사용량/);
-    assert.match(document.querySelector('[data-ai-usage-profile-chat]').textContent, /6 \/ 50회/);
-    assert.match(prof.textContent, /AI 채팅 남은 44회/);
-    assert.match(prof.textContent, /음성 0 \/ 50회/);
-    assert.match(prof.textContent, /건강카드 0 \/ 15회/);
-    assert.match(prof.textContent, /매일 자정에 초기화돼요/);
+    assert.match(prof.textContent, /탭해서 확인/);
+    assert.doesNotMatch(prof.textContent, /6 \/ 50회/, '평소 카드에는 숫자 압박 없음');
+    assert.match(prof.textContent, /chevron_right/, '우측 > 화살표 표시');
+    await tap(prof);
+    await settle(60);
+    sheet = document.querySelector('[data-ai-usage-sheet]');
+    assert.ok(sheet, '마이페이지 카드 탭 → AI 사용량 상세 시트 열림');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '6 / 50회');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]').textContent.trim(), '남은 44회');
+    assert.match(sheet.textContent, /매일 자정\(한국시간\)에 초기화돼요/);
+    await tap(document.querySelector('[data-ai-usage-close]'));
+    assert.equal(document.querySelector('[data-ai-usage-sheet]'), null);
     await unmount();
 
-    // (E) 사용량 RPC 실패(SQL 미실행 등) → 배지/카드는 숨기되 앱은 정상 동작
+    // (E) 사용량 RPC 실패(SQL 미실행 등) → 띠/카드는 숨기되 앱은 정상 동작, 시트는 불러오지 못함 안내
     reset();
     usageTodayError = {code: 'PGRST202', message: 'Could not find the function'};
     login({used: 6, limit: 50, remaining: 44});
@@ -604,17 +660,26 @@ function testUi() {
     await settle(60);
     assert.equal(document.querySelector('[data-ai-usage-badge]'), null, '사용량 조회 불가 시 배지 숨김');
     assert.ok(document.querySelector('textarea[placeholder="건강 기록 남기기"]'), '채팅 입력창은 정상 표시');
+    await tap(byLabel('AI 사용량 및 설정'));
+    await settle(60);
+    const unSheet = document.querySelector('[data-ai-usage-sheet]');
+    assert.ok(unSheet && /오늘 사용량을 불러오지 못했어요/.test(unSheet.textContent), '사용량 조회 불가 시 시트 안내');
     await unmount();
 
-    // (F) 면제(테스트) 계정 — 배지 '오늘 AI 채팅 6회 · 무제한', 한도 문구·소진 없음, 마이페이지 '6회 사용 · 무제한 (테스트 계정)'
+    // (F) 면제(테스트) 계정 — 평소 띠 숨김, 시트에 'N회 사용 · 무제한 (테스트 계정)', 마이페이지 카드에도 무제한 표시
     reset(); unlimitedToday = true; login({used: 6, limit: 50, remaining: 44});
     await mount();
     await tap(byLabel('기록하기'));
     await settle(60);
-    badge = document.querySelector('[data-ai-usage-badge="chat"]');
-    assert.equal(badge.getAttribute('data-ai-usage-state'), 'unlimited', '면제 계정 배지 상태 unlimited');
-    assert.match(badge.textContent, /오늘 AI 채팅 6회 · 무제한/, '면제 계정은 남은 횟수 대신 사용 횟수·무제한 표시');
-    assert.doesNotMatch(badge.textContent, /한도\(50회\)/, '면제 계정은 50회 한도 문구 숨김');
+    assert.equal(document.querySelector('[data-ai-usage-badge="chat"]'), null, '면제 계정도 평소 상단 띠 숨김');
+    await tap(byLabel('AI 사용량 및 설정'));
+    await settle(60);
+    sheet = document.querySelector('[data-ai-usage-sheet]');
+    assert.ok(sheet, '면제 계정 시트 열림');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '6회 사용 · 무제한 (테스트 계정)', '면제 계정은 사용 횟수·무제한 표시');
+    assert.equal(document.querySelector('[data-ai-usage-row-sub="chat"]'), null, '면제 계정은 남은 횟수 없음');
+    assert.doesNotMatch(sheet.textContent, /한도\(50회\)|50회/, '면제 계정은 50회 한도 문구 숨김');
+    await tap(document.querySelector('[data-ai-usage-close]'));
     const taUn = document.querySelector('textarea[placeholder="건강 기록 남기기"]');
     assert.ok(taUn && taUn.disabled === false, '면제 계정은 입력창 활성');
     chatResponse = jsonRes(200, {intent: 'single', summary: null, items: [], extracted: null, missing: [], question: '어느 병원에 다녀오셨나요?', new_medications: [], usage: {kind: 'chat', used: 7, limit: 50, remaining: null, date: '2026-12-26', unlimited: true}});
@@ -622,7 +687,11 @@ function testUi() {
     await tap(byLabel('전송'));
     await settle(100);
     assert.equal(state.chatCalls.length, 1, '면제 계정 /api/chat 호출');
-    assert.match(document.querySelector('[data-ai-usage-badge="chat"]').textContent, /오늘 AI 채팅 7회 · 무제한/, '응답 usage로 사용 횟수 갱신');
+    usageTodayOverride.chat = {used: 7, limit: 50, remaining: 43};
+    await tap(byLabel('AI 사용량 및 설정'));
+    await settle(60);
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '7회 사용 · 무제한 (테스트 계정)', '응답 usage로 사용 횟수 갱신');
+    await tap(document.querySelector('[data-ai-usage-close]'));
     await unmount();
 
     reset(); unlimitedToday = true; login({used: 6, limit: 50, remaining: 44});
@@ -631,8 +700,14 @@ function testUi() {
     await settle(80);
     const profUn = document.querySelector('[data-ai-usage-profile]');
     assert.equal(profUn.getAttribute('data-ai-usage-unlimited'), 'true');
-    assert.match(document.querySelector('[data-ai-usage-profile-chat]').textContent, /6회 사용 · 무제한 \(테스트 계정\)/, '마이페이지 면제 표시');
-    assert.match(profUn.textContent, /AI 채팅 6회 · 음성 0회 · 건강카드 0회/);
+    assert.match(profUn.textContent, /오늘 AI 사용량/);
+    assert.doesNotMatch(profUn.textContent, /무제한|6회 사용/, '마이페이지 카드도 평소엔 차분하게');
+    await tap(profUn);
+    await settle(60);
+    sheet = document.querySelector('[data-ai-usage-sheet]');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="chat"]').textContent.trim(), '6회 사용 · 무제한 (테스트 계정)', '마이페이지 시트 면제 표시');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="transcribe"]').textContent.trim(), '0회 사용 · 무제한 (테스트 계정)');
+    assert.equal(document.querySelector('[data-ai-usage-row-value="health_card"]').textContent.trim(), '0회 사용 · 무제한 (테스트 계정)');
     await unmount();
 
     // (G) 여성 주기 기록(생리·배란기) 미리보기 — 병원·비용이 없으면 '일상 기록', 병원이 있으면 '다녀온 진료'
@@ -662,7 +737,129 @@ function testUi() {
     assert.match(text(), /여성 건강 · 다녀온 진료/, '병원·진료비가 있으면 다녀온 진료로 표시');
     await unmount();
 
-    console.log('PASS: AI 사용량 UI — 비로그인 채팅 로그인 게이트(+수기 등록), 로그인 남은 횟수 배지(실시간 갱신·5회 이하 강조·0회 한도 안내), 마이페이지 오늘 AI 사용량, 면제 계정 무제한 표시, 여성 주기 미리보기 일상 기록 라벨');
+    // (H) 캘린더/홈 빈 날짜 스타터 → 항상 새 채팅방(fresh)으로 열려 이전 대화가 섞이지 않는다
+    reset(); login({used: 6, limit: 50, remaining: 44});
+    chatResponse = jsonRes(200, {intent: 'single', summary: null, items: [], extracted: null, missing: [], question: '조금 더 알려주세요.', new_medications: [], usage: {kind: 'chat', used: 7, limit: 50, remaining: 43, date: '2026-12-26'}});
+    await mount();
+    await tap(byLabel('기록하기'));
+    await settle(60);
+    const taOld = document.querySelector('textarea[placeholder="건강 기록 남기기"]');
+    await act(async () => {setInput(taOld, '예전 생리 대화 기록');});
+    await tap(byLabel('전송'));
+    await settle(100);
+    assert.equal(state.chatCalls.length, 1);
+    assert.match(text(), /예전 생리 대화 기록/, '이전 대화 세션에 메시지 생성');
+    // 채팅 닫기 → 홈 빈 날짜 카드의 스타터로 새 채팅 시작
+    await tap(byLabel('뒤로가기'));
+    await settle(60);
+    const homeChip = document.querySelector('[data-empty-date-prompt] [data-empty-starter="진료를 다녀왔어요"]');
+    assert.ok(homeChip, '홈 빈 날짜 카드 스타터');
+    await tap(homeChip);
+    await settle(100);
+    assert.equal(state.chatCalls.length, 2, '홈 스타터 → 새 채팅으로 전송');
+    assert.ok(byLabel('뒤로가기'), '채팅 오버레이 열림');
+    const sentMsgs = state.chatCalls[1].body.messages;
+    assert.ok(sentMsgs.length >= 1 && sentMsgs.every(m => m.content !== '예전 생리 대화 기록'), '이전 대화 메시지는 API에 섞이지 않음');
+    assert.deepEqual(sentMsgs.map(m => m.content), ['진료를 다녀왔어요'], '새 채팅방은 스타터 문구만 전송');
+    assert.equal(document.querySelectorAll('[data-chat-message]').length, 2, '새 채팅방 말풍선은 새 대화(사용자+응답)만');
+    assert.doesNotMatch(text(), /예전 생리 대화 기록/, '이전 대화 말풍선이 새 채팅방에 남지 않음');
+
+    // (I) '처음 질문으로' → 4개 스타터가 이전 대화 말풍선 아래(입력창 위)에 렌더링
+    const backBtn = document.querySelector('[data-chat-back-starters]');
+    assert.ok(backBtn, '처음 질문으로 버튼');
+    await tap(backBtn);
+    await settle(40);
+    const bottomBlock = document.querySelector('[data-chat-starters-bottom]');
+    assert.ok(bottomBlock, '처음 질문으로 → 하단 스타터 블록 표시');
+    const bottomChips = [...bottomBlock.querySelectorAll('[data-chat-starter]')];
+    assert.deepEqual(bottomChips.map(b => b.getAttribute('data-chat-starter')), ['진료를 다녀왔어요','예전에 다녀온 진료 추가하기','검사 예약이 있어요','저장된 내 기록 요약해줘'], '하단 스타터 4개');
+    assert.equal(document.querySelectorAll('[data-chat-starter]').length, 4, '스타터 칩은 하단 블록에만(중복 없음)');
+    const msgEls = [...document.querySelectorAll('[data-chat-message]')];
+    assert.equal(msgEls.length, 2, '이전 대화 말풍선 유지');
+    assert.ok(msgEls[msgEls.length - 1].compareDocumentPosition(bottomBlock) & window.Node.DOCUMENT_POSITION_FOLLOWING, '스타터 블록이 대화 메시지 아래에 렌더링');
+    assert.ok(bottomBlock.compareDocumentPosition(document.querySelector('textarea[placeholder="건강 기록 남기기"]')) & window.Node.DOCUMENT_POSITION_FOLLOWING, '스타터 블록이 입력창 위에 위치');
+    assert.ok(!document.querySelector('[data-chat-back-starters]'), '스타터가 보이는 동안 처음 질문으로 버튼 숨김');
+    // 하단 스타터를 누르면 기존처럼 전송 + 강제 표시 해제
+    await tap(bottomChips[2]); // 검사 예약이 있어요
+    await settle(100);
+    assert.equal(state.chatCalls.length, 3, '하단 스타터 탭 → 전송');
+    assert.equal(document.querySelector('[data-chat-starters-bottom]'), null, '전송하면 강제 스타터 블록 사라짐');
+    await unmount();
+
+    // (J) 날짜 미확인 + 연도/연월 입력 — date_note에 저장·목록/상세 표시 (DB 변경 없음)
+    reset();
+    window.localStorage.setItem('storage_mode', 'device');
+    window.localStorage.setItem('healstory.first_run.done', '1');
+    await mount();
+    await tap(byLabel('기록하기'));
+    await tap(document.querySelector('[data-ai-manual-cta]'));
+    setInput(document.querySelector('[data-manual-field="title"] input'), '연도만 아는 검진');
+    await tap(document.querySelector('[data-manual-date-unknown]'));
+    assert.ok(document.querySelector('[data-manual-date-year]'), '날짜 미확인 체크 → 연도 입력');
+    assert.ok(document.querySelector('[data-manual-date-month]'), '날짜 미확인 체크 → 월 선택');
+    setInput(document.querySelector('[data-manual-date-year]'), '2022');
+    setSelect(document.querySelector('[data-manual-date-month]'), '5');
+    await tap(document.querySelector('[data-manual-save]'));
+    await settle(60);
+    let stored = JSON.parse(window.localStorage.getItem('onrecord.entries.v1'));
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].date, '', '연·월만 알면 date는 비워 캘린더에 찍지 않는다');
+    assert.equal(stored[0].dateNote, '2022년 5월', '연·월 → dateNote "2022년 5월"');
+
+    // 홈 '날짜 미확인 1건' → 시트에서 기록된 연·월 확인 + 연도만으로 저장
+    assert.match(text(), /날짜 미확인 1건/);
+    await tap(document.querySelector('[data-undated-home]'));
+    await settle(40);
+    const rowId = stored[0].id;
+    assert.equal(document.querySelector(`[data-undated-date-label="${rowId}"]`).textContent.trim(), '2022년 5월', '목록에 dateNote 표시');
+    assert.equal(document.querySelector(`[data-undated-year="${rowId}"]`).value, '2022', '시트 연도 초기값');
+    assert.equal(document.querySelector(`[data-undated-month="${rowId}"]`).value, '5', '시트 월 초기값');
+    setSelect(document.querySelector(`[data-undated-month="${rowId}"]`), '');
+    await tap(document.querySelector(`[data-undated-save="${rowId}"]`));
+    await settle(60);
+    stored = JSON.parse(window.localStorage.getItem('onrecord.entries.v1'));
+    assert.equal(stored[0].date, '');
+    assert.equal(stored[0].dateNote, '2022년', '연도만 → dateNote "2022년"');
+    assert.equal(document.querySelector(`[data-undated-date-label="${rowId}"]`).textContent.trim(), '2022년', '시트에 "2022년" 표시');
+
+    // 상세 화면 표시 + 상세 수정 화면에서 연·월 변경 → "2023년 3월"
+    await tap(byLabel('연도만 아는 검진 기록 보기'));
+    await settle(60);
+    assert.match(text(), /기록 상세/);
+    assert.match(text(), /2022년/, '상세에 dateNote 표시');
+    await tap(byText('수정하기'));
+    await settle(40);
+    const detailUnknown = document.querySelector('[data-detail-date-unknown]');
+    assert.ok(detailUnknown && detailUnknown.getAttribute('aria-pressed') === 'true', '상세 수정 — 날짜 미확인 체크 상태');
+    assert.equal(document.querySelector('[data-detail-date-year]').value, '2022', '상세 수정 연도 초기값');
+    setInput(document.querySelector('[data-detail-date-year]'), '2023');
+    setSelect(document.querySelector('[data-detail-date-month]'), '3');
+    await tap(byText('저장하기'));
+    await settle(60);
+    stored = JSON.parse(window.localStorage.getItem('onrecord.entries.v1'));
+    assert.equal(stored[0].date, '', '상세 수정 후에도 date는 빈 값');
+    assert.equal(stored[0].dateNote, '2023년 3월', '상세 수정 연·월 저장');
+    assert.match(text(), /2023년 3월/, '상세 화면에 수정된 연·월 표시');
+    await unmount();
+
+    // 연도·월 다 비우면 '날짜 미확인' 유지
+    reset();
+    window.localStorage.setItem('storage_mode', 'device');
+    window.localStorage.setItem('healstory.first_run.done', '1');
+    await mount();
+    await tap(byLabel('기록하기'));
+    await tap(document.querySelector('[data-ai-manual-cta]'));
+    setInput(document.querySelector('[data-manual-field="title"] input'), '날짜 모르는 두통');
+    await tap(document.querySelector('[data-manual-date-unknown]'));
+    await tap(document.querySelector('[data-manual-save]'));
+    await settle(60);
+    stored = JSON.parse(window.localStorage.getItem('onrecord.entries.v1'));
+    assert.equal(stored[0].date, '');
+    assert.equal(stored[0].dateNote, '날짜 미확인', '연도·월 다 비우면 "날짜 미확인"');
+    await unmount();
+
+    console.log('PASS: AI 사용량 UI — 비로그인 채팅 로그인 게이트(+수기 등록·한 줄 placeholder), 평소 숨김 + 헤더 settings→AI 사용량 시트(6/50→7/50 실시간·0회 한도 안내·면제 계정), 마이페이지 차분한 카드→시트, 빈 날짜 스타터 새 채팅방(fresh), 처음 질문으로 하단 스타터, 날짜 미확인 연도/연월(dateNote) 저장·표시, 여성 주기 미리보기 일상 기록 라벨');
+
   })();
 }
 

@@ -48,6 +48,23 @@ function dow(s:string){return ['일','월','화','수','목','금','토'][new Da
 function short(s:string){if(!s)return '날짜 미확인';const[,m,d]=s.split('-').map(Number);return `${m}월 ${d}일`;}
 // 연도·월별 팝업 그룹 라벨 — 날짜가 없으면 '날짜 미확인'으로 묶는다.
 function recordMonthLabel(date:string){const m=/^(\d{4})-(\d{1,2})/.exec(date||'');return m?`${Number(m[1])}년 ${Number(m[2])}월`:'날짜 미확인';}
+// 날짜 미확인 기록에 연도·월만 아는 경우 dateNote('2022년 5월'·'2022년')로 저장한다(가짜 date로 캘린더에 찍지 않음).
+function partialDateNote(year:string,month:string):string{
+  const y=(year||'').replace(/\D/g,'').slice(0,4);
+  const mn=Number((month||'').replace(/\D/g,''));
+  if(/^\d{4}$/.test(y))return mn>=1&&mn<=12?`${y}년 ${mn}월`:`${y}년`;
+  return '날짜 미확인';
+}
+function parsePartialDate(note:string|undefined):{year:string;month:string}{
+  const m=/^(\d{4})년(?:\s*(\d{1,2})월)?$/.exec((note||'').trim());
+  return {year:m?m[1]:'',month:m&&m[2]?String(Number(m[2])):''};
+}
+// 기록 날짜 표시 — 날짜가 있으면 기존 라벨, 없으면 dateNote('2022년 5월' 등)를 그대로, 아니면 '날짜 미확인'.
+function recordDateDisplay(r:{date?:string;endDate?:string;dateNote?:string}):string{
+  if(r.date)return recordDateLabel(r);
+  const note=(r.dateNote||'').trim();
+  return note||'날짜 미확인';
+}
 function storageKB(){try{const v=localStorage.getItem(key)||'';return Math.round(new Blob([v]).size/1024);}catch{return 0;}}
 // "15,000원" · "1만5천원" 같은 문자열도 숫자만 안전하게 뽑아낸다. 숫자가 없으면 빈 값.
 function parseCost(v:string|number|null|undefined):number|null{
@@ -467,6 +484,9 @@ export default function App(){
   // 홈 '날짜 미확인 N건' — 날짜 없이 저장된 기록에 바로 날짜를 넣어 주는 바텀시트
   const [undatedOpen,setUndatedOpen]=useState(false);
   const [undatedDates,setUndatedDates]=useState<Record<string,string>>({});
+  // 날짜는 모르지만 연도('2022')·월('5')만 아는 경우 — dateNote에 저장한다.
+  const [undatedYears,setUndatedYears]=useState<Record<string,string>>({});
+  const [undatedMonths,setUndatedMonths]=useState<Record<string,string>>({});
 
   // Calendar
   const [month,setMonth]=useState(new Date(now.getFullYear(),now.getMonth(),1));
@@ -545,7 +565,7 @@ export default function App(){
   // AI 호출 없는 직접(수동) 기록 입력 모달
   const [manualOpen,setManualOpen]=useState(false);
   const [manualError,setManualError]=useState('');
-  const [manualForm,setManualForm]=useState({title:'',date:'',endDate:'',dateUnknown:false,category:'일상·증상',hospital:'',cost:'',body:'',planned:false});
+  const [manualForm,setManualForm]=useState({title:'',date:'',endDate:'',dateUnknown:false,dateYear:'',dateMonth:'',category:'일상·증상',hospital:'',cost:'',body:'',planned:false});
 
   // 비로그인 안내 배너 (최초 1회 닫기)
   const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
@@ -620,6 +640,8 @@ export default function App(){
   const [chatError,setChatError]=useState('');
   // 오늘 AI 사용량(계정당 일일 상한: 채팅 50 · 음성 50 · 건강카드 15) — 로그인 사용자만 채운다.
   const [aiUsage,setAiUsage]=useState<AiUsageSnapshot|null>(null);
+  // 채팅 헤더 설정 아이콘·마이페이지 '오늘 AI 사용량' 카드에서 여는 사용량 상세 시트
+  const [aiUsageOpen,setAiUsageOpen]=useState(false);
   const [chatErrorDetail,setChatErrorDetail]=useState('');
   // 채팅 화면 안 인라인 AI 동의 카드 — 보내려던 내용을 보관했다가 동의 직후 바로 정리한다.
   const [pendingConsentAction,setPendingConsentAction]=useState<{kind:'send'|'healthcard';text:string;mode?:'record'|'past'}|null>(null);
@@ -1005,6 +1027,10 @@ export default function App(){
     if(!isCloud){setAiUsage(null);return;}
     if(chatOpen||screen==='profile')void refreshAiUsage();
   },[isCloud,session?.user?.id,chatOpen,screen,refreshAiUsage]);
+  const openAiUsage=useCallback(()=>{
+    if(isCloud)void refreshAiUsage();
+    setAiUsageOpen(true);
+  },[isCloud,refreshAiUsage]);
 
   // Load — 로그인 세션이 잡히고 기기 모드가 해제되면(isCloud 로 바뀌면) 서버 기록을 다시 불러온다.
   // 예전 AI 6종 카테고리로 저장된 기록도 앱 카테고리 4종(또는 사용자 추가 카테고리)으로 맞춰 읽는다.
@@ -1119,7 +1145,7 @@ export default function App(){
 
   // Chat scroll
   // 채팅 단계·메시지 수·로딩/진행 문구·미리보기 초안이 바뀔 때마다 맨 아래로 부드럽게 자동 스크롤한다.
-  useEffect(()=>{chatEndRef.current?.scrollIntoView?.({behavior:'smooth',block:'end'});},[chatStep,chatMessages.length,chatBusy,chatProgress,draft,batchDrafts.length]);
+  useEffect(()=>{chatEndRef.current?.scrollIntoView?.({behavior:'smooth',block:'end'});},[chatStep,chatMessages.length,chatBusy,chatProgress,draft,batchDrafts.length,chatStartersForced]);
 
   // Snackbar
   useEffect(()=>{if(!snackbar)return;const t=setTimeout(()=>setSnackbar(''),4000);return()=>clearTimeout(t);},[snackbar]);
@@ -1289,6 +1315,8 @@ export default function App(){
       date:homeDate||today,
       endDate:'',
       dateUnknown:false,
+      dateYear:'',
+      dateMonth:'',
       category:catList.find(c=>c.name==='일상·증상')?.name||catList[0]?.name||'일상·증상',
       hospital:'',cost:'',body:'',planned:false,
     });
@@ -1305,7 +1333,7 @@ export default function App(){
       title,
       date,
       endDate:date?(normalizeEndDate(date,manualForm.endDate)||''):'',
-      dateNote:manualForm.dateUnknown?'날짜 미확인':'',
+      dateNote:manualForm.dateUnknown?partialDateNote(manualForm.dateYear,manualForm.dateMonth):'',
       category,
       hospital:manualForm.hospital.trim(),
       body:manualForm.body.trim(),
@@ -1484,7 +1512,8 @@ export default function App(){
   },[examContext,today,catList]);
 
   // Send message → Gemini
-  const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past',consentGranted=false)=>{
+  // fresh=true: 새 채팅방으로 시작한다(이전 대화 메시지는 보내지 않는다 — 빈 날짜 스타터에서 사용).
+  const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past',consentGranted=false,fresh=false)=>{
     const effectiveMode:('record'|'past')=modeOverride||(chatMode==='past'?'past':'record');
     // 비로그인: AI 채팅은 로그인 후에만 쓸 수 있다(수기 등록은 그대로 가능).
     if(!isCloud){
@@ -1509,7 +1538,7 @@ export default function App(){
       return;
     }
     const userMsg:ChatMessage={role:'user',content};
-    const nextMessages=[...chatMessages,userMsg];
+    const nextMessages=[...(fresh?[]:chatMessages),userMsg];
     setChatMessages(nextMessages);
     setChatStep('greeting');
     setChatStartersForced(false);
@@ -1903,6 +1932,7 @@ export default function App(){
     }
     if(manualOpen) backLayers.push({key:'manual',close:()=>closeManual()});
     if(chatOpen) backLayers.push({key:'chat',close:()=>closeChat()});
+    if(aiUsageOpen) backLayers.push({key:'aiUsage',close:()=>setAiUsageOpen(false)});
     if(micNoticeOpen) backLayers.push({key:'micNotice',close:()=>setMicNoticeOpen(false)});
     if(detail) backLayers.push({key:`detail:${detail.id}`,close:()=>setDetail(null)});
     if(detail&&detailEditing) backLayers.push({key:`detailEdit:${detail.id}`,close:()=>setDetailEditing(false)});
@@ -2005,14 +2035,15 @@ export default function App(){
   // ── 빈 날짜 안내 카드(홈·캘린더 공통) ──────────────────────
   // 날짜를 골랐을 때 기록이 없으면 채팅을 강제로 열지 않고, 그 자리에서 스타터로 바로 시작한다.
   const startStarterFromDate=(date:string,chip:string)=>{
-    openChat(date);
+    // 항상 새 채팅방으로 시작한다 — 예전 생리·진료 대화 세션이 섞이지 않게 이전 세션은 정리하고 새로 연다.
+    openChat(date,{fresh:true});
     setChatError('');setChatErrorDetail('');
     if(chip===PAST_STARTER){
       setChatMode('past');
-      void handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
+      void handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past',false,true);
     }else{
       setChatMode('record');
-      void handleSend(chip,'record');
+      void handleSend(chip,'record',false,true);
     }
   };
   const EmptyDatePrompt=({date}:{date:string})=>(
@@ -2153,7 +2184,11 @@ export default function App(){
         {/* 날짜 미확인 기록 — 날짜 없이 저장된 기록이 있으면 홈에서 바로 알려 주고 날짜를 넣게 한다 */}
         {undatedRecords.length>0&&(
           <div style={{paddingLeft:16,paddingRight:16,paddingTop:8}}>
-            <button type="button" data-undated-home="" onClick={()=>{setUndatedDates({});setUndatedOpen(true);}}
+            <button type="button" data-undated-home="" onClick={()=>{
+                const ys:Record<string,string>={};const ms:Record<string,string>={};
+                records.filter(r=>!r.date).forEach(r=>{const pd=parsePartialDate(r.dateNote);if(pd.year){ys[r.id]=pd.year;ms[r.id]=pd.month;}});
+                setUndatedDates({});setUndatedYears(ys);setUndatedMonths(ms);setUndatedOpen(true);
+              }}
               style={{width:'100%',display:'flex',alignItems:'center',gap:10,minHeight:48,padding:'10px 14px',
                 borderRadius:'var(--radius-md)',border:'1px solid var(--color-outline-variant)',
                 backgroundColor:'var(--color-elevated-surface)',cursor:'pointer',fontFamily:'inherit',textAlign:'left',
@@ -2421,7 +2456,7 @@ export default function App(){
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    {r.date?recordDateLabel(r):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
+                    {recordDateDisplay(r)==='날짜 미확인'?'날짜 미확인 (눌러서 날짜 입력)':recordDateDisplay(r)}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                 </div>
@@ -2534,7 +2569,7 @@ export default function App(){
                   cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catKnown?catColor(r.category):'var(--color-on-surface-variant)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    {r.date?recordDateLabel(r):'날짜 미확인'}{catKnown?` · ${r.category}`:' · 미분류'}{r.hospital?` · ${r.hospital}`:''}
+                    {recordDateDisplay(r)}{catKnown?` · ${r.category}`:' · 미분류'}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                 </div>
@@ -2849,7 +2884,7 @@ export default function App(){
                       <div style={{flex:1,minWidth:0}}>
                         <div style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                         <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-                          {r.date?recordShortLabel(r):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:''}{r.planned?' · 예정':''}
+                          {r.date?recordShortLabel(r):recordDateDisplay(r)}{r.hospital?` · ${r.hospital}`:''}{r.planned?' · 예정':''}
                         </div>
                       </div>
                       {sym('chevron_right',20,'var(--color-outline-variant)')}
@@ -3235,30 +3270,19 @@ export default function App(){
             </div>
           </div>
 
-          {/* 오늘 AI 사용량 — 계정당 일일 상한(채팅 50 · 음성 50 · 건강카드 15), 매일 0시(KST) 초기화.
-              테스트/관리자 면제 계정(unlimited)은 사용 횟수만 보여 주고 무제한으로 표시한다. */}
-          {session&&aiUsage&&(()=>{
-            const unlimited=aiUsage.unlimited;
-            const chatRemaining=aiUsage.chat.remaining??0;
-            const chatLow=!unlimited&&chatRemaining<=AI_USAGE_LOW_THRESHOLD;
-            const chatOut=!unlimited&&chatRemaining<=0;
-            return(
-              <div data-ai-usage-profile="" data-ai-usage-unlimited={unlimited?'true':undefined} style={{backgroundColor:'#f3eff8',borderRadius:16,padding:'14px 18px',display:'flex',flexDirection:'column',gap:4,marginTop:-12,marginBottom:24}}>
-                <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
-                  <span style={{fontSize:16,fontWeight:700,color:'#25232a'}}>오늘 AI 사용량</span>
-                  <span data-ai-usage-profile-chat="" style={{fontSize:15,fontWeight:700,color:chatOut?'var(--color-error)':chatLow?'#B4531F':'#5b3a86'}}>
-                    {unlimited?`${aiUsage.chat.used}회 사용 · 무제한 (테스트 계정)`:`${aiUsage.chat.used} / ${aiUsage.chat.limit}회`}
-                  </span>
-                </div>
-                <div style={{fontSize:13,lineHeight:'19px',color:'#635f67'}}>
-                  {unlimited
-                    ?`AI 채팅 ${aiUsage.chat.used}회 · 음성 ${aiUsage.transcribe.used}회 · 건강카드 ${aiUsage.health_card.used}회`
-                    :<>{chatOut?`오늘 AI 채팅 한도를 다 썼어요 · 남은 ${chatRemaining}회`:`AI 채팅 남은 ${chatRemaining}회`}{' · '}음성 {aiUsage.transcribe.used} / {aiUsage.transcribe.limit}회{' · '}건강카드 {aiUsage.health_card.used} / {aiUsage.health_card.limit}회</>}
-                </div>
-                <div style={{fontSize:13,lineHeight:'19px',color:'#635f67'}}>{unlimited?'매일 자정에 초기화돼요 · 한도 없이 사용할 수 있어요':'매일 자정에 초기화돼요'}</div>
-              </div>
-            );
-          })()}
+          {/* 오늘 AI 사용량 — 평소엔 숫자 압박 없이 조용히 두고, 누르면 상세 시트(AiUsageSheet)로 연다.
+              계정당 일일 상한(채팅 50 · 음성 50 · 건강카드 15), 매일 0시(KST) 초기화. */}
+          {session&&aiUsage&&(
+            <button type="button" data-ai-usage-profile="" data-ai-usage-unlimited={aiUsage.unlimited?'true':undefined}
+              onClick={openAiUsage} aria-label="오늘 AI 사용량 자세히 보기"
+              style={{width:'100%',boxSizing:'border-box',backgroundColor:'#f3eff8',borderRadius:16,padding:'14px 18px',display:'flex',alignItems:'center',gap:10,marginTop:-12,marginBottom:24,border:'none',cursor:'pointer',fontFamily:'inherit',textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
+              <span style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:2}}>
+                <span style={{fontSize:16,fontWeight:700,color:'#25232a'}}>오늘 AI 사용량</span>
+                <span style={{fontSize:13,lineHeight:'19px',color:'#635f67'}}>탭해서 확인</span>
+              </span>
+              {sym('chevron_right',22,'#7a6a9a')}
+            </button>
+          )}
 
           {/* 기록 관리 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
@@ -3759,21 +3783,35 @@ export default function App(){
   };
 
   // ── 날짜 미확인 기록 날짜 지정 바텀시트 ───────────────────────
+  // 날짜(YYYY-MM-DD)를 알면 date에 저장하고, 연도·월만 알면 date는 비운 채 dateNote('2022년 5월'·'2022년')에 적는다.
+  const undatedRowHasFullDate=(id:string)=>/^\d{4}-\d{2}-\d{2}$/.test((undatedDates[id]||'').trim());
+  const undatedRowHasYear=(id:string)=>/^\d{4}$/.test((undatedYears[id]||'').replace(/\D/g,'').slice(0,4));
+  const undatedRowCanSave=(id:string)=>undatedRowHasFullDate(id)||undatedRowHasYear(id);
   const saveUndatedDate=(r:RecordItem)=>{
     const date=(undatedDates[r.id]||'').trim();
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){setSnackbar('날짜를 선택해 주세요.');return;}
-    const next={...r,date,dateNote:''};
+    const year=(undatedYears[r.id]||'').replace(/\D/g,'').slice(0,4);
+    const month=undatedMonths[r.id]||'';
+    const hasFull=/^\d{4}-\d{2}-\d{2}$/.test(date);
+    const hasPartial=!hasFull&&/^\d{4}$/.test(year);
+    if(!hasFull&&!hasPartial){setSnackbar('날짜를 선택해 주세요.');return;}
+    const next:RecordItem=hasFull?{...r,date,dateNote:''}:{...r,date:'',dateNote:partialDateNote(year,month)};
     if(!saveRecord(next))return;
-    setSnackbar('날짜를 저장했어요.');
-    setHomeDate(date);
-    setCalDate(date);
-    const[y,m,d]=date.split('-').map(Number);
-    setMonth(new Date(y,m-1,1));
-    const targetSun=new Date(y,m-1,d);targetSun.setDate(targetSun.getDate()-targetSun.getDay());
-    const curSun=new Date(today+'T12:00:00');curSun.setDate(curSun.getDate()-curSun.getDay());
-    setWeekOffset(Math.round((targetSun.getTime()-curSun.getTime())/(7*86400000)));
+    setSnackbar(hasFull?'날짜를 저장했어요.':'연도·월을 저장했어요.');
+    if(hasFull){
+      setHomeDate(date);
+      setCalDate(date);
+      const[y,m,d]=date.split('-').map(Number);
+      setMonth(new Date(y,m-1,1));
+      const targetSun=new Date(y,m-1,d);targetSun.setDate(targetSun.getDate()-targetSun.getDay());
+      const curSun=new Date(today+'T12:00:00');curSun.setDate(curSun.getDate()-curSun.getDay());
+      setWeekOffset(Math.round((targetSun.getTime()-curSun.getTime())/(7*86400000)));
+    }
     setUndatedDates(prev=>{const n={...prev};delete n[r.id];return n;});
-    if(records.filter(x=>!x.date&&x.id!==r.id).length===0)setUndatedOpen(false);
+    if(hasFull){
+      setUndatedYears(prev=>{const n={...prev};delete n[r.id];return n;});
+      setUndatedMonths(prev=>{const n={...prev};delete n[r.id];return n;});
+    }
+    if(hasFull&&records.filter(x=>!x.date&&x.id!==r.id).length===0)setUndatedOpen(false);
   };
   const UndatedSheet=()=>{
     const list=records.filter(r=>!r.date);
@@ -3808,7 +3846,7 @@ export default function App(){
                 <button type="button" onClick={()=>{setUndatedOpen(false);setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
                   aria-label={`${r.title} 기록 보기`}
                   style={{display:'flex',flexDirection:'column',gap:2,textAlign:'left',border:'none',background:'none',padding:0,cursor:'pointer',fontFamily:'inherit'}}>
-                  <span style={{fontSize:13,lineHeight:'18px',fontWeight:500,color:catColor(r.category)}}>{r.category}</span>
+                  <span style={{fontSize:13,lineHeight:'18px',fontWeight:500,color:catColor(r.category)}}>{r.category} · <span data-undated-date-label={r.id}>{recordDateDisplay(r)}</span></span>
                   <span style={{fontSize:16,lineHeight:'24px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</span>
                   {r.body&&<span style={{fontSize:13,lineHeight:'18px',color:'var(--color-on-surface-variant)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.body}</span>}
                 </button>
@@ -3816,14 +3854,96 @@ export default function App(){
                   <input type="date" data-undated-date={r.id} aria-label={`${r.title} 날짜`}
                     value={undatedDates[r.id]||''} onChange={e=>setUndatedDates(prev=>({...prev,[r.id]:e.target.value}))}
                     style={{flex:1,minWidth:0,height:44,boxSizing:'border-box' as const,borderRadius:10,border:'1px solid var(--color-outline)',backgroundColor:'var(--color-elevated-surface)',padding:'0 12px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}/>
-                  <button type="button" data-undated-save={r.id} disabled={!undatedDates[r.id]} onClick={()=>saveUndatedDate(r)}
-                    style={{height:44,padding:'0 16px',borderRadius:10,border:'none',backgroundColor:undatedDates[r.id]?'var(--color-primary)':'var(--color-surface-container)',color:undatedDates[r.id]?'#fff':'var(--color-on-surface-muted)',fontSize:14,fontWeight:600,cursor:undatedDates[r.id]?'pointer':'not-allowed',fontFamily:'inherit',flexShrink:0}}>
+                  <button type="button" data-undated-save={r.id} disabled={!undatedRowCanSave(r.id)} onClick={()=>saveUndatedDate(r)}
+                    style={{height:44,padding:'0 16px',borderRadius:10,border:'none',backgroundColor:undatedRowCanSave(r.id)?'var(--color-primary)':'var(--color-surface-container)',color:undatedRowCanSave(r.id)?'#fff':'var(--color-on-surface-muted)',fontSize:14,fontWeight:600,cursor:undatedRowCanSave(r.id)?'pointer':'not-allowed',fontFamily:'inherit',flexShrink:0}}>
                     저장
                   </button>
                 </div>
+                {/* 날짜는 모르지만 연도·월만 아는 경우 — dateNote('2022년 5월'·'2022년')로 저장 */}
+                <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                  <input type="text" inputMode="numeric" maxLength={4} data-undated-year={r.id} aria-label={`${r.title} 연도 (선택)`} placeholder="연도 (예: 2022)"
+                    value={undatedYears[r.id]||''} onChange={e=>setUndatedYears(prev=>({...prev,[r.id]:e.target.value.replace(/\D/g,'').slice(0,4)}))}
+                    style={{flex:1,minWidth:0,height:44,boxSizing:'border-box' as const,borderRadius:10,border:'1px solid var(--color-outline)',backgroundColor:'var(--color-elevated-surface)',padding:'0 12px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}/>
+                  <select data-undated-month={r.id} aria-label={`${r.title} 월 (선택)`} value={undatedMonths[r.id]||''}
+                    onChange={e=>setUndatedMonths(prev=>({...prev,[r.id]:e.target.value}))}
+                    style={{width:120,height:44,boxSizing:'border-box' as const,borderRadius:10,border:'1px solid var(--color-outline)',backgroundColor:'var(--color-elevated-surface)',padding:'0 10px',fontSize:15,fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}>
+                    <option value="">월 (선택)</option>
+                    {Array.from({length:12},(_,i)=>String(i+1)).map(m=><option key={m} value={m}>{m}월</option>)}
+                  </select>
+                </div>
+                <span style={{fontSize:12,lineHeight:'17px',color:'var(--color-on-surface-muted)'}}>연도·월만 알아도 저장돼요. 모르면 비워 두면 돼요.</span>
               </div>
             ))}
           </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ── 오늘 AI 사용량 상세 시트 — 채팅 헤더 설정 아이콘·마이페이지 카드에서 연다 ──
+  const AiUsageSheet=()=>{
+    const rows:Array<[string,string,{used:number;limit:number;remaining:number|null}]>=aiUsage?[
+      ['chat','AI 채팅',aiUsage.chat],
+      ['transcribe','음성 입력',aiUsage.transcribe],
+      ['health_card','건강카드 AI 정리',aiUsage.health_card],
+    ]:[];
+    return(
+      <div data-ai-usage-sheet-root="" onClick={()=>setAiUsageOpen(false)}
+        style={{position:'fixed',inset:0,zIndex:70,display:'flex',justifyContent:'center',alignItems:'flex-end',backgroundColor:'rgba(0,0,0,0.36)'}}>
+        <div data-ai-usage-sheet="" role="dialog" aria-modal="true" aria-label="오늘 AI 사용량" onClick={e=>e.stopPropagation()}
+          style={{position:'relative',width:'100%',maxWidth:'var(--app-max-w)',boxSizing:'border-box',backgroundColor:'var(--color-elevated-surface)',
+            borderRadius:'24px 24px 0 0',padding:'12px 20px calc(24px + env(safe-area-inset-bottom))',
+            display:'flex',flexDirection:'column',gap:14,boxShadow:'0 -8px 24px rgba(0,0,0,0.16)'}}>
+          <div style={{display:'flex',justifyContent:'center',flexShrink:0}}>
+            <div style={{width:36,height:4,borderRadius:2,backgroundColor:'var(--color-outline-variant)'}}/>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
+            {sym('bolt',22,'#5b3a86')}
+            <span style={{flex:1,fontSize:19,lineHeight:'27px',fontWeight:700,color:'var(--color-on-surface)'}}>오늘 AI 사용량</span>
+            <button type="button" data-ai-usage-close="" aria-label="AI 사용량 닫기" onClick={()=>setAiUsageOpen(false)}
+              style={{width:44,height:44,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',borderRadius:'50%',flexShrink:0,WebkitTapHighlightColor:'transparent'}}>
+              {sym('close',22,'var(--color-on-surface-variant)')}
+            </button>
+          </div>
+          {aiUsage?(
+            <>
+              <div data-ai-usage-sheet-list="" style={{display:'flex',flexDirection:'column',borderRadius:16,backgroundColor:'var(--color-surface-container)',padding:'2px 14px'}}>
+                {rows.map(([kind,label,c],i)=>{
+                  const remaining=c.remaining??0;
+                  const out=!aiUsage.unlimited&&remaining<=0;
+                  const low=!aiUsage.unlimited&&remaining>0&&remaining<=AI_USAGE_LOW_THRESHOLD;
+                  return(
+                    <div key={kind} data-ai-usage-row={kind}
+                      style={{display:'flex',alignItems:'center',gap:10,padding:'12px 0',borderBottom:i===rows.length-1?'none':'1px solid var(--color-outline-variant)'}}>
+                      <div style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:2}}>
+                        <span style={{fontSize:15,lineHeight:'22px',fontWeight:600,color:'var(--color-on-surface)'}}>{label}</span>
+                        {!aiUsage.unlimited&&(
+                          <span data-ai-usage-row-sub={kind} style={{fontSize:13,lineHeight:'18px',color:out?'var(--color-error)':low?'#B4531F':'var(--color-on-surface-variant)'}}>
+                            {out?'오늘 한도를 다 썼어요 · 내일 0시 초기화':`남은 ${remaining}회`}
+                          </span>
+                        )}
+                      </div>
+                      <span data-ai-usage-row-value={kind}
+                        style={{fontSize:aiUsage.unlimited?13:15,lineHeight:'21px',fontWeight:700,flexShrink:1,textAlign:'right',color:aiUsage.unlimited?'#5b3a86':out?'var(--color-error)':low?'#B4531F':'var(--color-on-surface)'}}>
+                        {aiUsage.unlimited?`${c.used}회 사용 · 무제한 (테스트 계정)`: `${c.used} / ${c.limit}회`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{display:'flex',alignItems:'center',gap:6,fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)',flexShrink:0}}>
+                {sym('schedule',16,'var(--color-on-surface-variant)')}
+                <span>매일 자정(한국시간)에 초기화돼요</span>
+              </div>
+              {aiUsage.unlimited&&(
+                <div style={{fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>테스트 계정은 한도 없이 사용할 수 있어요.</div>
+              )}
+            </>
+          ):(
+            <div data-ai-usage-unavailable="" style={{padding:'14px 0 4px',fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)'}}>
+              오늘 사용량을 불러오지 못했어요. 잠시 후 다시 열어 주세요.
+            </div>
+          )}
         </div>
       </div>
     );
@@ -3837,10 +3957,28 @@ export default function App(){
     const hasActiveConversation=chatMessages.some(m=>!m.saved);
     const lastMsgSaved=chatMessages.length>0&&!!chatMessages[chatMessages.length-1].saved;
     const showChatWelcome=!hasActiveConversation||lastMsgSaved;
-    // '처음 질문으로'를 눌렀을 때는 대화를 지우지 않고 스타터 칩을 다시 보여 준다.
-    const showWelcomeBlock=chatStep==='greeting'&&(showChatWelcome||chatStartersForced);
-    const startersShown=showWelcomeBlock&&!examContext&&chatMode==='record';
+    // '처음 질문으로'를 눌렀을 때는 대화를 지우지 않고 스타터 칩을 대화 목록 아래(입력창 위)에 다시 보여 준다.
+    const canBottomStarters=chatStartersForced&&chatMode==='record'&&!examContext;
+    const showWelcomeBlock=chatStep==='greeting'&&showChatWelcome&&!canBottomStarters;
+    const showBottomStarters=chatStep==='greeting'&&canBottomStarters;
+    const startersShown=(showWelcomeBlock&&!examContext&&chatMode==='record')||showBottomStarters;
     const showBackToStarters=chatMode!=='healthcard'&&!startersShown&&!chatBusy;
+    const StarterChips=()=>STARTERS.map(chip=>(
+      <button key={chip} data-chat-starter={chip} onClick={()=>{
+        if(chip===PAST_STARTER){
+          setChatMode('past');
+          handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
+        } else {
+          handleSend(chip);
+        }
+      }}
+        style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
+          backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
+          borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
+          fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
+        {chip}
+      </button>
+    ));
     const backToStarters=()=>{
       // 기존 대화 메시지는 그대로 두고, 미리보기 초안·오류만 정리해 스타터 칩으로 되돌린다.
       setChatStep('greeting');
@@ -3853,40 +3991,18 @@ export default function App(){
     // 비로그인 게이트 — AI 채팅·음성·건강카드 AI 정리는 로그인 후에만. 수기 등록(직접 입력)은 그대로 허용.
     const guestLocked=!session;
     const chatUnlimited=!!aiUsage&&aiUsage.unlimited===true;
-    const chatUsed=aiUsage?aiUsage.chat.used:0;
     const chatLimit=aiUsage?aiUsage.chat.limit:AI_USAGE_LIMITS.chat;
     const chatRemainingRaw=aiUsage?aiUsage.chat.remaining:null;
-    const chatRemaining=chatRemainingRaw===null?chatLimit:chatRemainingRaw;
     const chatExhausted=!!aiUsage&&!chatUnlimited&&(chatRemainingRaw??0)<=0;
-    const chatUsageLow=!!aiUsage&&!chatUnlimited&&chatRemaining>0&&chatRemaining<=AI_USAGE_LOW_THRESHOLD;
     const composerDisabled=guestLocked||chatExhausted;
     const composerPlaceholder=guestLocked
-      ?'로그인 후 AI 채팅을 사용할 수 있어요'
+      ?'로그인 후 이용 가능해요'
       :chatExhausted?`오늘 AI 채팅 한도(${chatLimit}회)를 다 썼어요`
       :'건강 기록 남기기';
-    const usageTone={bg:chatUsageLow||chatExhausted?'var(--color-accent-container)':'var(--color-primary-soft)',fg:chatUsageLow||chatExhausted?'var(--color-on-accent-container)':'var(--color-primary)',border:chatUsageLow||chatExhausted?'var(--color-accent)':undefined};
     return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
-      <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
-
-      {/* 로그인 사용자: 오늘 남은 AI 채팅 횟수 (5회 이하 주황 강조 · 0회면 한도 안내 + 직접 입력 유도) */}
-      {!guestLocked&&aiUsage&&(
-        <div data-ai-usage-badge="chat" data-ai-usage-state={chatExhausted?'exhausted':chatUsageLow?'low':chatUnlimited?'unlimited':'normal'}
-          style={{display:'flex',alignItems:'center',gap:8,padding:'8px 16px',flexShrink:0,backgroundColor:usageTone.bg,borderBottom:'1px solid var(--color-outline-variant)',borderLeft:usageTone.border?`3px solid ${usageTone.border}`:'3px solid transparent'}}>
-          <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:1,minWidth:0,fontSize:13,lineHeight:'18px',fontWeight:600,color:usageTone.fg}}>
-            {sym(chatExhausted?'error':'bolt',16,usageTone.fg)}
-            <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-              {chatUnlimited?`오늘 AI 채팅 ${chatUsed}회 · 무제한`:chatExhausted?`오늘 AI 채팅 한도(${chatLimit}회)를 다 썼어요 · 내일 0시 초기화`:`오늘 남은 AI 채팅 ${chatRemaining}/${chatLimit}회`}
-            </span>
-          </span>
-          {chatExhausted&&(
-            <button type="button" data-ai-usage-manual="" onClick={openManual}
-              style={{flexShrink:0,minHeight:32,padding:'0 10px',borderRadius:9999,border:'1px solid var(--color-accent)',backgroundColor:'var(--color-surface)',color:'var(--color-on-accent-container)',fontSize:12,lineHeight:'16px',fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>
-              직접 입력하기
-            </button>
-          )}
-        </div>
-      )}
+      {/* 로그인 상태에서만 우측 상단 settings 아이콘 → AI 사용량 상세 시트(AiUsageSheet) */}
+      <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction={!session} actionIcon="settings" actionLabel="AI 사용량 및 설정" onAction={openAiUsage}/>
 
       {/* 비로그인: AI 채팅 로그인 게이트 (수기 등록은 아래 버튼으로 계속 가능) */}
       {guestLocked?(
@@ -3948,22 +4064,7 @@ export default function App(){
               </div>
             </div>
             {/* Starter chips — record 모드만 */}
-            {chatMode==='record'&&STARTERS.map(chip=>(
-              <button key={chip} data-chat-starter={chip} onClick={()=>{
-                if(chip===PAST_STARTER){
-                  setChatMode('past');
-                  handleSend('예전에 다녀온 진료를 추가로 기록하고 싶어요. 질문해줘.','past');
-                } else {
-                  handleSend(chip);
-                }
-              }}
-                style={{height:48,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 16px',
-                  backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',
-                  borderRadius:12,fontSize:16,fontWeight:500,color:'var(--color-primary)',cursor:'pointer',
-                  fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
-                {chip}
-              </button>
-            ))}
+            {chatMode==='record'&&StarterChips()}
           </>}
 
           {/* 대화 메시지 목록 — AI 말풍선은 마크다운 기호를 서식(소제목·볼드·불릿)으로 안전 렌더링 */}
@@ -4066,7 +4167,7 @@ export default function App(){
             title={draft.title||'건강 기록'}
             status={draft.category+' · '+recordStatusLabel(draft)}
             fields={[
-              {label:'날짜',value:draft.date?recordDateLabel(draft):'날짜 미확인'},
+              {label:'날짜',value:recordDateDisplay(draft)},
               {label:'병원',value:draft.hospital||'미등록'},
               ...(costLabel(draft.cost)?[{label:'비용',value:costLabel(draft.cost)}]:[]),
             ]}
@@ -4180,7 +4281,7 @@ export default function App(){
                 <div key={it.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'10px 12px',borderRadius:12,backgroundColor:'var(--color-surface-container)'}}>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:13,fontWeight:500,color:catColor(it.category)}}>
-                      {it.date?recordDateLabel(it):'날짜 미확인'} · {it.category}
+                      {recordDateDisplay(it)} · {it.category}
                     </div>
                     <div style={{fontSize:15,fontWeight:600,color:'var(--color-on-surface)'}}>{it.title}</div>
                     {(it.hospital||it.cost)&&(
@@ -4244,6 +4345,13 @@ export default function App(){
             </div>
           )}
           </>
+        )}
+
+        {/* '처음 질문으로' — 이전 대화 말풍선 아래(입력창 위 스크롤 영역 맨 끝)에 4개 스타터 칩을 바로 보여 준다 */}
+        {showBottomStarters&&(
+          <div data-chat-starters-bottom="" style={{display:'flex',flexDirection:'column',gap:8}}>
+            {StarterChips()}
+          </div>
         )}
 
         <div ref={chatEndRef}/>
@@ -4321,6 +4429,20 @@ export default function App(){
       <div style={{padding:'0 16px 6px',flexShrink:0}}>
         <MedicalDisclaimerNote kind="chat" style={{textAlign:'left'}}/>
       </div>
+      {/* 평소엔 숨기고, 오늘 AI 채팅 한도를 정말 다 썼을 때만 입력창 근처에 부드럽게 안내 + 수기 입력 유도 */}
+      {chatExhausted&&(
+        <div data-ai-usage-badge="chat" data-ai-usage-state="exhausted"
+          style={{margin:'0 16px 8px',padding:'10px 12px 10px 14px',borderRadius:14,backgroundColor:'var(--color-accent-container)',border:'1px solid var(--color-accent)',display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
+          <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:1,minWidth:0,fontSize:13,lineHeight:'18px',fontWeight:600,color:'var(--color-on-accent-container)'}}>
+            {sym('error',16,'var(--color-on-accent-container)')}
+            <span style={{minWidth:0}}>오늘 AI 채팅 한도({chatLimit}회)를 다 썼어요 · 내일 0시 초기화</span>
+          </span>
+          <button type="button" data-ai-usage-manual="" onClick={openManual}
+            style={{flexShrink:0,minHeight:32,padding:'0 10px',borderRadius:9999,border:'1px solid var(--color-accent)',backgroundColor:'var(--color-surface)',color:'var(--color-on-accent-container)',fontSize:12,lineHeight:'16px',fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>
+            직접 입력하기
+          </button>
+        </div>
+      )}
       </>)}
       </>
       )}
@@ -4401,6 +4523,9 @@ export default function App(){
   const DetailOverlay=()=>{
     if(!detail)return null;
     const isEditing=detailEditing&&detailEdit;
+    // 날짜 미확인·연도/연월만 아는 기록 수정용 — dateNote('2022년 5월'·'2022년')에서 연도·월을 읽는다.
+    const detailParsed=detailEdit?parsePartialDate(detailEdit.dateNote):{year:'',month:''};
+    const detailUndated=!!detailEdit&&!detailEdit.date;
 
     return(
       <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-background)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
@@ -4451,9 +4576,40 @@ export default function App(){
               <>
                 <RecordEditField label="제목" value={detailEdit.title} onChange={v=>setDetailEdit({...detailEdit,title:v})}/>
                 <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
-                  <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v,endDate:normalizeEndDate(v,detailEdit.endDate)||''})} type="date" style={{flex:1,minWidth:0}}/>
+                  <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v,endDate:normalizeEndDate(v,detailEdit.endDate)||'',dateNote:v?(/^(날짜 미확인|\d{4}년)/.test(detailEdit.dateNote||'')?'':detailEdit.dateNote):(detailEdit.dateNote||'날짜 미확인')})} type="date" style={{flex:1,minWidth:0}}/>
                   <RecordEditField data-detail-end-date="" label="종료일 (선택)" value={detailEdit.endDate||''} onChange={v=>setDetailEdit({...detailEdit,endDate:normalizeEndDate(detailEdit.date,v)||''})} type="date" min={detailEdit.date||undefined} style={{flex:1,minWidth:0}}/>
                 </div>
+                <button type="button" data-detail-date-unknown="" aria-pressed={detailUndated}
+                  onClick={()=>setDetailEdit(e=>e?(e.date?{...e,date:'',endDate:'',dateNote:'날짜 미확인'}:{...e,date:today,dateNote:''}):e)}
+                  style={{display:'inline-flex',alignItems:'center',gap:8,minHeight:40,padding:'0 4px',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',fontSize:14,color:detailUndated?'var(--color-primary)':'var(--color-on-surface-variant)',alignSelf:'flex-start'}}>
+                  <span style={{width:20,height:20,borderRadius:4,border:`2px solid ${detailUndated?'var(--color-primary)':'var(--color-outline)'}`,backgroundColor:detailUndated?'var(--color-primary)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                    {detailUndated&&sym('check',14,'white')}
+                  </span>
+                  날짜 미확인 (날짜를 모르면 체크)
+                </button>
+                {detailUndated&&(
+                  <div data-detail-partial-date="" style={{display:'flex',flexDirection:'column',gap:8}}>
+                    <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
+                      <div style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:6}}>
+                        <label style={{fontSize:15,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>연도 (선택)</label>
+                        <input type="text" inputMode="numeric" maxLength={4} data-detail-date-year="" aria-label="연도 (선택)" placeholder="예: 2022"
+                          value={detailParsed.year}
+                          onChange={e=>{const y=e.target.value.replace(/\D/g,'').slice(0,4);setDetailEdit({...detailEdit,date:'',endDate:'',dateNote:partialDateNote(y,detailParsed.month)});}}
+                          style={{width:'100%',boxSizing:'border-box' as const,height:52,borderRadius:'var(--radius-md)',border:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-elevated-surface)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}/>
+                      </div>
+                      <div style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:6}}>
+                        <label style={{fontSize:15,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>월 (선택)</label>
+                        <select data-detail-date-month="" aria-label="월 (선택)" value={detailParsed.month}
+                          onChange={e=>setDetailEdit({...detailEdit,date:'',endDate:'',dateNote:partialDateNote(detailParsed.year,e.target.value)})}
+                          style={{width:'100%',boxSizing:'border-box' as const,height:52,appearance:'none' as const,borderRadius:'var(--radius-md)',border:'1px solid var(--color-outline-variant)',backgroundColor:'var(--color-elevated-surface)',padding:'var(--spacing-md)',fontSize:16,lineHeight:'24px',fontFamily:'inherit',color:'var(--color-on-surface)',outline:'none'}}>
+                          <option value="">월 (선택)</option>
+                          {Array.from({length:12},(_,i)=>String(i+1)).map(m=><option key={m} value={m}>{m}월</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <span style={{fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>연도·월만 알아도 저장돼요. 모르면 비워 두면 돼요.</span>
+                  </div>
+                )}
                 <div style={{display:'flex',flexDirection:'column',gap:8}}>
                   <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
                   <select data-detail-category="" value={detailEdit.category} onChange={e=>setDetailEdit({...detailEdit,category:e.target.value as Category})}
@@ -4464,14 +4620,14 @@ export default function App(){
                 <RecordEditField label="병원" value={detailEdit.hospital} placeholder="미등록" onChange={v=>setDetailEdit({...detailEdit,hospital:v})}/>
                 <RecordEditField label="비용" value={detailEdit.cost} placeholder="원 단위" onChange={v=>setDetailEdit({...detailEdit,cost:v})} type="number"/>
                 <RecordEditField label="내용" value={detailEdit.body} onChange={v=>setDetailEdit({...detailEdit,body:v})} multiline/>
-                <button onClick={()=>{if(detailEdit){const next={...detailEdit,dateNote:detailEdit.date?(detailEdit.dateNote==='날짜 미확인'?'':detailEdit.dateNote):detailEdit.dateNote};if(saveRecord(next)){setDetail(next);setDetailEditing(false);setSnackbar('수정했어요.');}}}}
+                <button onClick={()=>{if(detailEdit){const next={...detailEdit,dateNote:detailEdit.date?(/^(날짜 미확인|\d{4}년)/.test(detailEdit.dateNote||'')?'':detailEdit.dateNote):(detailEdit.dateNote||'날짜 미확인')};if(saveRecord(next)){setDetail(next);setDetailEditing(false);setSnackbar('수정했어요.');}}}}
                   style={{padding:'12px',borderRadius:'var(--radius-full)',border:'none',backgroundColor:'var(--color-primary)',color:'var(--color-on-primary)',fontSize:'var(--text-label-large-size)',fontWeight:'var(--text-label-large-weight)',cursor:'pointer',fontFamily:'inherit'}}>
                   저장하기
                 </button>
               </>
             ):(
               <>
-                <RecordField label="날짜" value={detail.date?recordDateLabel(detail):'날짜 미확인'} style={{paddingRight:'var(--spacing-3xl)'}}/>
+                <RecordField label="날짜" value={recordDateDisplay(detail)} style={{paddingRight:'var(--spacing-3xl)'}}/>
                 {detail.hospital&&<RecordField label="병원" value={detail.hospital}/>}
                 {costLabel(detail.cost)&&<RecordField label="비용" value={costLabel(detail.cost)}/>}
                 <RecordField label="내용" value={detail.body}/>
@@ -4536,6 +4692,28 @@ export default function App(){
               </span>
               날짜 미확인 (날짜를 모르면 체크)
             </button>
+            {manualForm.dateUnknown&&(
+              <div data-manual-partial-date="" style={{display:'flex',flexDirection:'column',gap:8}}>
+                <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
+                  <div style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:6}}>
+                    <label style={{fontSize:15,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>연도 (선택)</label>
+                    <input type="text" inputMode="numeric" maxLength={4} data-manual-date-year="" aria-label="연도 (선택)" placeholder="예: 2022"
+                      value={manualForm.dateYear} onChange={e=>setManualForm(f=>({...f,dateYear:e.target.value.replace(/\D/g,'').slice(0,4)}))}
+                      style={fieldStyle}/>
+                  </div>
+                  <div style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:6}}>
+                    <label style={{fontSize:15,lineHeight:'20px',fontWeight:500,color:'var(--color-on-surface-variant)'}}>월 (선택)</label>
+                    <select data-manual-date-month="" aria-label="월 (선택)" value={manualForm.dateMonth}
+                      onChange={e=>setManualForm(f=>({...f,dateMonth:e.target.value}))}
+                      style={{...fieldStyle,height:52,appearance:'none' as const}}>
+                      <option value="">월 (선택)</option>
+                      {Array.from({length:12},(_,i)=>String(i+1)).map(m=><option key={m} value={m}>{m}월</option>)}
+                    </select>
+                  </div>
+                </div>
+                <span style={{fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-variant)'}}>연도·월만 알아도 저장돼요. 모르면 비워 두면 돼요.</span>
+              </div>
+            )}
           </div>
           <div style={{display:'flex',flexDirection:'column',gap:8}}>
             <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
@@ -5580,6 +5758,7 @@ export default function App(){
       {recordCatOpen&&RecordGroupSheet()}
       {allRecordsOpen&&AllRecordsOverlay()}
       {detail&&DetailOverlay()}
+      {aiUsageOpen&&AiUsageSheet()}
       {showCatSheet&&CatSheet()}
       {showSignupComplete&&SignupCompleteView()}
 
