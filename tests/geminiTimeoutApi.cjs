@@ -6,6 +6,7 @@ const Module = require('node:module');
 const path = require('node:path');
 
 const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 
 function loadApi(file) {
   const out = babel.transformSync(fs.readFileSync(file, 'utf8'), {
@@ -41,6 +42,8 @@ const errJson = (status, message) => ({ok: false, status, json: async () => ({er
 async function call(handler, body, opts = {}) {
   guard.resetRateLimit();
   process.env.GEMINI_API_KEY = 'test-key';
+  process.env.SUPABASE_URL = 'https://proj.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'anon-key';
   const captured = [];
   const timeoutMsAsked = [];
   const originalFetch = global.fetch;
@@ -58,7 +61,11 @@ async function call(handler, body, opts = {}) {
       return originalTimeout.call(AbortSignal, ms);
     };
   }
-  global.fetch = async (url, init) => {
+  global.fetch = async (url, init = {}) => {
+    const rpc = usageMock.usageRpcResponse(url, init);
+    if (rpc) return rpc;
+    if (String(url).includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+    if (String(url).includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
     const entry = {url: String(url), request: JSON.parse(init.body), signal: init.signal};
     captured.push(entry);
     if (opts.responder) return opts.responder(entry, captured.length);
@@ -70,7 +77,7 @@ async function call(handler, body, opts = {}) {
     json(payload) {out.body = payload; return res;},
   };
   try {
-    await handler({method: 'POST', body}, res);
+    await handler({method: 'POST', headers: {authorization: 'Bearer token-ok'}, body}, res);
   } finally {
     global.fetch = originalFetch;
     AbortSignal.timeout = originalTimeout;

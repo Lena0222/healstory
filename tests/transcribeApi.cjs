@@ -24,10 +24,13 @@ function loadApi() {
 const api = loadApi();
 const handler = api.default;
 const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 
 async function call(body, opts = {}) {
   // 테스트끼리 IP rate limit(분당 20회)을 공유하지 않도록 매 호출 전에 초기화한다.
   guard.resetRateLimit();
+  process.env.SUPABASE_URL = 'https://proj.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'anon-key';
   if (opts.env !== false) process.env.GEMINI_API_KEY = 'test-key';
   else delete process.env.GEMINI_API_KEY;
   const captured = [];
@@ -45,8 +48,13 @@ async function call(body, opts = {}) {
     }
     return originalTimeout.call(AbortSignal, ms);
   };
-  global.fetch = async (url, init) => {
-    captured.push({url: String(url), request: JSON.parse(init.body), signal: init.signal});
+  global.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const rpc = usageMock.usageRpcResponse(u, init);
+    if (rpc) return rpc;
+    if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+    if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
+    captured.push({url: u, request: JSON.parse(init.body), signal: init.signal});
     const r = responses[Math.min(i, responses.length - 1)];
     i++;
     if (r && r.hang) {
@@ -63,7 +71,7 @@ async function call(body, opts = {}) {
     json(payload) {out.body = payload; return res;},
   };
   try {
-    await handler({method: opts.method || 'POST', body}, res);
+    await handler({method: opts.method || 'POST', headers: {authorization: 'Bearer token-ok'}, body}, res);
   } finally {
     global.fetch = originalFetch;
     AbortSignal.timeout = originalTimeout;
@@ -140,7 +148,8 @@ const okText = (textVal) => ({ok: true, status: 200, json: {candidates: [{conten
     {response: okText('어제 내과 다녀왔어요')},
   );
   assert.equal(r6.status, 200);
-  assert.deepEqual(r6.body, {text: '어제 내과 다녀왔어요'});
+  assert.equal(r6.body.text, '어제 내과 다녀왔어요');
+  assert.deepEqual(r6.body.usage, {kind: 'transcribe', used: 1, limit: 50, remaining: 49, date: '2026-12-26'}, '성공 응답에 usage 포함');
   assert.equal(r6.captured.length, 1);
   const req6 = r6.captured[0];
   assert.match(req6.url, /models\/gemini-2\.5-flash-lite:generateContent/);

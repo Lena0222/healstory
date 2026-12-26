@@ -261,8 +261,8 @@ const localRecord = (id, title) => ({id, date: today, dateNote: '', category: '�
   assert.match(t, /jgim53722@gmail\.com/);
   assert.match(t, /Google LLC \(미국\)/);
   assert.match(t, /Gemini API/);
-  assert.match(t, /모델 학습 및 품질 개선에 활용될 수 있/);
-  assert.match(t, /민감한 개인식별정보.*직접 입력하지 마/);
+  assert.match(t, /모델 학습 및 품질 개선에 활용되지 않습니다/);
+  assert.match(t, /불필요한 개인식별정보.*직접 입력하지 마/);
   assert.equal(t.includes('[          ]'), false, '개인정보처리방침에 빈 플레이스홀더 없음');
   await tap(byLabel('뒤로가기'));
   await tap(byContains('이용약관'));

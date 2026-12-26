@@ -1,6 +1,8 @@
 // AI API 공용 보안 가드 (api/chat.js, api/transcribe.js, api/health-card.js, api/support.js 에서 사용)
-// - Authorization: Bearer <Supabase access_token> 토큰 검증(있을 때만)
-// - 메모리 기반 IP/유저 rate limit (분당 20회)
+// - Authorization: Bearer <Supabase access_token> 토큰 검증
+//   · guardAiRequest의 requireAuth: true(AI API 3종)는 토큰이 없거나 유효하지 않으면 무조건 401
+//   · authenticate()는 토큰이 없으면 익명으로 통과(api/support.js 등 비로그인 허용 엔드포인트용)
+// - 메모리 기반 IP/유저 rate limit (분당 20회) — 일일 사용량 상한(src/lib/aiUsage.cjs)의 2차 방어선
 // - 로그인 사용자의 profiles.ai_transfer_agreed 확인 (false면 403, profiles 행이 없는 레거시 계정은 허용)
 // - 업스트림(Gemini) 원문 오류를 노출하지 않기 위한 공통 안전 메시지
 
@@ -119,10 +121,11 @@ async function checkAiConsent(userId, token) {
 }
 
 // AI 핸들러 공통 진입 가드: 토큰 검증 → rate limit → (옵션) AI 국외이전 동의 확인.
+// opts.requireAuth: true면 토큰이 없거나 유효하지 않을 때 401로 막는다(AI API 3종 — 비로그인 AI 차단).
 // 차단되면 응답을 직접 보내고 {ok:false}를 돌려준다.
 async function guardAiRequest(req, res, opts = {}) {
   const auth = await authenticate(req);
-  if (!auth.ok) {
+  if (!auth.ok || (opts.requireAuth && auth.anonymous)) {
     res.status(401).json({error: MESSAGES.UNAUTHORIZED});
     return {ok: false};
   }
@@ -140,7 +143,7 @@ async function guardAiRequest(req, res, opts = {}) {
       return {ok: false};
     }
   }
-  return {ok: true, user: auth.user, userId};
+  return {ok: true, user: auth.user, userId, token: auth.token};
 }
 
 module.exports = {

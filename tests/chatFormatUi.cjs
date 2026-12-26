@@ -8,6 +8,8 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const usageMock = require('./aiUsageRpcMock.cjs');
+const uiCloud = require('./uiCloudMock.cjs');
 
 // ── 1) /api/chat 프롬프트 지침 + JSON 스키마 ──────────────────────
 async function testChatPrompt() {
@@ -24,9 +26,17 @@ async function testChatPrompt() {
 
   async function call(body, geminiReply) {
     process.env.GEMINI_API_KEY = 'test-key';
+    process.env.SUPABASE_URL = 'https://proj.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs')).resetRateLimit();
     const captured = [];
     const originalFetch = global.fetch;
-    global.fetch = async (url, init) => {
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      const rpc = usageMock.usageRpcResponse(u, init);
+      if (rpc) return rpc;
+      if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+      if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
       captured.push({url, request: JSON.parse(init.body)});
       return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(geminiReply)}]}}]})};
     };
@@ -36,7 +46,7 @@ async function testChatPrompt() {
       json(payload) {res.payload = payload; return resObj;},
     };
     try {
-      await handler({method: 'POST', body}, resObj);
+      await handler({method: 'POST', headers: {authorization: 'Bearer token-ok'}, body}, resObj);
     } finally {
       global.fetch = originalFetch;
     }
@@ -103,6 +113,7 @@ async function testChatPrompt() {
   function resetAll() {
     state.calls = {chat: []};
     state.chatResponse = jsonRes(200, {intent: 'single', summary: null, items: [], extracted: null, missing: [], question: '알려주세요.', new_medications: []});
+    state.recordsRows = [];
     window.localStorage.clear();
     window.history.replaceState({}, '', '/');
     window.confirm = () => true;
@@ -110,8 +121,8 @@ async function testChatPrompt() {
 
   const supabaseMock = {
     auth: {
-      getSession: async () => ({data: {session: null}}),
-      getUser: async () => ({data: {user: null}}),
+      getSession: async () => ({data: {session: uiCloud.loginSession(state)}}),
+      getUser: async () => ({data: {user: state.session?.user || null}}),
       onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
       signOut: async () => ({error: null}),
       updateUser: async () => ({data: {user: null}, error: null}),
@@ -139,11 +150,7 @@ async function testChatPrompt() {
         };
       }
       if (table === 'records') {
-        return {
-          select() {return {order: async () => ({data: [], error: null})};},
-          upsert: async () => ({error: null}),
-          delete: () => ({eq: async () => ({error: null})}),
-        };
+        return uiCloud.makeCloudRecordsTable(state);
       }
       throw new Error('unexpected table ' + table);
     },
@@ -231,8 +238,9 @@ async function testChatPrompt() {
   async function unmount() {await act(async () => {reactRoot.unmount();});}
 
   function deviceMode() {
+    // AI 채팅은 로그인 후에만 쓴다 — 예전 기기 모드 대신 로그인 세션으로 연다.
+    uiCloud.loginSession(state);
     window.localStorage.setItem('healstory.first_run.done', '1');
-    window.localStorage.setItem('storage_mode', 'device');
   }
 
   // ════════════════════════════════════════════════════════════

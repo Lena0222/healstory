@@ -8,6 +8,7 @@ const Module = require('node:module');
 const {JSDOM} = require('jsdom');
 
 const root = process.cwd();
+const uiCloud = require('./uiCloudMock.cjs');
 
 // ── jsdom globals ──
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -44,17 +45,10 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {const chain = {order: async () => ({data: state.recordsRows, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     throw new Error('unexpected table ' + table);
   },
@@ -176,6 +170,12 @@ function deviceMode() {
   window.localStorage.setItem('storage_mode', 'device');
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
+// AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
+function loginSession() {
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+  window.localStorage.setItem('healstory.first_run.done', '1');
+}
 function record(over = {}) {
   return {id: 'r1', date: '2026-12-01', dateNote: '', category: '일상·증상', title: '두통', hospital: '', body: '두통', original: '두통', cost: '', planned: false, photos: [], ...over};
 }
@@ -290,8 +290,8 @@ function record(over = {}) {
   // 2-2) 기존 유저(기록 있음) — FAB 힌트 없음, 채팅 '오늘의 첫 기록' 힌트 없음
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
-  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([record()]));
+  loginSession();
+  uiCloud.seedCloudRecords(state, [record()]);
   await mount();
   assert.equal(fabHintEl(), null, '기록이 있으면 FAB 힌트 없음');
   await tap(byLabel('기록하기'));
@@ -315,7 +315,7 @@ function record(over = {}) {
   // 3) 채팅 첫 기록 힌트 — 기록 0건 유저에게만 + 닫기 버튼 → 즉시 닫힘 + 저장 → 재진입/재방문 시 없음
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
+  loginSession();
   await mount();
   await tap(byLabel('기록하기'));
   assert.match(text(), /오늘의 첫 기록을 해보세요/, '기록 0건 유저에게 첫 기록 힌트');
@@ -357,10 +357,10 @@ function record(over = {}) {
   // 4-1) 서브화면 TopAppBar 빈 액션 아이콘 제거 — 뒤로가기만 있고 더 보기(more_vert) 없음
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
+  loginSession();
   const nowD = new Date();
   const todayStr = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
-  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([record({date: todayStr})]));
+  uiCloud.seedCloudRecords(state, [record({date: todayStr})]);
   await mount();
 
   // 채팅(기록하기)
@@ -455,8 +455,8 @@ function record(over = {}) {
   //    수정 모드에서 미트볼 숨김, 삭제하기 → 기존 삭제 확인 다이얼로그
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
-  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([record({date: todayStr, title: '두통', hospital: '온유내과', body: '머리가 아팠어요', cost: '5000'})]));
+  loginSession();
+  uiCloud.seedCloudRecords(state, [record({date: todayStr, title: '두통', hospital: '온유내과', body: '머리가 아팠어요', cost: '5000'})]);
   await mount();
   const recCard5 = [...document.querySelectorAll('[role="button"]')].find(el => (el.textContent || '').includes('두통'));
   assert.ok(recCard5, '홈 오늘의 기록 카드');

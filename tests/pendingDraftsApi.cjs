@@ -20,6 +20,7 @@ function loadApi(file) {
 }
 
 const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 const chatApi = loadApi('api/chat.js');
 const handler = chatApi.default;
 
@@ -44,6 +45,8 @@ async function call(body, opts = {}) {
 
   global.fetch = async (url, init = {}) => {
     const u = String(url);
+    const rpc = usageMock.usageRpcResponse(u, init);
+    if (rpc) return rpc;
     if (u.includes('/auth/v1/user')) {
       if (opts.authFail) return {ok: false, status: 401, json: async () => ({})};
       return {ok: true, status: 200, json: async () => ({id: 'user-1', email: 'me@example.com'})};
@@ -160,13 +163,14 @@ async function call(body, opts = {}) {
   assert.equal(r5.status, 200);
   assert.equal(r5.body.extracted.title, '두통 진료');
 
-  // ── 6) 게스트(토큰 없음) + draftId: pending_chat_drafts 호출 없음, 본 응답 200 ──
+  // ── 6) 비로그인(토큰 없음): 401로 막고 pending_chat_drafts·Gemini 호출 없음 ──
   const r6 = await call({
     draftId: DRAFT_ID, mode: 'record',
     messages: [{role: 'user', content: '어제 두통'}],
   }, {noAuth: true});
-  assert.equal(r6.status, 200);
-  assert.equal(r6.pendingCalls.length, 0, '게스트 요청은 기록하지 않는다');
+  assert.equal(r6.status, 401, '비로그인은 401');
+  assert.equal(r6.pendingCalls.length, 0, '비로그인 요청은 기록하지 않는다');
+  assert.equal(r6.geminiCalls.length, 0, '비로그인 요청은 Gemini 호출 없음');
 
   // ── 7) 잘못된 draftId(UUID 아님): pending_chat_drafts 호출 없음 ──
   const r7 = await call({

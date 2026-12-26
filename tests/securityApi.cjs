@@ -8,6 +8,7 @@ const Module = require('node:module');
 
 const root = process.cwd();
 const guard = require(path.resolve(root, 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 
 function loadApi(file) {
   const out = babel.transformSync(fs.readFileSync(file, 'utf8'), {
@@ -56,6 +57,10 @@ global.fetch = async (url, init = {}) => {
     if (net.validTokens.has(token)) return jsonRes(200, {id: net.validTokens.get(token), email: 'u@example.com'});
     return jsonRes(401, {message: 'invalid token'});
   }
+  if (u.includes('/rest/v1/rpc/')) {
+    const rpc = usageMock.usageRpcResponse(u, init);
+    if (rpc) return rpc;
+  }
   if (u.includes('/rest/v1/profiles')) {
     if (net.profileStatus !== 200) return jsonRes(net.profileStatus, {message: 'error'});
     return jsonRes(200, net.profileRows);
@@ -67,14 +72,15 @@ global.fetch = async (url, init = {}) => {
   throw new Error('unexpected fetch ' + u);
 };
 
-async function call(handler, {body, headers = {}, method = 'POST'} = {}) {
+async function call(handler, {body, headers, method = 'POST'} = {}) {
   const out = {status: 200, body: null};
   const res = {
     status(code) {out.status = code; return res;},
     json(payload) {out.body = payload; return res;},
     setHeader() {},
   };
-  await handler({method, headers, body}, res);
+  const h = headers !== undefined ? headers : {authorization: 'Bearer token-ok'};
+  await handler({method, headers: h, body}, res);
   return out;
 }
 
@@ -101,23 +107,25 @@ function resetNet() {
   assert.match(guard.MESSAGES.UNAUTHORIZED, /로그인/);
   assert.match(guard.MESSAGES.RATE_LIMITED, /너무 많아요/);
 
-  // ── 1) Authorization 헤더 없음 → 익명 요청 그대로 동작 ──
+  // ── 1) Authorization 헤더 없음 → 3개 AI API 모두 401 (비로그인 AI 차단) ──
   resetNet();
-  let r = await call(chatApi.default, {body: goodChatBody});
-  assert.equal(r.status, 200);
-  assert.equal(r.body.extracted.title, '두통');
+  let r = await call(chatApi.default, {body: goodChatBody, headers: {}});
+  assert.equal(r.status, 401);
+  assert.equal(r.body.error, guard.MESSAGES.UNAUTHORIZED);
+  assert.equal(net.calls.some(c => c.url.includes('generativelanguage')), false, '401이면 Gemini 호출 없음');
   assert.equal(net.calls.some(c => c.url.includes('/auth/v1/user')), false, '토큰이 없으면 auth 조회 없음');
 
   resetNet();
   net.gemini = okGemini('받아쓰기 결과');
-  r = await call(transcribeApi.default, {body: {audioBase64: 'QUJD'}});
-  assert.equal(r.status, 200);
-  assert.equal(r.body.text, '받아쓰기 결과');
+  r = await call(transcribeApi.default, {body: {audioBase64: 'QUJD'}, headers: {}});
+  assert.equal(r.status, 401);
+  assert.equal(r.body.error, guard.MESSAGES.UNAUTHORIZED);
 
   resetNet();
   net.gemini = okGemini(cardReply);
-  r = await call(healthCardApi.default, {body: {text: '복용약 없어요'}});
-  assert.equal(r.status, 200);
+  r = await call(healthCardApi.default, {body: {text: '복용약 없어요'}, headers: {}});
+  assert.equal(r.status, 401);
+  assert.equal(r.body.error, guard.MESSAGES.UNAUTHORIZED);
 
   // ── 2) 잘못된/만료된 토큰 → 401 (3개 API 모두) ──
   resetNet();
@@ -200,17 +208,14 @@ function resetNet() {
   r = await call(chatApi.default, {body: goodChatBody, headers: {authorization: 'Bearer token-ok-2'}});
   assert.equal(r.status, 200, '다른 유저 토큰은 별도 한도');
 
-  // 익명 IP 기준 한도 — x-forwarded-for 별로 분리
+  // 비로그인 요청은 토큰 검증에서 바로 401 — IP를 바꿔도 우회할 수 없다
   resetNet();
   net.gemini = goodChatReply;
-  for (let i = 0; i < guard.RATE_LIMIT_MAX; i++) {
-    r = await call(chatApi.default, {body: goodChatBody, headers: {'x-forwarded-for': '1.2.3.4, 10.0.0.1'}});
-    assert.equal(r.status, 200);
+  for (let i = 0; i < 3; i++) {
+    r = await call(chatApi.default, {body: goodChatBody, headers: {'x-forwarded-for': `1.2.3.${i}`}});
+    assert.equal(r.status, 401, '비로그인 요청은 IP와 무관하게 401');
   }
-  r = await call(chatApi.default, {body: goodChatBody, headers: {'x-forwarded-for': '1.2.3.4'}});
-  assert.equal(r.status, 429, '같은 IP 21회째 429');
-  r = await call(chatApi.default, {body: goodChatBody, headers: {'x-forwarded-for': '5.6.7.8'}});
-  assert.equal(r.status, 200, '다른 IP는 별도 한도');
+  assert.equal(net.calls.some(c => c.url.includes('generativelanguage')), false, '비로그인은 Gemini 호출 없음');
 
   // ── 6) 입력 크기 제한(413) ──
   resetNet();

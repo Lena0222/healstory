@@ -17,6 +17,8 @@ import {fetchHealthCard,upsertHealthCard,isEmptyCard,emptyHealthCard,loadLocalHe
 import type {HealthCard} from './lib/healthCards';
 import {sendChat,extractHealthCard,transcribeAudio} from './lib/gemini';
 import type {ChatMessage,ExtractedRecord} from './lib/gemini';
+import {AI_USAGE_LIMITS,AI_USAGE_LOW_THRESHOLD,fetchMyAiUsage,normalizeUsagePayload,applyUsageToSnapshot} from './lib/aiUsage';
+import type {AiUsageSnapshot} from './lib/aiUsage';
 import {prepareAiAttachments,ATTACHMENT_DEFAULT_PROMPT,ATTACHMENT_SKIPPED_TOO_LARGE,MAX_PDF_BASE64_LENGTH,estimateBase64Length} from './lib/chatAttachments';
 import type {AiAttachment} from './lib/chatAttachments';
 import {parseNewMedications,formatMedicationEntry,parseMedicationEntry,isMedNameInCard,appendMedicationNote,MED_FREQ_LABEL} from './lib/medication';
@@ -61,6 +63,13 @@ function parseCost(v:string|number|null|undefined):number|null{
 }
 const costLabel=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':`${n.toLocaleString()}원`;};
 const costValue=(v:string|number|null|undefined):string=>{const n=parseCost(v);return n===null?'':String(n);};
+// 기록 미리보기 상태 라벨 — 병원명이나 진료비가 있을 때만 '다녀온 진료', 병원 방문이 없는 일상 기록(생리·배란기·두통 등)은 '일상 기록'.
+const recordStatusLabel=(d:{planned?:boolean;hospital?:string|null;cost?:string|number|null}):string=>{
+  if(d.planned) return '예정 기록';
+  const cost=parseCost(d.cost);
+  const hasVisit=Boolean((d.hospital||'').trim())||(cost!==null&&cost>0);
+  return hasVisit?'다녀온 진료':'일상 기록';
+};
 // 대화에 "오늘"이 있는데 날짜가 비었거나 다른 연도로 추출되면 오늘 날짜로 바로잡는다(모델의 날짜 오류 방어).
 function guardRelativeDate(date:string,dateNote:string,userText:string,today:string,allowTodayFill=true):{date:string;dateNote:string}{
   const saidToday=/오늘|방금|아까|지금/.test(userText);
@@ -136,7 +145,7 @@ function mergeExamResult(base:RecordItem,ex:ExamExtract,userText:string,photos:R
 const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
 // 서버가 원인별로 정리해 내려준 안내문(타임아웃·혼잡·설정 오류 등)은 그대로 유지하고,
 // 원문 오류(영문·상태 코드만 있는 경우)만 사용자용 문구로 바꾼다.
-const SERVER_CHAT_ERROR_RE=/AI 응답이 예상보다|AI 서버가 혼잡해|AI 서비스 설정을 확인|AI 처리 중 문제가 생겼|AI 설정을 확인할 수 없어요|입력 내용이 너무 길어요|첨부 파일 형식이 올바르지|요청이 너무 많아요|로그인이 필요하거나|국외이전 동의가 필요한/;
+const SERVER_CHAT_ERROR_RE=/AI 응답이 예상보다|AI 서버가 혼잡해|AI 서비스 설정을 확인|AI 처리 중 문제가 생겼|AI 설정을 확인할 수 없어요|입력 내용이 너무 길어요|첨부 파일 형식이 올바르지|요청이 너무 많아요|로그인이 필요하거나|국외이전 동의가 필요한|오늘 (AI 채팅|음성 인식|건강카드 AI 정리) 사용 한도|오늘 AI 사용 한도를 모두 썼어요|AI 사용량을 확인하지 못했어요/;
 const friendlyChatError=(raw:string)=>{
   const s=String(raw??'');
   if(SERVER_CHAT_ERROR_RE.test(s))return s;
@@ -217,11 +226,12 @@ const sym=(g:string,size=20,color='var(--color-on-surface-variant)'):React.React
 // Google Play Health-app 정책 대응 고지 — 차분한 캡션(12px, muted)으로 의료 면책·마이크·첨부 주의를 안내한다.
 const MEDICAL_DISCLAIMER_TEXT={
   healthcard:'이 화면은 본인이 기록한 개인 메모이며, 의학적 진단·치료를 대체하지 않아요. 의료 상담은 전문 의료진과 상의하세요.',
-  chat:'AI 정리 결과는 참고용이며 오류가 있을 수 있어요. 진단·처방 판단은 의사와 상의하세요.',
+  // 채팅 하단 고지 — 명확히 2줄로 나눠 보여준다(whiteSpace pre-line + 좌측 정렬).
+  chat:'AI 정리 결과는 참고용이며 오류가 있을 수 있어요.\n진단·처방 판단은 의사와 상의하세요.',
   attachment:'선택한 사진·PDF만 글자 정리에 사용해요. 주민등록번호 등 민감한 정보는 가리고 올려 주세요.',
 } as const;
 const MedicalDisclaimerNote=({kind,style}:{kind:keyof typeof MEDICAL_DISCLAIMER_TEXT;style?:React.CSSProperties})=>(
-  <p data-disclaimer={kind} style={{margin:0,fontSize:12,lineHeight:'18px',fontWeight:400,color:'var(--color-on-surface-muted)',wordBreak:'keep-all',overflowWrap:'anywhere',...style}}>
+  <p data-disclaimer={kind} style={{margin:0,fontSize:12,lineHeight:'18px',fontWeight:400,color:'var(--color-on-surface-muted)',wordBreak:'keep-all',overflowWrap:'anywhere',whiteSpace:kind==='chat'?'pre-line':undefined,...style}}>
     {MEDICAL_DISCLAIMER_TEXT[kind]}
   </p>
 );
@@ -608,6 +618,8 @@ export default function App(){
   const [chatQuestion,setChatQuestion]=useState<string|null>(null);
   const [chatBusy,setChatBusy]=useState(false);
   const [chatError,setChatError]=useState('');
+  // 오늘 AI 사용량(계정당 일일 상한: 채팅 50 · 음성 50 · 건강카드 15) — 로그인 사용자만 채운다.
+  const [aiUsage,setAiUsage]=useState<AiUsageSnapshot|null>(null);
   const [chatErrorDetail,setChatErrorDetail]=useState('');
   // 채팅 화면 안 인라인 AI 동의 카드 — 보내려던 내용을 보관했다가 동의 직후 바로 정리한다.
   const [pendingConsentAction,setPendingConsentAction]=useState<{kind:'send'|'healthcard';text:string;mode?:'record'|'past'}|null>(null);
@@ -976,6 +988,24 @@ export default function App(){
   const isLegacyProfileUser=!!session?.user&&isGoogleUser(session.user)&&!!profile&&!profile.terms_agreed_at&&!profile.username;
   const aiConsentBlocked=!!session?.user&&profile!==null&&profile.ai_transfer_agreed===false&&!isLegacyProfileUser;
 
+  // ── 오늘 AI 사용량 (KST 자정 초기화, 계정당) ──────────────────────
+  // 서버 AI API가 성공 응답·429 본문에 usage를 내려주면 그 값으로 즉시 갱신하고,
+  // 채팅/마이페이지를 열 때·음성 인식 뒤에는 get_my_ai_usage_today RPC로 다시 읽는다.
+  const refreshAiUsage=useCallback(async()=>{
+    if(!isCloud){setAiUsage(null);return;}
+    const snap=await fetchMyAiUsage();
+    if(snap)setAiUsage(snap);
+  },[isCloud,session?.user?.id]);
+  const applyUsagePayload=useCallback((payload:any)=>{
+    const p=normalizeUsagePayload(payload);
+    if(!p||!p.kind)return;
+    setAiUsage(prev=>applyUsageToSnapshot(prev,p));
+  },[]);
+  useEffect(()=>{
+    if(!isCloud){setAiUsage(null);return;}
+    if(chatOpen||screen==='profile')void refreshAiUsage();
+  },[isCloud,session?.user?.id,chatOpen,screen,refreshAiUsage]);
+
   // Load — 로그인 세션이 잡히고 기기 모드가 해제되면(isCloud 로 바뀌면) 서버 기록을 다시 불러온다.
   // 예전 AI 6종 카테고리로 저장된 기록도 앱 카테고리 4종(또는 사용자 추가 카테고리)으로 맞춰 읽는다.
   useEffect(()=>{
@@ -1088,7 +1118,8 @@ export default function App(){
   },[ready,splashDone,records.length,session,deviceMode,profileChecked,profileComplete,newUserOnboarding]);
 
   // Chat scroll
-  useEffect(()=>{chatEndRef.current?.scrollIntoView({behavior:'smooth'});},[chatStep]);
+  // 채팅 단계·메시지 수·로딩/진행 문구·미리보기 초안이 바뀔 때마다 맨 아래로 부드럽게 자동 스크롤한다.
+  useEffect(()=>{chatEndRef.current?.scrollIntoView?.({behavior:'smooth',block:'end'});},[chatStep,chatMessages.length,chatBusy,chatProgress,draft,batchDrafts.length]);
 
   // Snackbar
   useEffect(()=>{if(!snackbar)return;const t=setTimeout(()=>setSnackbar(''),4000);return()=>clearTimeout(t);},[snackbar]);
@@ -1303,6 +1334,11 @@ export default function App(){
   const handleHealthCardSend=useCallback(async(text:string,opts?:{retryMessages?:ChatMessage[];consentGranted?:boolean})=>{
     const trimmed=text.trim();
     if(!trimmed||chatBusy) return;
+    if(!isCloud){
+      // 비로그인: 건강카드 AI 정리는 로그인 후에만 쓸 수 있다(수기 입력은 건강카드 화면에서 그대로 가능).
+      setSnackbar('AI 정리는 로그인 후 이용할 수 있어요.');
+      return;
+    }
     if(aiConsentBlocked&&!opts?.consentGranted){
       // 흐름을 끊지 않고 채팅 화면 안 인라인 동의 카드에서 바로 동의하게 한다.
       setPendingConsentAction({kind:'healthcard',text:trimmed});
@@ -1316,6 +1352,7 @@ export default function App(){
     setChatInput('');setChatBusy(true);setChatError('');setChatErrorDetail('');
     try{
       const res=await extractHealthCard(nextMessages,hcPartial);
+      applyUsagePayload(res.usage);
       const card:HealthCard={medications:res.medications,allergies:res.allergies,conditions:res.conditions,familyHistory:res.familyHistory,
         pastMedications:res.pastMedications||[],supplements:res.supplements||[],vaccinations:res.vaccinations||[],specialtyCards:res.specialtyCards||{}};
       if(!res.done&&res.question){
@@ -1334,13 +1371,14 @@ export default function App(){
         setChatStep('preview');
       }
     }catch(e:any){
+      if(e?.usage)applyUsagePayload(e.usage);
       const rawErr=e.message||'오류가 발생했어요.';
       setChatError(friendlyChatError(rawErr));
       setChatErrorDetail(rawErr);
     }finally{
       setChatBusy(false);
     }
-  },[chatBusy,chatMessages,hcPartial,aiConsentBlocked]);
+  },[chatBusy,chatMessages,hcPartial,aiConsentBlocked,isCloud,applyUsagePayload]);
 
   // AI 응답을 현재 화면 상태(미리보기 초안/질문 말풍선/요약)로 반영한다.
   // handleSend와 '아까 보낸 기록' 백그라운드 초안 복원에서 함께 쓴다.
@@ -1448,6 +1486,11 @@ export default function App(){
   // Send message → Gemini
   const handleSend=useCallback(async(text:string,modeOverride?:'record'|'past',consentGranted=false)=>{
     const effectiveMode:('record'|'past')=modeOverride||(chatMode==='past'?'past':'record');
+    // 비로그인: AI 채팅은 로그인 후에만 쓸 수 있다(수기 등록은 그대로 가능).
+    if(!isCloud){
+      setSnackbar('AI 채팅은 로그인 후 이용할 수 있어요.');
+      return;
+    }
     // 사진·PDF만 첨부한 상태에서 전송하면 AI가 바로 읽도록 기본 안내 문구로 보낸다.
     const hasPhotoAttachments=chatPhotos.length>0;
     const content=text.trim()||(hasPhotoAttachments?ATTACHMENT_DEFAULT_PROMPT:'');
@@ -1459,6 +1502,12 @@ export default function App(){
       return;
     }
     if(consentGranted){setPendingConsentAction(null);setChatError('');}
+    // 오늘 AI 채팅 한도 소진 시 서버를 부르지 않고 바로 안내한다(수기 등록 유도). 면제 계정(unlimited)은 해당 없음.
+    if(aiUsage&&!aiUsage.unlimited&&(aiUsage.chat.remaining??1)<=0){
+      setChatError(`오늘 AI 채팅 사용 한도(${aiUsage.chat.limit}회)를 다 썼어요. 내일 0시에 초기화돼요. 직접 입력으로 기록을 남겨 주세요.`);
+      setChatErrorDetail('');
+      return;
+    }
     const userMsg:ChatMessage={role:'user',content};
     const nextMessages=[...chatMessages,userMsg];
     setChatMessages(nextMessages);
@@ -1497,9 +1546,18 @@ export default function App(){
       const res=await sendChat(apiMessages,effectiveMode==='past'?'past':'record',ctx,attachments,draftId||undefined);
       // 이 화면에서 결과를 받았으므로 서버 초안은 닫힘 처리한다(결과는 화면·로컬 세션이 들고 있다).
       if(draftId){void updatePendingDraftStatus(draftId,'dismissed');}
+      applyUsagePayload(res.usage);
       const userText=apiMessages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
       applyChatResult(res,content,userText,effectiveMode,chatPhotos);
     }catch(e:any){
+      if(e?.usage)applyUsagePayload(e.usage);
+      // 오늘 AI 사용 한도 초과(429)는 로컬 백업으로 우회하지 않고 안내만 보여 준다.
+      if(e?.code==='AI_DAILY_LIMIT'){
+        const rawErr=e.message||'오늘 AI 사용 한도를 다 썼어요.';
+        setChatError(friendlyChatError(rawErr));
+        setChatErrorDetail(rawErr);
+        return;
+      }
       // Gemini 전체 서버 장애(503/429) 시 날짜형 일괄 입력·요약 로컬 백업
       const raw=text.trim();
       const dateMatches=[...raw.matchAll(/(20\d{2}-\d{2}-\d{2})\s+([^\n]*?)(?=(?:\s+20\d{2}-\d{2}-\d{2})|$)/g)];
@@ -1541,7 +1599,7 @@ export default function App(){
     }finally{
       setChatBusy(false);setChatProgress('');
     }
-  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext,aiConsentBlocked,isCloud,session?.user?.id,applyChatResult]);
+  },[chatMessages,chatBusy,chatPhotos,records,healthCard,chatMode,examContext,aiConsentBlocked,isCloud,session?.user?.id,aiUsage,applyUsagePayload,applyChatResult]);
 
   // Confirm save
   const handleConfirm=()=>{
@@ -1648,6 +1706,7 @@ export default function App(){
     try{
       const audioBase64=await blobToBase64(blob);
       const text=(await transcribeAudio(audioBase64,mimeType)).trim();
+      if(isCloud)void refreshAiUsage();
       if(!text){
         setSnackbar(MIC_NO_VOICE_MESSAGE);
         return;
@@ -1655,7 +1714,10 @@ export default function App(){
       // 녹음 전에 적어 둔 텍스트가 있으면 공백을 두고 이어 붙인다.
       setChatInput(prev=>prev.trim()?`${prev.replace(/\s+$/,'')} ${text}`:text);
     }catch(e:any){
-      setSnackbar('음성 인식에 실패했어요. 다시 시도해 주세요.');
+      if(e?.usage)applyUsagePayload(e.usage);
+      const msg=String(e?.message||'');
+      // 오늘 음성 인식 한도 초과·서버 안내문은 그대로, 원문 오류만 일반 문구로 바꾼다.
+      setSnackbar(/음성 인식 사용 한도|음성 인식.*지연|음성 파일이 너무 커요|AI 사용량을 확인하지 못했어요/.test(msg)?msg:'음성 인식에 실패했어요. 다시 시도해 주세요.');
     }finally{
       setIsTranscribing(false);
     }
@@ -1730,6 +1792,8 @@ export default function App(){
   };
   const handleMic=async()=>{
     if(isTranscribing)return;
+    // 비로그인: 음성 입력도 AI(transcribe)라 로그인 후에만 쓸 수 있다.
+    if(!isCloud){setSnackbar('음성 입력은 로그인 후 이용할 수 있어요.');return;}
     if(aiConsentBlocked){setSnackbar(AI_CONSENT_MESSAGE);return;}
     if(isListening){
       const rec=mediaRecorderRef.current;
@@ -3171,6 +3235,31 @@ export default function App(){
             </div>
           </div>
 
+          {/* 오늘 AI 사용량 — 계정당 일일 상한(채팅 50 · 음성 50 · 건강카드 15), 매일 0시(KST) 초기화.
+              테스트/관리자 면제 계정(unlimited)은 사용 횟수만 보여 주고 무제한으로 표시한다. */}
+          {session&&aiUsage&&(()=>{
+            const unlimited=aiUsage.unlimited;
+            const chatRemaining=aiUsage.chat.remaining??0;
+            const chatLow=!unlimited&&chatRemaining<=AI_USAGE_LOW_THRESHOLD;
+            const chatOut=!unlimited&&chatRemaining<=0;
+            return(
+              <div data-ai-usage-profile="" data-ai-usage-unlimited={unlimited?'true':undefined} style={{backgroundColor:'#f3eff8',borderRadius:16,padding:'14px 18px',display:'flex',flexDirection:'column',gap:4,marginTop:-12,marginBottom:24}}>
+                <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                  <span style={{fontSize:16,fontWeight:700,color:'#25232a'}}>오늘 AI 사용량</span>
+                  <span data-ai-usage-profile-chat="" style={{fontSize:15,fontWeight:700,color:chatOut?'var(--color-error)':chatLow?'#B4531F':'#5b3a86'}}>
+                    {unlimited?`${aiUsage.chat.used}회 사용 · 무제한 (테스트 계정)`:`${aiUsage.chat.used} / ${aiUsage.chat.limit}회`}
+                  </span>
+                </div>
+                <div style={{fontSize:13,lineHeight:'19px',color:'#635f67'}}>
+                  {unlimited
+                    ?`AI 채팅 ${aiUsage.chat.used}회 · 음성 ${aiUsage.transcribe.used}회 · 건강카드 ${aiUsage.health_card.used}회`
+                    :<>{chatOut?`오늘 AI 채팅 한도를 다 썼어요 · 남은 ${chatRemaining}회`:`AI 채팅 남은 ${chatRemaining}회`}{' · '}음성 {aiUsage.transcribe.used} / {aiUsage.transcribe.limit}회{' · '}건강카드 {aiUsage.health_card.used} / {aiUsage.health_card.limit}회</>}
+                </div>
+                <div style={{fontSize:13,lineHeight:'19px',color:'#635f67'}}>{unlimited?'매일 자정에 초기화돼요 · 한도 없이 사용할 수 있어요':'매일 자정에 초기화돼요'}</div>
+              </div>
+            );
+          })()}
+
           {/* 기록 관리 */}
           <div style={{fontSize:18,fontWeight:700,color:'#25232a',marginBottom:12}}>기록 관리</div>
           <div style={{marginBottom:24}}>
@@ -3761,10 +3850,70 @@ export default function App(){
       setChatError('');setChatErrorDetail('');setPendingConsentAction(null);
       setChatStartersForced(true);
     };
+    // 비로그인 게이트 — AI 채팅·음성·건강카드 AI 정리는 로그인 후에만. 수기 등록(직접 입력)은 그대로 허용.
+    const guestLocked=!session;
+    const chatUnlimited=!!aiUsage&&aiUsage.unlimited===true;
+    const chatUsed=aiUsage?aiUsage.chat.used:0;
+    const chatLimit=aiUsage?aiUsage.chat.limit:AI_USAGE_LIMITS.chat;
+    const chatRemainingRaw=aiUsage?aiUsage.chat.remaining:null;
+    const chatRemaining=chatRemainingRaw===null?chatLimit:chatRemainingRaw;
+    const chatExhausted=!!aiUsage&&!chatUnlimited&&(chatRemainingRaw??0)<=0;
+    const chatUsageLow=!!aiUsage&&!chatUnlimited&&chatRemaining>0&&chatRemaining<=AI_USAGE_LOW_THRESHOLD;
+    const composerDisabled=guestLocked||chatExhausted;
+    const composerPlaceholder=guestLocked
+      ?'로그인 후 AI 채팅을 사용할 수 있어요'
+      :chatExhausted?`오늘 AI 채팅 한도(${chatLimit}회)를 다 썼어요`
+      :'건강 기록 남기기';
+    const usageTone={bg:chatUsageLow||chatExhausted?'var(--color-accent-container)':'var(--color-primary-soft)',fg:chatUsageLow||chatExhausted?'var(--color-on-accent-container)':'var(--color-primary)',border:chatUsageLow||chatExhausted?'var(--color-accent)':undefined};
     return(
     <div style={{position:'fixed',inset:0,zIndex:50,backgroundColor:'var(--color-elevated-surface)',display:'flex',flexDirection:'column',maxWidth:'var(--app-max-w)',margin:'0 auto',fontFamily:'var(--font-sans)'}}>
       <TopAppBar type="Back" title="기록하기" onNavigate={closeChat} hideAction/>
 
+      {/* 로그인 사용자: 오늘 남은 AI 채팅 횟수 (5회 이하 주황 강조 · 0회면 한도 안내 + 직접 입력 유도) */}
+      {!guestLocked&&aiUsage&&(
+        <div data-ai-usage-badge="chat" data-ai-usage-state={chatExhausted?'exhausted':chatUsageLow?'low':chatUnlimited?'unlimited':'normal'}
+          style={{display:'flex',alignItems:'center',gap:8,padding:'8px 16px',flexShrink:0,backgroundColor:usageTone.bg,borderBottom:'1px solid var(--color-outline-variant)',borderLeft:usageTone.border?`3px solid ${usageTone.border}`:'3px solid transparent'}}>
+          <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:1,minWidth:0,fontSize:13,lineHeight:'18px',fontWeight:600,color:usageTone.fg}}>
+            {sym(chatExhausted?'error':'bolt',16,usageTone.fg)}
+            <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+              {chatUnlimited?`오늘 AI 채팅 ${chatUsed}회 · 무제한`:chatExhausted?`오늘 AI 채팅 한도(${chatLimit}회)를 다 썼어요 · 내일 0시 초기화`:`오늘 남은 AI 채팅 ${chatRemaining}/${chatLimit}회`}
+            </span>
+          </span>
+          {chatExhausted&&(
+            <button type="button" data-ai-usage-manual="" onClick={openManual}
+              style={{flexShrink:0,minHeight:32,padding:'0 10px',borderRadius:9999,border:'1px solid var(--color-accent)',backgroundColor:'var(--color-surface)',color:'var(--color-on-accent-container)',fontSize:12,lineHeight:'16px',fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>
+              직접 입력하기
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 비로그인: AI 채팅 로그인 게이트 (수기 등록은 아래 버튼으로 계속 가능) */}
+      {guestLocked?(
+        <div data-ai-login-gate="chat" style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
+          <div style={{backgroundColor:'var(--color-surface)',border:'1px solid var(--color-outline-variant)',borderRadius:20,padding:'28px 20px 24px',display:'flex',flexDirection:'column',alignItems:'center',gap:12,textAlign:'center',marginTop:8,boxShadow:'0 2px 10px rgba(132,94,176,0.06)'}}>
+            <div style={{width:60,height:60,borderRadius:'50%',backgroundColor:'var(--color-primary-container)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+              {sym('forum',28,'var(--color-primary)')}
+            </div>
+            <div style={{fontSize:18,lineHeight:'26px',fontWeight:700,color:'var(--color-on-surface)',wordBreak:'keep-all'}}>AI 채팅 기록은 로그인 후 이용할 수 있어요</div>
+            <div style={{fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)',wordBreak:'keep-all'}}>
+              로그인하면 말하듯 입력한 진료·증상·약 정보를 AI가 건강 기록으로 정리해 드려요. 음성 입력과 건강카드 AI 정리도 로그인 후 쓸 수 있어요.
+            </div>
+            <button type="button" data-ai-login-cta="" onClick={goToLogin}
+              style={{width:'100%',height:48,marginTop:6,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'#fff',fontSize:15,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>
+              로그인 / 회원가입
+            </button>
+            <button type="button" data-ai-manual-cta="" aria-label="직접 입력하기" onClick={openManual}
+              style={{width:'100%',height:48,borderRadius:9999,border:'1px solid var(--color-outline)',backgroundColor:'var(--color-surface)',color:'var(--color-on-surface)',fontSize:15,fontWeight:600,cursor:'pointer',fontFamily:'inherit',display:'inline-flex',alignItems:'center',justifyContent:'center',gap:6}}>
+              {sym('edit_note',18,'var(--color-on-surface)')}
+              직접 입력하기
+            </button>
+            <div style={{fontSize:13,lineHeight:'19px',color:'var(--color-on-surface-muted)'}}>로그인 없이도 직접 입력으로 기록을 남길 수 있어요</div>
+          </div>
+          <MedicalDisclaimerNote kind="chat" style={{textAlign:'left'}}/>
+        </div>
+      ):(
+      <>
       {/* Scroll area */}
       <div style={{flex:1,overflowY:'auto',padding:16,display:'flex',flexDirection:'column',gap:16}}>
 
@@ -3915,7 +4064,7 @@ export default function App(){
           <span style={{fontSize:20,fontWeight:700,lineHeight:'28px',color:'var(--color-on-surface)'}}>이렇게 기록할까요?</span>
           <RecordPreview
             title={draft.title||'건강 기록'}
-            status={draft.category+(draft.planned?' · 예정 기록':' · 다녀온 진료')}
+            status={draft.category+' · '+recordStatusLabel(draft)}
             fields={[
               {label:'날짜',value:draft.date?recordDateLabel(draft):'날짜 미확인'},
               {label:'병원',value:draft.hospital||'미등록'},
@@ -4101,6 +4250,7 @@ export default function App(){
       </div>
 
       {/* 채팅 안 인라인 AI 동의 카드 — 마이페이지로 가지 않고 여기서 바로 동의하고 이어서 정리한다 */}
+      {!guestLocked&&(<>
       {aiConsentBlocked&&(
         <div data-inline-consent-card="" role="region" aria-label="AI 전송 동의"
           style={{margin:'0 16px 10px',padding:'14px 16px',borderRadius:16,backgroundColor:'var(--color-primary-container)',border:'1px solid var(--color-primary)',display:'flex',flexDirection:'column',gap:10,flexShrink:0}}>
@@ -4120,22 +4270,6 @@ export default function App(){
           <button type="button" data-inline-consent-agree="" disabled={inlineConsentBusy} onClick={()=>{void handleInlineConsent();}}
             style={{height:44,borderRadius:9999,border:'none',backgroundColor:'var(--color-primary)',color:'#fff',fontSize:14,fontWeight:600,cursor:inlineConsentBusy?'default':'pointer',fontFamily:'inherit',opacity:inlineConsentBusy?0.6:1}}>
             {inlineConsentBusy?'동의 저장 중…':'지금 동의하고 바로 정리하기'}
-          </button>
-        </div>
-      )}
-
-      {/* 비로그인 안내 배너 (최초 1회 닫기) */}
-      {!session&&!guestChatBannerDismissed&&(
-        <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 16px',backgroundColor:'var(--color-primary-container)',borderTop:'1px solid var(--color-outline-variant)',flexShrink:0}}>
-          <span style={{flex:1,fontSize:13,lineHeight:'18px',color:'var(--color-on-surface)'}}>로그인하면 기록을 저장할 수 있어요</span>
-          <button onClick={goToLogin}
-            style={{border:'none',background:'none',color:'var(--color-primary)',fontSize:13,fontWeight:600,cursor:'pointer',fontFamily:'inherit',padding:'4px 6px',flexShrink:0}}>
-            로그인
-          </button>
-          <button onClick={()=>{localStorage.setItem('healstory.guest_chat_banner_dismissed','1');setGuestChatBannerDismissed(true);}}
-            aria-label="닫기"
-            style={{border:'none',background:'none',color:'var(--color-on-surface-variant)',cursor:'pointer',padding:2,display:'flex',alignItems:'center',flexShrink:0}}>
-            {sym('close',18,'var(--color-on-surface-variant)')}
           </button>
         </div>
       )}
@@ -4183,12 +4317,15 @@ export default function App(){
         </div>
       )}
 
-      {/* AI 정리 결과 참고용 고지 — 인사·미리보기·요약 등 모든 채팅 상태에서 항상 보이게 둔다 */}
+      {/* AI 정리 결과 참고용 고지 — 인사·미리보기·요약 등 모든 채팅 상태에서 항상 보이게 둔다(2줄·좌측 정렬) */}
       <div style={{padding:'0 16px 6px',flexShrink:0}}>
-        <MedicalDisclaimerNote kind="chat" style={{textAlign:'center'}}/>
+        <MedicalDisclaimerNote kind="chat" style={{textAlign:'left'}}/>
       </div>
+      </>)}
+      </>
+      )}
 
-      {/* Composer */}
+      {/* Composer — 비로그인·한도 소진 시에도 보여 주되 입력·음성·전송을 비활성화하고 클릭 시 로그인/수기 등록으로 안내 */}
       <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden
         onChange={e=>{void addPhotos(e.target.files).catch(()=>setSnackbar('파일을 읽지 못했어요.'));e.target.value='';}}/>
       <ChatComposerFilled
@@ -4200,7 +4337,10 @@ export default function App(){
         isListening={isListening}
         isTranscribing={isTranscribing}
         hasAttachments={chatPhotos.length>0&&chatMode!=='healthcard'}
-        hint={chatMode==='healthcard'?'복용 중인 약, 알레르기, 기록한 증상·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined}
+        disabled={composerDisabled}
+        placeholder={composerPlaceholder}
+        onDisabledClick={guestLocked?goToLogin:chatExhausted?openManual:undefined}
+        hint={!guestLocked&&!chatExhausted?(chatMode==='healthcard'?'복용 중인 약, 알레르기, 기록한 증상·부작용':showFirstRecordHint?'오늘의 첫 기록을 해보세요':undefined):undefined}
         onDismissHint={showFirstRecordHint?dismissChatHint:undefined}
         style={{borderTop:'1px solid var(--color-outline-variant)',flexShrink:0,paddingBottom:'calc(var(--spacing-lg) + env(safe-area-inset-bottom))'}}
       />

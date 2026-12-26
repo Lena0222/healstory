@@ -7,6 +7,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -164,6 +165,11 @@ function deviceMode() {
   window.localStorage.setItem('storage_mode', 'device');
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
+// AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 이미 있는 로그인 사용자로 연다.
+function loginSession() {
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+}
 function setInput(input, value) {
   const proto = input.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
@@ -184,7 +190,7 @@ async function openCalendar() {
   // 1) 채팅 '직접 입력하기' — 본문 중앙이 아니라 입력창 위 작은 보조 칩
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
+  loginSession();
   setRecords([record({id: 'c1', date: '2026-12-01'})]);
   await mount();
   await tap(byLabel('기록하기'));

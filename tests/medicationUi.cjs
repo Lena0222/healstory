@@ -6,6 +6,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -44,17 +45,10 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {const chain = {order: async () => ({data: state.recordsRows, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     throw new Error('unexpected table ' + table);
   },
@@ -128,7 +122,13 @@ async function tap(el) {await act(async () => {click(el);}); await settle();}
 function recordsInStorage() {return JSON.parse(window.localStorage.getItem(REC_KEY) || '[]');}
 function healthCardInStorage() {return JSON.parse(window.localStorage.getItem(HC_KEY) || 'null');}
 function setRecords(recs) {window.localStorage.setItem(REC_KEY, JSON.stringify(recs));}
-function setHealthCard(card) {window.localStorage.setItem(HC_KEY, JSON.stringify(card));}
+function setHealthCard(card) {
+  // 로그인(클라우드) 모드에서도 채팅이 건강카드 온보딩이 아닌 기록 모드로 열리도록, 완전히 빈 카드에는 표시용 메모를 하나 둔다.
+  const c = {...card};
+  const any = ['medications', 'allergies', 'conditions', 'familyHistory', 'pastMedications', 'supplements', 'vaccinations'].some(k => (c[k] || []).length > 0);
+  if (!any) c.conditions = ['기타 메모'];
+  window.localStorage.setItem(HC_KEY, JSON.stringify(c));
+}
 function record(over = {}) {
   return {id: 'r1', date: '2026-12-01', dateNote: '', category: '일상·증상', title: '두통', hospital: '', body: '두통', original: '두통', cost: '', planned: false, photos: [], ...over};
 }
@@ -168,7 +168,7 @@ function reset() {
   chatResponder = null;
 }
 function deviceMode() {
-  window.localStorage.setItem('storage_mode', 'device');
+  uiCloud.loginSession(state);
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
 

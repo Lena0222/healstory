@@ -10,6 +10,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -72,17 +73,10 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {return {order: async () => ({data: state.recordsRows, error: null})};},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     if (table === 'pending_chat_drafts') {
       if (state.pendingTableMissing) throw new Error("relation \"public.pending_chat_drafts\" does not exist");
@@ -221,8 +215,11 @@ async function mount(wait = 1750) {
 async function unmount() {await act(async () => {reactRoot.unmount();});}
 
 function deviceMode() {
+  // AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
   window.localStorage.setItem('healstory.first_run.done', '1');
-  window.localStorage.setItem('storage_mode', 'device');
+  state.session = {access_token: 'access-token', user: loggedInUser()};
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+  state.recordsRows = [];
 }
 function todayStr() {
   const d = new Date();
@@ -290,7 +287,7 @@ const singleReply = (title) => ({
   assert.equal(window.localStorage.getItem('healstory.chat_session.guest'), null);
 
   // ════════════════════════════════════════════════════════════
-  // 1) 대화 유지 — 채팅창을 닫거나 앱을 다시 열어도 대화가 남는다 (guest 키)
+  // 1) 대화 유지 — 채팅창을 닫거나 앱을 다시 열어도 대화가 남는다 (로그인 사용자 키)
   // ════════════════════════════════════════════════════════════
   resetAll(); deviceMode();
   state.chatResponder = () => jsonRes(200, questionReply('어느 병원에 다녀오셨나요?'));
@@ -299,8 +296,8 @@ const singleReply = (title) => ({
   await tap(byText('진료를 다녀왔어요'));
   await settle(100);
   assert.match(text(), /어느 병원에 다녀오셨나요\?/);
-  const saved1 = JSON.parse(window.localStorage.getItem('healstory.chat_session.guest') || 'null');
-  assert.ok(saved1, 'guest 세션 키에 저장');
+  const saved1 = JSON.parse(window.localStorage.getItem('healstory.chat_session.user-1') || 'null');
+  assert.ok(saved1, '로그인 사용자 세션 키에 저장');
   assert.equal(saved1.chatMessages.length, 2, '사용자 메시지 + AI 질문 저장');
   assert.equal(saved1.chatMessages[0].content, '진료를 다녀왔어요');
 
@@ -363,7 +360,7 @@ const singleReply = (title) => ({
   assert.equal(recs.length, 1, '기록 1건 저장');
   assert.equal(recs[0].title, '두통 진료');
   assert.doesNotMatch(text(), /이렇게 기록할까요\?/, '저장 후 미리보기 닫힘');
-  const savedSession = JSON.parse(window.localStorage.getItem('healstory.chat_session.guest') || 'null');
+  const savedSession = JSON.parse(window.localStorage.getItem('healstory.chat_session.user-1') || 'null');
   assert.ok(savedSession, '세션 유지');
   assert.ok(savedSession.chatMessages.some(m => m.saved === true && /기록을 저장했어요/.test(m.content)), '저장 완료 표시가 채팅 내역에 남는다');
 
@@ -388,9 +385,9 @@ const singleReply = (title) => ({
   // 3) past 모드 여러 줄 — 진행 문구 + 기록 목록 context 미전송
   // ════════════════════════════════════════════════════════════
   resetAll(); deviceMode();
-  window.localStorage.setItem('onrecord.entries.v1', JSON.stringify([
+  uiCloud.seedCloudRecords(state, [
     {id: 'r1', date: todayStr(), dateNote: '', category: '검사·치료', title: '기존 혈액검사', hospital: '온유내과', body: 'TSH', original: '혈액검사', cost: '12000', planned: false, photos: []},
-  ]));
+  ]);
   let releaseSecond = null;
   state.chatResponder = (body, idx) => {
     if (body.mode === 'past' && idx === 1) return jsonRes(200, questionReply('언제쯤 다녀오셨나요?'));

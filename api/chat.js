@@ -1,4 +1,5 @@
 import apiGuard from '../src/lib/apiGuard.cjs';
+import aiUsage from '../src/lib/aiUsage.cjs';
 
 // P0-7: 입력 크기 제한
 // - messages 최대 30개, 메시지 1개당 최대 4000자, context(기록·건강카드) 직렬화 30,000자
@@ -166,7 +167,7 @@ export function normalizeChatCategory(raw) {
   if (CATEGORY_ALIAS[name]) return CATEGORY_ALIAS[name];
   if (/갑상선|내분비/.test(name)) return '검사·치료';
   if (/피부/.test(name)) return '일상·증상';
-  if (/여성|산부인과|생리/.test(name)) return '여성 건강';
+  if (/여성|산부인과|생리|배란|월경|PMS|생리통/i.test(name)) return '여성 건강';
   if (/치과|교정|치아/.test(name)) return '치과·교정';
   if (/검사|치료|검진/.test(name)) return '검사·치료';
   return '일상·증상';
@@ -298,8 +299,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
-  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  // 토큰 검증(필수 — 비로그인 차단 401) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true, requireAuth: true});
   if (!guard.ok) return;
 
   const { messages, mode, context, attachments: rawAttachments, draftId: rawDraftId } = req.body || {};
@@ -374,6 +375,16 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: apiGuard.MESSAGES.CONFIG_ERROR });
   }
 
+  // 일일 사용량 사전 차단 — Gemini 호출 전에 확인만 하고, 차감(+1)은 응답 성공 뒤에만 한다.
+  const usageCheck = await aiUsage.checkAiUsage('chat', guard.token);
+  if (!usageCheck.ok) {
+    console.error('[api/chat] usage check failed:', usageCheck.error, usageCheck.status || '');
+    return res.status(503).json({ error: aiUsage.MESSAGES.USAGE_UNAVAILABLE });
+  }
+  if (!usageCheck.allowed) {
+    return res.status(429).json(aiUsage.limitExceededBody('chat', usageCheck));
+  }
+
   // 방법 A: 로그인 사용자 + 유효한 draftId + Bearer 토큰이 있으면 백그라운드 초안 행을 동기화한다.
   const pendingUserId = guard.userId || (guard.user && guard.user.id ? String(guard.user.id) : '');
   const pendingToken = apiGuard.getBearerToken(req);
@@ -411,6 +422,7 @@ ${buildPastContextBlock(context)}
 - date_note: 날짜 불확실 시 원문 그대로. 확실하면 null.
 - end_date: 기간 기록의 종료일(YYYY-MM-DD). 하루짜리면 null.
 - category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" 중 하나 (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
+- 생리·배란기·월경·생리통 등 병원 방문 없는 여성 주기 기록은 category를 "여성 건강", hospital: null, planned: false(과거·오늘)로 추출한다.
 - title, hospital, body, cost, planned, missing, question, new_medications
 ${MED_RULES}
 
@@ -438,6 +450,7 @@ ${MED_RULES}
 - end_date: 기간 기록의 종료일(YYYY-MM-DD). 하루짜리 기록이면 null.
 ${MED_RULES}
 - category: 반드시 아래 4개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
+- 생리·배란기·월경·생리통 등 병원 방문 없는 여성 주기 기록은 category를 "여성 건강", hospital: null, planned: false(과거·오늘)로 추출한다.
 - title: 한 줄 제목 (예: "혈압약 처방", "갑상선 초음파 검사", "피검사 예정")
 - hospital: 병원명. 없으면 null.
 - body: 상세 메모. 없으면 null.
@@ -657,7 +670,9 @@ ${buildRangeRules(todayKST)}
     }
 
     if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'ready', result_json: parsed });
-    return res.status(200).json(parsed);
+    // Gemini 응답이 성공했을 때만 +1 차감하고 이번 요청 기준 usage를 내려준다.
+    const usage = await aiUsage.recordSuccessUsage('chat', guard.token, usageCheck);
+    return res.status(200).json({ ...parsed, usage });
   } catch (e) {
     console.error('[api/chat] handler error:', e && e.stack ? e.stack : e);
     if (pendingDraft) await syncPendingDraft(pendingDraft, { status: 'error', error_message: SAFE_SERVER_ERROR });

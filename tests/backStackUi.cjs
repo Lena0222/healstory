@@ -10,6 +10,7 @@ const Module = require('node:module');
 const {JSDOM} = require('jsdom');
 
 const root = process.cwd();
+const uiCloud = require('./uiCloudMock.cjs');
 
 // ── jsdom globals ──
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -42,17 +43,10 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {const chain = {order: async () => ({data: state.recordsRows, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     throw new Error('unexpected table ' + table);
   },
@@ -141,6 +135,14 @@ function deviceMode() {
   window.localStorage.setItem('healstory.fab_hint.seen', '1');
   window.localStorage.setItem('healstory.chat_hint.dismissed', '1');
 }
+// AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
+function loginSession() {
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('healstory.fab_hint.seen', '1');
+  window.localStorage.setItem('healstory.chat_hint.dismissed', '1');
+}
 // 하드웨어/브라우저 뒤로가기: history.back() → popstate. jsdom 히스토리 이동은 비동기라 잠시 기다린다.
 async function back() {
   await act(async () => {
@@ -155,8 +157,8 @@ async function back() {
   // 1) 탭 → 바텀시트 → 추가 모달(겹침): 뒤로가기 한 번에 한 레이어씩
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
-  window.localStorage.setItem(REC_KEY, JSON.stringify([record()]));
+  loginSession();
+  uiCloud.seedCloudRecords(state, [record()]);
   await mount();
   assert.equal(tabSelected('홈'), 'true', '메인 홈 진입');
   assert.equal(hasSentinel(), false, '메인 홈(레벨 0)에서는 sentinel 없음');

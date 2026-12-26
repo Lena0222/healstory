@@ -61,7 +61,8 @@
     "test:step2": "node tests/step2Data.cjs && node tests/step2Ui.cjs",
     "test:uxbatch1": "node tests/uxBatch1Ui.cjs",
     "test:policy": "node tests/policyComplianceUi.cjs",
-    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:back && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent && npm run test:step2 && npm run test:uxbatch1 && npm run test:policy",
+    "test:aiusage": "node tests/aiUsageGuard.cjs",
+    "test": "npm run test:logic && npm run test:healthcard && npm run test:healthcard-ui && npm run test:auth && npm run test:ui && npm run test:back && npm run test:chat && npm run test:mic && npm run test:category && npm run test:meds && npm run test:p0 && npm run test:polish && npm run test:consent && npm run test:step2 && npm run test:uxbatch1 && npm run test:policy && npm run test:aiusage",
     "test:p0": "node tests/policies.cjs && node tests/sqlDocs.cjs && node tests/securityApi.cjs && node tests/supportApi.cjs && node tests/storageApi.cjs && node tests/p0Ui.cjs"
   },
   "private": true

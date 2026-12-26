@@ -1,6 +1,7 @@
 // /api/transcribe — 브라우저에서 녹음한 음성(MediaRecorder)을 Gemini로 보내 한국어 그대로 받아쓴다.
 // 비밀 키(GEMINI_API_KEY)는 서버 환경변수에만 둔다.
 import apiGuard from '../src/lib/apiGuard.cjs';
+import aiUsage from '../src/lib/aiUsage.cjs';
 
 // P0-7: base64 문자열 기준 4.5MB 이내로 입력 크기를 제한한다.
 export const MAX_AUDIO_BASE64_LENGTH = Math.floor(4.5 * 1024 * 1024); // 4,718,592자
@@ -121,8 +122,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
-  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  // 토큰 검증(필수 — 비로그인 차단 401) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true, requireAuth: true});
   if (!guard.ok) return;
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -140,6 +141,16 @@ export default async function handler(req, res) {
   if (!apiKey) {
     console.error('[api/transcribe] GEMINI_API_KEY is not configured');
     return res.status(500).json({ error: apiGuard.MESSAGES.CONFIG_ERROR });
+  }
+
+  // 일일 사용량 사전 차단 — Gemini 호출 전에 확인만 하고, 차감(+1)은 응답 성공 뒤에만 한다.
+  const usageCheck = await aiUsage.checkAiUsage('transcribe', guard.token);
+  if (!usageCheck.ok) {
+    console.error('[api/transcribe] usage check failed:', usageCheck.error, usageCheck.status || '');
+    return res.status(503).json({ error: aiUsage.MESSAGES.USAGE_UNAVAILABLE });
+  }
+  if (!usageCheck.allowed) {
+    return res.status(429).json(aiUsage.limitExceededBody('transcribe', usageCheck));
   }
 
   const cleanMimeType = cleanAudioMimeType(mimeType);
@@ -239,8 +250,10 @@ export default async function handler(req, res) {
     const parts = data?.candidates?.[0]?.content?.parts;
     const raw = Array.isArray(parts) ? parts.map(p => (typeof p?.text === 'string' ? p.text : '')).join('') : '';
     const text = sanitizeTranscriptText(raw);
+    // Gemini 응답이 성공했을 때만 +1 차감하고 이번 요청 기준 usage를 내려준다.
+    const usage = await aiUsage.recordSuccessUsage('transcribe', guard.token, usageCheck);
 
-    return res.status(200).json({ text });
+    return res.status(200).json({ text, usage });
   } catch (e) {
     console.error('[api/transcribe] handler error:', e && e.stack ? e.stack : e);
     return res.status(500).json({ error: SAFE_SERVER_ERROR });

@@ -1,4 +1,5 @@
 import apiGuard from '../src/lib/apiGuard.cjs';
+import aiUsage from '../src/lib/aiUsage.cjs';
 
 // P0-7: 입력 크기 제한
 export const MAX_HEALTH_CARD_MESSAGES = 30;
@@ -200,8 +201,8 @@ export function shouldSkipFollowup(card, lastUserText) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({error: 'Method not allowed'});
 
-  // 토큰 검증(있을 때) → IP/유저 rate limit → AI 국외이전 동의 확인
-  const guard = await apiGuard.guardAiRequest(req, res, {consent: true});
+  // 토큰 검증(필수 — 비로그인 차단 401) → IP/유저 rate limit → AI 국외이전 동의 확인
+  const guard = await apiGuard.guardAiRequest(req, res, {consent: true, requireAuth: true});
   if (!guard.ok) return;
 
   const body = req.body || {};
@@ -240,6 +241,16 @@ export default async function handler(req, res) {
   if (!apiKey) {
     console.error('[api/health-card] GEMINI_API_KEY is not configured');
     return res.status(500).json({error: apiGuard.MESSAGES.CONFIG_ERROR});
+  }
+
+  // 일일 사용량 사전 차단 — Gemini 호출 전에 확인만 하고, 차감(+1)은 응답 성공 뒤에만 한다.
+  const usageCheck = await aiUsage.checkAiUsage('health_card', guard.token);
+  if (!usageCheck.ok) {
+    console.error('[api/health-card] usage check failed:', usageCheck.error, usageCheck.status || '');
+    return res.status(503).json({error: aiUsage.MESSAGES.USAGE_UNAVAILABLE});
+  }
+  if (!usageCheck.allowed) {
+    return res.status(429).json(aiUsage.limitExceededBody('health_card', usageCheck));
   }
 
   const lastUserText = userMessages[userMessages.length - 1].content;
@@ -392,6 +403,8 @@ export default async function handler(req, res) {
     // 1차 답변만 왔고(아직 유도 질문 전) 명확한 종료·전체 답변이 아니면 후속 유도 질문을 던진다.
     const firstTurn = userMessages.length <= 1;
     const needsFollowup = firstTurn && !shouldSkipFollowup(merged, lastUserText);
+    // Gemini 응답이 성공했을 때만 +1 차감하고 이번 요청 기준 usage를 내려준다.
+    const usage = await aiUsage.recordSuccessUsage('health_card', guard.token, usageCheck);
     if (needsFollowup) {
       const partial = {...base, ...ext};
       return res.status(200).json({
@@ -399,9 +412,10 @@ export default async function handler(req, res) {
         question: HEALTH_CARD_FOLLOWUP_QUESTION,
         ...partial,
         partial,
+        usage,
       });
     }
-    return res.status(200).json({done: true, question: null, ...base, ...ext});
+    return res.status(200).json({done: true, question: null, ...base, ...ext, usage});
   } catch (e) {
     console.error('[api/health-card] handler error:', e && e.stack ? e.stack : e);
     return res.status(500).json({error: SAFE_SERVER_ERROR});

@@ -10,6 +10,8 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const usageMock = require('./aiUsageRpcMock.cjs');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -179,16 +181,24 @@ async function testChatApi() {
 
   async function call(body, geminiReply) {
     process.env.GEMINI_API_KEY = 'test-key';
+    process.env.SUPABASE_URL = 'https://proj.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    require(path.resolve(root, 'src/lib/apiGuard.cjs')).resetRateLimit();
     const captured = [];
     const originalFetch = global.fetch;
-    global.fetch = async (url, init) => {
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      const rpc = usageMock.usageRpcResponse(u, init);
+      if (rpc) return rpc;
+      if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+      if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
       captured.push({url, request: JSON.parse(init.body)});
       return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: JSON.stringify(geminiReply)}]}}]})};
     };
     const resObj = {statusCode: 200, payload: null};
     const res = {status(code) {resObj.statusCode = code; return res;}, json(p) {resObj.payload = p; return res;}};
     try {
-      await handler({method: 'POST', body}, res);
+      await handler({method: 'POST', headers: {authorization: 'Bearer token-ok'}, body}, res);
     } finally {
       global.fetch = originalFetch;
     }
@@ -268,10 +278,12 @@ async function testGeminiClient() {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = function () {};
 
+  const uiState = {session: null, recordsRows: [], healthCardRow: null};
   const supabaseMock = {
+    _state: uiState,
     auth: {
-      getSession: async () => ({data: {session: null}}),
-      getUser: async () => ({data: {user: null}}),
+      getSession: async () => ({data: {session: uiState.session}}),
+      getUser: async () => ({data: {user: uiState.session?.user || null}}),
       onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
       signOut: async () => ({error: null}),
     },
@@ -281,10 +293,10 @@ async function testGeminiClient() {
         return {select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: null, error: {code: '42P01', message: 'no table'}})}; return chain;}, upsert: async () => ({error: null})};
       }
       if (table === 'health_cards') {
-        return {select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: null, error: null})}; return chain;}, upsert: async () => ({error: null})};
+        return uiCloud.makeCloudHealthCardsTable(uiState);
       }
       if (table === 'records') {
-        return {select() {return {order: async () => ({data: [], error: null})};}, upsert: async () => ({error: null}), delete: () => ({eq: async () => ({error: null})})};
+        return uiCloud.makeCloudRecordsTable(uiState);
       }
       throw new Error('unexpected table ' + table);
     },
@@ -390,7 +402,8 @@ async function testUi(loadFile, jsonRes, supabaseMock) {
     await settle(120);
   }
 
-  const state = {calls: {chat: []}, chatResponse: null, chatReject: false};
+  const state = supabaseMock._state;
+  state.calls = {chat: []};
   global.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u === '/api/chat') {
@@ -413,9 +426,10 @@ async function testUi(loadFile, jsonRes, supabaseMock) {
   }
   async function unmount() {await act(async () => {reactRoot.unmount();});}
   function deviceMode() {
+    // AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
+    uiCloud.loginSession(state);
+    state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
     window.localStorage.setItem('healstory.first_run.done', '1');
-    window.localStorage.setItem('storage_mode', 'device');
-    window.localStorage.setItem('healstory.fab_hint.seen', '1');
   }
   function storedRecords() {return JSON.parse(window.localStorage.getItem(REC_KEY) || '[]');}
 
@@ -439,8 +453,9 @@ async function testUi(loadFile, jsonRes, supabaseMock) {
   const singleRec = {id: 'single1', title: '두통', date: D1, dateNote: '', category: '일상·증상', hospital: '', body: '', original: '', cost: '', planned: false, photos: []};
 
   window.localStorage.clear();
+  state.session = null; state.recordsRows = []; state.healthCardRow = null;
   deviceMode();
-  window.localStorage.setItem(REC_KEY, JSON.stringify([rangeRec, singleRec]));
+  uiCloud.seedCloudRecords(state, [rangeRec, singleRec]);
   window.history.replaceState({}, '', '/');
   window.confirm = () => true;
   await mount();
@@ -506,6 +521,7 @@ async function testUi(loadFile, jsonRes, supabaseMock) {
 
   // ── E) Gemini 전체 장애 시 로컬 기간 파서 ──
   window.localStorage.clear();
+  state.session = null; state.recordsRows = []; state.healthCardRow = null;
   deviceMode();
   window.history.replaceState({}, '', '/');
   state.chatReject = true;

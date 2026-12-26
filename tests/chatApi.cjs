@@ -22,12 +22,22 @@ function loadApi() {
 
 const api = loadApi();
 const handler = api.default;
+const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 
 async function call(body, geminiReply, opts = {}) {
+  guard.resetRateLimit();
   process.env.GEMINI_API_KEY = 'test-key';
+  process.env.SUPABASE_URL = 'https://proj.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'anon-key';
   const captured = [];
   const originalFetch = global.fetch;
-  global.fetch = async (url, init) => {
+  global.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const rpc = usageMock.usageRpcResponse(u, init);
+    if (rpc) return rpc;
+    if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+    if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
     captured.push({url, request: JSON.parse(init.body)});
     return {
       ok: true,
@@ -41,7 +51,7 @@ async function call(body, geminiReply, opts = {}) {
     json(payload) {out.body = payload; return res;},
   };
   try {
-    await handler({method: opts.method || 'POST', body}, res);
+    await handler({method: opts.method || 'POST', headers: {authorization: 'Bearer token-ok'}, body}, res);
   } finally {
     global.fetch = originalFetch;
   }
@@ -167,13 +177,23 @@ function reply(extracted, extra = {}) {
   assert.equal(api.parseGeminiJson('설명입니다. {"a":2} 끝').a, 2, '앞뒤 설명이 있어도 JSON 꺼내기');
   assert.throws(() => api.parseGeminiJson('no json here'));
   async function callRaw(rawText) {
+    guard.resetRateLimit();
     process.env.GEMINI_API_KEY = 'test-key';
+    process.env.SUPABASE_URL = 'https://proj.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
     const originalFetch = global.fetch;
-    global.fetch = async () => ({ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: rawText}]}}]})});
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      const rpc = usageMock.usageRpcResponse(u, init);
+      if (rpc) return rpc;
+      if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+      if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
+      return {ok: true, status: 200, json: async () => ({candidates: [{content: {parts: [{text: rawText}]}}]})};
+    };
     const out = {status: 200, body: null};
     const res = {status(code) {out.status = code; return res;}, json(payload) {out.body = payload; return res;}};
     try {
-      await handler({method: 'POST', body: {messages: [{role: 'user', content: '과거 진료 여러 개'}], mode: 'past'}}, res);
+      await handler({method: 'POST', headers: {authorization: 'Bearer token-ok'}, body: {messages: [{role: 'user', content: '과거 진료 여러 개'}], mode: 'past'}}, res);
     } finally {
       global.fetch = originalFetch;
     }

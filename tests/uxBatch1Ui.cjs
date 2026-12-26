@@ -10,6 +10,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -24,25 +25,21 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 window.HTMLElement.prototype.scrollIntoView = function () {};
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const state = {chatCalls: []};
+const state = {session: null, recordsRows: [], healthCardRow: null, chatCalls: []};
 function jsonRes(status, payload) {
   return {ok: status >= 200 && status < 300, status, json: async () => payload};
 }
 const supabaseMock = {
   auth: {
-    getSession: async () => ({data: {session: null}}),
-    getUser: async () => ({data: {user: null}}),
+    getSession: async () => ({data: {session: state.session}}),
+    getUser: async () => ({data: {user: state.session?.user || null}}),
     onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
     signOut: async () => ({error: null}),
   },
   rpc: async () => ({data: null, error: {code: 'PGRST202', message: 'Could not find the function'}}),
   from(table) {
-    if (table === 'health_cards') {
-      return {select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: null, error: null})}; return chain;}, upsert: async () => ({error: null})};
-    }
-    if (table === 'records') {
-      return {select() {const chain = {order: async () => ({data: [], error: null})}; return chain;}, upsert: async () => ({error: null}), delete: () => ({eq: async () => ({error: null})})};
-    }
+    if (table === 'health_cards') return uiCloud.makeCloudHealthCardsTable(state);
+    if (table === 'records') return uiCloud.makeCloudRecordsTable(state);
     throw new Error('unexpected table ' + table);
   },
 };
@@ -141,6 +138,17 @@ function reset() {
   window.localStorage.clear();
   window.history.replaceState(null, '', '/');
   state.chatCalls = [];
+  state.session = null;
+  state.recordsRows = [];
+  state.healthCardRow = null;
+}
+// AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 이미 있는 로그인 사용자로 연다.
+function loginSession() {
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  window.localStorage.setItem('healstory.fab_hint.seen', '1');
+  window.localStorage.setItem('healstory.chat_hint.dismissed', '1');
 }
 function deviceMode() {
   window.localStorage.setItem('storage_mode', 'device');
@@ -157,9 +165,9 @@ function seedRecords(list) {window.localStorage.setItem(REC_KEY, JSON.stringify(
   // 1) 홈: 빈 날짜 안내 카드 + 직접 입력하기 버튼 제거 + 스타터 → 채팅 즉시 전송
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
+  loginSession();
   const pastDate = (() => {const d = new Date(); d.setDate(d.getDate() - 20); return iso(d);})();
-  seedRecords([record({id: 'old1', date: pastDate, title: '지난달 진료'})]);
+  uiCloud.seedCloudRecords(state, [record({id: 'old1', date: pastDate, title: '지난달 진료'})]);
   await mount();
 
   assert.equal(byLabel('직접 입력하기'), undefined, '홈에는 떠 있는 직접 입력하기 버튼이 없다');
@@ -297,8 +305,8 @@ function seedRecords(list) {window.localStorage.setItem(REC_KEY, JSON.stringify(
   // 3) 캘린더 빈 날짜 스타터: 미래 날짜 선택 → 그 날짜로 채팅 전송 + 전체 기록 오버레이 UI 닫기 버튼
   // ════════════════════════════════════════════════════════════
   reset();
-  deviceMode();
-  seedRecords(many);
+  loginSession();
+  uiCloud.seedCloudRecords(state, many);
   await mount();
   await tap(byLabel('캘린더'));
   // 오늘 날짜 셀(선택된 날)은 기록이 없음 → 빈 날짜 카드의 스타터 탭

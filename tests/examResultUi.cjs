@@ -6,6 +6,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -44,17 +45,10 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {const chain = {order: async () => ({data: state.recordsRows, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     throw new Error('unexpected table ' + table);
   },
@@ -168,7 +162,9 @@ function reset() {
   chatResponder = null;
 }
 function deviceMode() {
-  window.localStorage.setItem('storage_mode', 'device');
+  // AI 채팅은 로그인 후에만 쓴다 — 기본 건강카드가 이미 있는 로그인 사용자로 연다.
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
 function record(over = {}) {

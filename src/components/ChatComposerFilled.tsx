@@ -22,6 +22,11 @@ export type ChatComposerFilledProps = React.HTMLAttributes<HTMLDivElement> & {
   isTranscribing?: boolean;
   // 사진·PDF를 첨부한 상태: 텍스트가 비어도 전송 버튼(arrow_upward)으로 보낼 수 있다.
   hasAttachments?: boolean;
+  // 비로그인·오늘 한도 소진 등으로 AI 채팅을 쓸 수 없을 때: 입력·음성·전송을 비활성화한다.
+  disabled?: boolean;
+  placeholder?: string;
+  // 비활성 상태에서 입력창을 누르면 호출(로그인 유도·직접 입력 안내 등)
+  onDisabledClick?: () => void;
 };
 
 const S: React.CSSProperties = {
@@ -34,9 +39,9 @@ const S: React.CSSProperties = {
   userSelect:'none',
 };
 
-export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, isTranscribing=false, hasAttachments=false, style, ...props}: ChatComposerFilledProps) {
+export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hint, onDismissHint, isListening=false, isTranscribing=false, hasAttachments=false, disabled=false, placeholder='건강 기록 남기기', onDisabledClick, style, onClick, ...props}: ChatComposerFilledProps) {
   const hasText = value.trim().length > 0;
-  const canSend = hasText || hasAttachments;
+  const canSend = (hasText || hasAttachments) && !disabled;
   const taRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
@@ -56,6 +61,8 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
   return (
     <div
       {...props}
+      data-composer-disabled={disabled?'true':undefined}
+      onClick={(e)=>{if(disabled){e.preventDefault();onDisabledClick?.();}else{onClick?.(e);}}}
       style={{
         backgroundColor:'var(--color-surface)',
         padding:'var(--spacing-lg)',
@@ -63,6 +70,7 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
         flexDirection:'column',
         gap:'var(--spacing-sm)',
         boxSizing:'border-box',
+        cursor:disabled?'pointer':undefined,
         ...style,
       }}
     >
@@ -107,22 +115,24 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
         display:'flex',
         alignItems:'flex-end',
       }}>
-        <button onClick={onAdd} aria-label="첨부" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:'pointer',flexShrink:0,color:'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
+        <button onClick={onAdd} disabled={disabled} aria-label="첨부" style={{width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'transparent',cursor:disabled?'not-allowed':'pointer',flexShrink:0,color:disabled?'var(--color-on-surface-muted)':'var(--color-on-surface)',WebkitTapHighlightColor:'transparent'}}>
           <span style={S}>add</span>
         </button>
         <textarea
           ref={taRef}
           rows={1}
           value={value}
+          disabled={disabled}
           onChange={e => onChange?.(e.target.value)}
           onKeyDown={e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-          placeholder="건강 기록 남기기"
-          style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0,resize:'none',maxHeight:120,overflowY:'auto',padding:'12px 4px',boxSizing:'border-box'}}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          style={{flex:1,border:'none',outline:'none',fontSize:16,lineHeight:'24px',fontWeight:400,color:disabled?'var(--color-on-surface-muted)':'var(--color-on-surface)',backgroundColor:'transparent',fontFamily:'inherit',minWidth:0,resize:'none',maxHeight:120,overflowY:'auto',padding:'12px 4px',boxSizing:'border-box',cursor:disabled?'pointer':undefined}}
         />
         <div data-composer-actions style={{display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
         <button
           onClick={onMic}
-          disabled={isTranscribing}
+          disabled={isTranscribing||disabled}
           aria-label={micLabel}
           aria-pressed={isListening}
           data-mic-button
@@ -132,8 +142,8 @@ export function ChatComposerFilled({value='', onChange, onSend, onAdd, onMic, hi
             width:48,height:48,display:'flex',alignItems:'center',justifyContent:'center',borderRadius:'50%',flexShrink:0,
             border:'none',
             background:isListening?'var(--color-error-container)':'transparent',
-            color:isListening?'var(--color-error)':isTranscribing?'var(--color-primary)':'var(--color-on-surface)',
-            cursor:isTranscribing?'not-allowed':'pointer',
+            color:isListening?'var(--color-error)':isTranscribing?'var(--color-primary)':disabled?'var(--color-on-surface-muted)':'var(--color-on-surface)',
+            cursor:isTranscribing||disabled?'not-allowed':'pointer',
             boxShadow:isListening?'0 0 0 2px var(--color-error)':'none',
             WebkitTapHighlightColor:'transparent',
           }}

@@ -192,8 +192,10 @@ async function mount(wait = 1700) {
 async function unmount() {await act(async () => {reactRoot.unmount();});}
 
 function deviceMode() {
+  // AI 채팅·첨부 전송은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
   window.localStorage.setItem('healstory.first_run.done', '1');
-  window.localStorage.setItem('storage_mode', 'device');
+  state.session = {access_token: 'access-token', user: loggedInUser()};
+  state.healthCardRow = {medications: ['약A'], allergies: [], conditions: [], family_history: []};
 }
 function loginScreen() {window.localStorage.setItem('healstory.first_run.done', '1');}
 function loggedInUser(metaOver = {}) {
@@ -229,7 +231,7 @@ function photoCount() {return document.querySelectorAll('[data-chat-photo]').len
 
 (async () => {
   // ════════════════════════════════════════════════════════════
-  // 1) 게스트: 텍스트 없이 사진만 첨부 → 전송 버튼 활성화 + 기본 문구 + attachments 전달
+  // 1) 로그인 사용자: 텍스트 없이 사진만 첨부 → 전송 버튼 활성화 + 기본 문구 + attachments 전달
   // ════════════════════════════════════════════════════════════
   resetAll(); deviceMode();
   await mount();
@@ -252,7 +254,7 @@ function photoCount() {return document.querySelectorAll('[data-chat-photo]').len
   await settle(120);
   assert.equal(state.calls.chat.length, 1, '/api/chat 1회 호출');
   const req1 = state.calls.chat[0];
-  assert.equal(req1.headers.Authorization, undefined, '게스트는 Authorization 없음');
+  assert.equal(req1.headers.Authorization, 'Bearer access-token', '로그인 세션 토큰을 Authorization 헤더로 첨부');
   assert.equal(req1.body.messages[req1.body.messages.length - 1].content, DEFAULT_PROMPT, '텍스트 없으면 기본 안내 문구로 전송');
   assert.equal(req1.body.attachments.length, 1, 'attachments 1개');
   assert.deepEqual(req1.body.attachments[0], {mimeType: 'image/png', data: PNG_B64}, 'MIME + base64 data');

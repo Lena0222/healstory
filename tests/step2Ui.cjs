@@ -12,6 +12,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -89,7 +90,7 @@ const supabaseMock = {
     if (table === 'records') {
       return {
         select() {return {order: async () => ({data: state.recordsRows, error: null})};},
-        upsert: async (row, opts) => {state.calls.recUpserts.push({row: JSON.parse(JSON.stringify(row)), opts}); return {error: null};},
+        upsert: async (row, opts) => {state.calls.recUpserts.push({row: JSON.parse(JSON.stringify(row)), opts}); uiCloud.writeLocalRecordRow(row); return {error: null};},
         delete: () => ({eq: async (col, val) => {state.calls.recDeletes.push({col, val}); return {error: null};}}),
       };
     }
@@ -193,6 +194,12 @@ const today = (() => {const d = new Date(); return `${d.getFullYear()}-${String(
 function deviceMode() {
   window.localStorage.setItem('healstory.first_run.done', '1');
   window.localStorage.setItem('storage_mode', 'device');
+}
+// AI 채팅은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
+function loginSession() {
+  window.localStorage.setItem('healstory.first_run.done', '1');
+  state.session = {access_token: 'access-token', user: loggedInUser()};
+  state.healthCardRow = {medications: ['약A'], allergies: [], conditions: [], family_history: []};
 }
 function loginScreen() {window.localStorage.setItem('healstory.first_run.done', '1');}
 function loggedInUser(metaOver = {}) {
@@ -339,7 +346,7 @@ function stored() {try {return JSON.parse(window.localStorage.getItem(REC_KEY) |
   // ════════════════════════════════════════════════════════════
   // 5) AI 추출 카테고리 6종→4종 정규화 + 미리보기 수정
   // ════════════════════════════════════════════════════════════
-  resetAll(); deviceMode();
+  resetAll(); loginSession();
   state.chatResponse = jsonRes(200, {
     intent: 'single', summary: null, items: [], missing: [], question: null, new_medications: [],
     extracted: {date: today, date_note: null, category: '갑상선·내분비', title: '갑상선 초음파', hospital: '온유내과', body: '갑상선 초음파를 봤어요', cost: null, planned: false},

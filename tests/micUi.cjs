@@ -6,6 +6,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -220,7 +221,9 @@ function setAudioContextEnv(amplitude) {
 // 무음/짧은 녹음 방어 기준(0.6초)을 넘기기 위해 실제로 조금 기다린다.
 async function recordFor(ms = 660) {await settle(ms);}
 function deviceMode() {
-  window.localStorage.setItem('storage_mode', 'device');
+  // 음성 입력(AI)은 로그인 후에만 쓴다 — 로그인 세션 + 기본 건강카드가 있는 상태로 연다.
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
 async function openChat() {

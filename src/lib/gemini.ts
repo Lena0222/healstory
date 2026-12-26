@@ -26,6 +26,8 @@ export interface ChatResponse {
   missing: string[];
   question: string | null;
   new_medications?: string[];
+  // 이번 요청 기준 오늘 AI 사용량(서버가 성공 응답에만 내려준다).
+  usage?: {kind?: string; used: number; limit: number; remaining: number; date?: string};
 }
 
 export interface HealthCard {
@@ -49,6 +51,8 @@ export interface HealthCardExtraction extends Omit<HealthCard, 'pastMedications'
   question: string | null;
   /** false면 아직 유도 질문 단계(프리뷰로 넘어가지 않음), true면 최종 추출 완료 */
   done: boolean;
+  /** 이번 요청 기준 오늘 AI 사용량(health_card) */
+  usage?: {kind?: string; used: number; limit: number; remaining: number; date?: string};
 }
 
 import {supabase} from './supabase';
@@ -77,7 +81,15 @@ async function postJson(url: string, body: unknown): Promise<any> {
   });
   let data: any = null;
   try {data = await res.json();} catch {data = null;}
-  if (!res.ok) throw new Error(data?.error || `요청을 처리하지 못했어요 (${res.status})`);
+  if (!res.ok) {
+    // 상태 코드·일일 한도 코드·usage를 오류 객체에 실어 화면에서 남은 횟수를 바로 갱신할 수 있게 한다.
+    const err: any = new Error(data?.error || `요청을 처리하지 못했어요 (${res.status})`);
+    err.status = res.status;
+    if (data?.code) err.code = data.code;
+    if (data?.scope) err.scope = data.scope;
+    if (data?.usage) err.usage = data.usage;
+    throw err;
+  }
   if (!data) throw new Error('응답이 비어 있어요.');
   return data;
 }
@@ -155,6 +167,7 @@ export async function extractHealthCard(
     question: done ? null : question,
     done,
   };
+  if (data?.usage && typeof data.usage === 'object') out.usage = data.usage;
   const hasKey = (camel: string, snake: string) => !!data && typeof data === 'object' && (camel in data || snake in data);
   const past = strArr(data?.pastMedications ?? data?.past_medications);
   if (past.length || hasKey('pastMedications', 'past_medications')) out.pastMedications = past;

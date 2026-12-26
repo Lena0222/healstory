@@ -9,6 +9,7 @@ const path = require('node:path');
 const babel = require('@babel/core');
 const Module = require('node:module');
 const {JSDOM} = require('jsdom');
+const uiCloud = require('./uiCloudMock.cjs');
 
 const root = process.cwd();
 
@@ -64,7 +65,7 @@ for (const sec of privacyDoc.sections) {
 }
 for (const kw of [
   '김지현', 'jgim53722@gmail.com', 'Supabase ap-northeast-2', '서울 리전',
-  'Google LLC (미국)', 'Gemini API', '무료 체험(무료 티어)', '모델 학습 및 품질 개선',
+  'Google LLC (미국)', 'Gemini API', '유료 Gemini API', '모델 학습 및 품질 개선에 활용되지 않습니다',
   '음성 입력', '사진·PDF', '회원탈퇴', '내 데이터 관리', '기록한 증상·부작용',
   '이 화면은 본인이 기록한 개인 메모이며, 의학적 진단·치료를 대체하지 않아요. 의료 상담은 전문 의료진과 상의하세요.',
   'AI 정리 결과는 참고용이며 오류가 있을 수 있어요. 진단·처방 판단은 의사와 상의하세요.',
@@ -104,19 +105,22 @@ const supabaseMock = {
       };
     }
     if (table === 'health_cards') {
-      return {
-        select() {const chain = {eq() {return chain;}, maybeSingle: async () => ({data: state.healthCardRow, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-      };
+      return uiCloud.makeCloudHealthCardsTable(state);
     }
     if (table === 'records') {
-      return {
-        select() {const chain = {order: async () => ({data: state.recordsRows, error: null})}; return chain;},
-        upsert: async () => ({error: null}),
-        delete: () => ({eq: async () => ({error: null})}),
-      };
+      return uiCloud.makeCloudRecordsTable(state);
     }
     throw new Error('unexpected table ' + table);
+  },
+  storage: {
+    from() {
+      return {
+        upload: async () => ({error: null}),
+        createSignedUrl: async () => ({data: {signedUrl: 'https://signed.example/x'}, error: null}),
+        getPublicUrl: (p) => ({data: {publicUrl: `https://x/${p}`}}),
+        remove: async () => ({error: null}),
+      };
+    },
   },
 };
 
@@ -223,6 +227,12 @@ function deviceMode() {
   window.localStorage.setItem('storage_mode', 'device');
   window.localStorage.setItem('healstory.first_run.done', '1');
 }
+// AI 채팅·음성은 로그인 후에만 쓸 수 있다 — 기본 건강카드가 있는 로그인 사용자로 연다.
+function loginSession() {
+  uiCloud.loginSession(state);
+  state.healthCardRow = {medications: ['루틴약'], allergies: [], conditions: [], family_history: [], past_medications: [], supplements: [], vaccinations: [], specialty_cards: {}};
+  window.localStorage.setItem('healstory.first_run.done', '1');
+}
 function setRecorderEnv() {
   window.MediaRecorder = FakeRecorder;
   window.navigator.mediaDevices = {getUserMedia: async () => new FakeStream()};
@@ -241,7 +251,7 @@ async function attachFiles(files) {
 }
 
 const DISCLAIMER_HC = '이 화면은 본인이 기록한 개인 메모이며, 의학적 진단·치료를 대체하지 않아요. 의료 상담은 전문 의료진과 상의하세요.';
-const DISCLAIMER_CHAT = 'AI 정리 결과는 참고용이며 오류가 있을 수 있어요. 진단·처방 판단은 의사와 상의하세요.';
+const DISCLAIMER_CHAT = 'AI 정리 결과는 참고용이며 오류가 있을 수 있어요.\n진단·처방 판단은 의사와 상의하세요.';
 const DISCLAIMER_ATTACH = '선택한 사진·PDF만 글자 정리에 사용해요. 주민등록번호 등 민감한 정보는 가리고 올려 주세요.';
 
 (async () => {
@@ -297,12 +307,15 @@ const DISCLAIMER_ATTACH = '선택한 사진·PDF만 글자 정리에 사용해�
   // ════════════════════════════════════════════════════════════
   // 2) 채팅 — AI 참고용 고지 + 사진·PDF 첨부 주의 + 첫 녹음 마이크 안내
   // ════════════════════════════════════════════════════════════
-  reset(); deviceMode(); setRecorderEnv();
+  reset(); loginSession(); setRecorderEnv();
   await mount();
   await openChat();
   const chatNote = document.querySelector('[data-disclaimer="chat"]');
   assert.ok(chatNote, '채팅 AI 참고용 고지');
   assert.equal((chatNote.textContent || '').trim(), DISCLAIMER_CHAT, '채팅 고지 문구');
+  assert.equal(chatNote.style.whiteSpace, 'pre-line', '채팅 고지는 2줄 줄바꿈(pre-line)');
+  assert.equal(chatNote.style.textAlign, 'left', '채팅 하단 고지 좌측 정렬');
+  assert.equal((chatNote.textContent || '').split('\n').length, 2, '채팅 고지 2줄');
   assert.equal(document.querySelector('[data-disclaimer="attachment"]'), null, '첨부 전에는 첨부 고지 없음');
 
   const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -330,5 +343,5 @@ const DISCLAIMER_ATTACH = '선택한 사진·PDF만 글자 정리에 사용해�
   assert.equal(FakeRecorder.instances.length, 2);
   await unmount();
 
-  console.log('PASS: policyComplianceUi — 건강카드·채팅·과별시트 의료 면책 고지, 기록한 증상·부작용 라벨(수정 플레이스홀더 포함), 사진·PDF 첨부 주의 고지, 첫 녹음 1회 마이크 사용 안내(확인 후 녹음·localStorage 저장·재표시 없음), 공개 /privacy.html 원문(policies.ts 전체 일치·운영자·서울 리전·Gemini 국외 이전·무료 티어 고지·삭제 권리·의료 면책)과 dist 빌드 복사·서버 라우트·반응형 메타');
+  console.log('PASS: policyComplianceUi — 건강카드·채팅·과별시트 의료 면책 고지(채팅 2줄·좌측 정렬), 기록한 증상·부작용 라벨(수정 플레이스홀더 포함), 사진·PDF 첨부 주의 고지, 첫 녹음 1회 마이크 사용 안내(확인 후 녹음·localStorage 저장·재표시 없음), 공개 /privacy.html 원문(policies.ts 전체 일치·운영자·서울 리전·Gemini 국외 이전·유료 Gemini API 고지·삭제 권리·의료 면책)과 dist 빌드 복사·서버 라우트·반응형 메타');
 })().catch(e => {console.error(e); process.exit(1);});

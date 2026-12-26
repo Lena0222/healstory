@@ -22,12 +22,22 @@ function loadApi() {
 
 const api = loadApi();
 const handler = api.default;
+const guard = require(path.resolve(process.cwd(), 'src/lib/apiGuard.cjs'));
+const usageMock = require('./aiUsageRpcMock.cjs');
 
 async function call(body, geminiReply) {
+  guard.resetRateLimit();
   process.env.GEMINI_API_KEY = 'test-key';
+  process.env.SUPABASE_URL = 'https://proj.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'anon-key';
   const captured = [];
   const originalFetch = global.fetch;
-  global.fetch = async (url, init) => {
+  global.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const rpc = usageMock.usageRpcResponse(u, init);
+    if (rpc) return rpc;
+    if (u.includes('/auth/v1/user')) return usageMock.jsonRes(200, {id: 'user-1', email: 'u@example.com'});
+    if (u.includes('/rest/v1/profiles')) return usageMock.jsonRes(200, []);
     captured.push({url, request: JSON.parse(init.body)});
     return {
       ok: true,
@@ -41,7 +51,7 @@ async function call(body, geminiReply) {
     json(payload) {out.body = payload; return res;},
   };
   try {
-    await handler({method: 'POST', body}, res);
+    await handler({method: 'POST', headers: {authorization: 'Bearer token-ok'}, body}, res);
   } finally {
     global.fetch = originalFetch;
   }
