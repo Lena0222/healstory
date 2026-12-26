@@ -8,6 +8,7 @@ export interface Database {
           id: string;
           user_id: string;
           date: string | null;
+          end_date: string | null;
           category: string;
           title: string;
           note: string | null;
@@ -25,6 +26,7 @@ export interface Database {
           id?: string;
           user_id: string;
           date?: string | null;
+          end_date?: string | null;
           category: string;
           title: string;
           note?: string | null;
@@ -40,6 +42,7 @@ export interface Database {
         };
         Update: {
           date?: string | null;
+          end_date?: string | null;
           category?: string;
           title?: string;
           note?: string | null;

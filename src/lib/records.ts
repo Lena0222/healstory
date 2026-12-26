@@ -1,13 +1,15 @@
 import {supabase} from './supabase';
 import type {RecordItem, RecordPhoto} from '../model';
-import {key} from '../model';
+import {key, normalizeEndDate} from '../model';
 import {resolvePhotoUrl} from './storage';
 
-function toRow(item: RecordItem, userId: string) {
+// 기간 기록 종료일 — 비어 있거나 시작일과 같거나 앞서면 null로 저장한다.
+export function toRow(item: RecordItem, userId: string) {
   return {
     id:        item.id,
     user_id:   userId,
     date:      item.date || null,
+    end_date:  normalizeEndDate(item.date, item.endDate) || null,
     category:  item.category,
     title:     item.title,
     note:      item.body || null,
@@ -32,10 +34,13 @@ async function photosFromRow(rowPhotos: unknown): Promise<RecordPhoto[]> {
   })));
 }
 
-async function fromRow(row: any): Promise<RecordItem> {
+// end_date 컬럼이 없던 시절의 행(end_date undefined/null)도 하루짜리 기록으로 그대로 읽는다.
+export async function fromRow(row: any): Promise<RecordItem> {
+  const date = row.date ?? '';
   return {
     id:       row.id,
-    date:     row.date ?? '',
+    date,
+    endDate:  normalizeEndDate(date, row.end_date) ?? '',
     dateNote: row.date_note ?? '',
     category: row.category,
     title:    row.title,

@@ -172,6 +172,28 @@ export function normalizeChatCategory(raw) {
   return '일상·증상';
 }
 
+// 기간 기록 종료일(end_date) 정규화 — 유효한 YYYY-MM-DD이면서 시작일(date)보다 뒤일 때만 인정한다.
+// 비어 있거나 형식이 틀리거나 시작일과 같거나 앞서면 null(하루짜리 기록).
+export function normalizeEndDate(date, end) {
+  const valid = (s) => {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const [y, m, d] = s.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  };
+  if (!valid(date) || !valid(end)) return null;
+  if (end <= date) return null;
+  return end;
+}
+
+// 기간 기록(end_date) 규칙 — SYSTEM·PAST_SYSTEM 공통
+function buildRangeRules(todayKST) {
+  return `- end_date: 기간 기록의 종료일(YYYY-MM-DD). 시작일과 종료일이 있는 **하나의 연속된 기간·사건**을 말하면(예: "1일부터 3일까지 생리했어", "12/1~12/3 감기몸살", "어제부터 오늘까지 열 났어") intent는 "single"로 하고, date에는 시작일(YYYY-MM-DD)·end_date에는 종료일(YYYY-MM-DD)을 넣는다. 종료일을 버리거나 별개의 항목으로 쪼개지 않는다.
+- 하루만 말했거나 기간이 아니면 end_date는 null이다. end_date는 date보다 뒤여야 하며, date와 같거나 앞서면 null로 한다.
+- end_date도 date와 같은 연도 기준으로 계산한다: 연도를 말하지 않았으면 오늘(${todayKST})이 속한 ${todayKST.slice(0, 4)}년을 쓴다.
+- 예: "1일부터 3일까지 생리했어" → date: ${todayKST.slice(0, 8)}01, end_date: ${todayKST.slice(0, 8)}03, category: "여성 건강". "어제부터 오늘까지 열 났어" → date: 어제(YYYY-MM-DD), end_date: 오늘(${todayKST}).`;
+}
+
 export const EXAM_KIND_MISSING = '검사 종류';
 export const EXAM_KIND_QUESTION = '어떤 검사인지도 알려주시겠어요? (예: 피검사, 초음파, 건강검진)';
 // 구체적인 검사 종류(예: 피검사, 혈액검사, 초음파, MRI, 위내시경, 종합건강검진 등)
@@ -381,17 +403,19 @@ export default async function handler(req, res) {
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 ${HEALTH_CARD_RULES}
 ${ATTACHMENT_RULES}
+${buildRangeRules(todayKST)}
 ${buildPastContextBlock(context)}
 
 추출 필드와 응답 형식은 아래 동일:
 - date: YYYY-MM-DD. 모호하면 추정값. 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로. 확실하면 null.
+- end_date: 기간 기록의 종료일(YYYY-MM-DD). 하루짜리면 null.
 - category: "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" 중 하나 (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
 - title, hospital, body, cost, planned, missing, question, new_medications
 ${MED_RULES}
 
 응답 형식 (JSON만):
-{"extracted":{date,date_note,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
+{"extracted":{date,date_note,end_date,category,title,hospital,body,cost,planned},"missing":[],"question":null,"new_medications":[{"name":"약이름","frequency":"routine"|"occasional"}]}`;
 
   const contextBlock = context?.records?.length || context?.healthCard
     ? `\n\n[사용자 저장 기록 참고 데이터]\n기본 건강카드(현재 복용약·알레르기·진단·가족력 + 확장: 과거 장기복용 약 pastMedications, 영양제 supplements, 예방접종 vaccinations, 과별 상시 이력 specialtyCards): ${JSON.stringify(context.healthCard || {})}\n저장된 진료 기록(${(context.records || []).length}건): ${JSON.stringify((context.records || []).slice(0, 60))}`
@@ -411,6 +435,7 @@ ${MED_RULES}
 추출 필드(extracted 및 items[] 각 항목 공통):
 - date: YYYY-MM-DD 형식. 모호하면 추정값 제안 (예: "겨울쯤"→해당 연도 12-01). 전혀 모르면 null.
 - date_note: 날짜 불확실 시 원문 그대로 (예: "2023년 겨울쯤"). 확실하면 null.
+- end_date: 기간 기록의 종료일(YYYY-MM-DD). 하루짜리 기록이면 null.
 ${MED_RULES}
 - category: 반드시 아래 4개 중 하나 — "일상·증상" | "여성 건강" | "치과·교정" | "검사·치료" (갑상선·내분비 진료·검사는 "검사·치료", 피부 증상은 "일상·증상")
 - title: 한 줄 제목 (예: "혈압약 처방", "갑상선 초음파 검사", "피검사 예정")
@@ -426,7 +451,7 @@ ${MED_RULES}
   "intent": "single" | "batch" | "summary",
   "summary": null,
   "items": [],
-  "extracted": { "date": null, "date_note": null, "category": "일상·증상", "title": "", "hospital": null, "body": null, "cost": null, "planned": false },
+  "extracted": { "date": null, "date_note": null, "end_date": null, "category": "일상·증상", "title": "", "hospital": null, "body": null, "cost": null, "planned": false },
   "missing": [],
   "question": null,
   "new_medications": [{ "name": "약이름", "frequency": "routine" | "occasional" }]
@@ -447,6 +472,7 @@ ${MED_RULES}
 - 의학적 판단(진단, 원인, 약 추천)은 절대 하지 않는다.
 ${HEALTH_CARD_RULES}
 ${ATTACHMENT_RULES}
+${buildRangeRules(todayKST)}
 - 사용자가 "저장"이나 "맞아"라고 하면 question을 null로 반환한다.${contextBlock}`;
 
   // 첨부 사진·PDF는 마지막 user 메시지의 parts에 inline_data로 붙인다.
@@ -601,6 +627,10 @@ ${ATTACHMENT_RULES}
           obj.date = todayKST;
         }
       }
+      // end_date 방어: 유효한 YYYY-MM-DD이면서 date보다 뒤일 때만 남긴다(모델이 endDate로 보내도 호환).
+      const rawEnd = obj.end_date !== undefined ? obj.end_date : obj.endDate;
+      obj.end_date = normalizeEndDate(obj.date, rawEnd);
+      delete obj.endDate;
     };
 
     if (parsed && typeof parsed === 'object') {

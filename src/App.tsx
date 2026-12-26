@@ -1,5 +1,7 @@
 import React,{useState,useEffect,useRef,useCallback} from 'react';
-import {RecordItem,Category,key,iso,dateLabel,blank,parseEntry} from './model';
+import {RecordItem,Category,key,iso,dateLabel,blank,parseEntry,
+  normalizeEndDate,recordEndDate,isRangeRecord,recordSpansDate,rangeBarEdges,
+  recordDateLabel,recordShortLabel,parseKoreanRangeText} from './model';
 import {normalizeCategory,normalizeAiCategory,categoryOptions} from './lib/categories';
 import {toCsv,parseCsv} from './lib/csv';
 import {TopAppBar,GNB,RecordFab,CategoryFilter,CategoryFilterBar,ListItem,Card,Badge,
@@ -111,7 +113,7 @@ const PAST_STARTER='예전에 다녀온 진료 추가하기';
 const EXAM_SPECIFIC_RE=/피\s*검사|혈액\s*검사|채혈|초음파|MRI|MRA|CT|PET|엑스레이|X-?ray|내시경|건강\s*검진|종합\s*검진|종합\s*건강\s*검진|소변\s*검사|요\s*검사|심전도|맘모그래피|유방\s*촬영|조직\s*검사|세포\s*검사|자궁경부|골밀도|폐기능|청력\s*검사|시력\s*검사|혈당\s*검사|콜레스테롤|간기능|신기능|알레르기\s*검사|유전자\s*검사|정밀\s*검사|홀터|Holter/i;
 // 당일 홈 '검사결과 기록하기' 버튼 대상: 예정 상태이면서 검사·검진 기록인 것.
 const isExamPlanned=(r:RecordItem)=>r.planned===true&&(r.category==='검사·치료'||/검사|검진/.test(`${r.title} ${r.body||''}`));
-type ExamExtract={title?:string|null;hospital?:string|null;body?:string|null;cost?:string|number|null;category?:string|null;date?:string|null;dateNote?:string|null};
+type ExamExtract={title?:string|null;hospital?:string|null;body?:string|null;cost?:string|number|null;category?:string|null;date?:string|null;dateNote?:string|null;end_date?:string|null;endDate?:string|null};
 // 예정 검사 기록(r.id)을 '다녀온' 결과 기록으로 전환한다. 기존 메모와 새 결과를 합치고 원문·첨부는 보존한다.
 function mergeExamResult(base:RecordItem,ex:ExamExtract,userText:string,photos:RecordItem['photos']):RecordItem{
   const exTitle=(ex.title||'').trim();
@@ -127,7 +129,9 @@ function mergeExamResult(base:RecordItem,ex:ExamExtract,userText:string,photos:R
   const hospital=(ex.hospital||'').trim()||base.hospital;
   const category=(base.category||(ex.category as Category)||'검사·치료') as Category;
   const original=[(base.original||'').trim(),userText.trim()].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n');
-  return {...base,title,hospital,body,category,date:(ex.date||base.date),dateNote:(ex.dateNote||base.dateNote),cost,planned:false,original:original||base.original,photos:[...(base.photos||[]),...photos]};
+  const nextDate=ex.date||base.date;
+  const nextEnd=normalizeEndDate(nextDate,ex.end_date??ex.endDate)||normalizeEndDate(nextDate,base.endDate)||'';
+  return {...base,title,hospital,body,category,date:nextDate,endDate:nextEnd,dateNote:(ex.dateNote||base.dateNote),cost,planned:false,original:original||base.original,photos:[...(base.photos||[]),...photos]};
 }
 const isPdf=(p:{name:string;url:string})=>p.name.toLowerCase().endsWith('.pdf')||p.url.startsWith('data:application/pdf')||p.url.toLowerCase().includes('.pdf');
 // 서버가 원인별로 정리해 내려준 안내문(타임아웃·혼잡·설정 오류 등)은 그대로 유지하고,
@@ -303,8 +307,43 @@ function CatDot({cat}:{cat:Category}){
   return <span style={{display:'inline-block',width:8,height:8,borderRadius:'50%',backgroundColor:CAT_COLORS[cat]||'var(--color-primary)',flexShrink:0}}/>;
 }
 
+// 기간 기록(date~endDate)을 주간 달력에서 이어지는 막대로 그리는 하루치 조각.
+// 시작일(또는 주 시작일)은 왼쪽, 종료일(또는 주 종료일)은 오른쪽을 둥글게 하고, 이어지는 쪽은 평평하게 붙여
+// 칸을 넘어 하나의 막대로 보이게 한다. 하루짜리 기록은 기존 알약 UI를 그대로 쓴다.
+function RangeBar({r,date,weekStart,weekEnd,color,showLabel}:{r:RecordItem;date:string;weekStart:string;weekEnd:string;color:string;showLabel:boolean}){
+  const end=recordEndDate(r);
+  const {leftRound,rightRound}=rangeBarEdges(r.date,end,date,weekStart,weekEnd);
+  const radius=`${leftRound?'9999px':'0'} ${rightRound?'9999px':'0'} ${rightRound?'9999px':'0'} ${leftRound?'9999px':'0'}`;
+  return(
+    <div data-range-bar={r.id} data-range-date={date}
+      data-range-start={date===r.date?'true':'false'} data-range-end={date===end?'true':'false'}
+      data-cap-left={leftRound?'round':'flat'} data-cap-right={rightRound?'round':'flat'}
+      style={{flexShrink:0,height:24,display:'flex',alignItems:'center',margin:'0 -2px',boxSizing:'border-box',
+        padding:showLabel?'0 6px':'0',overflow:'hidden',borderRadius:radius,
+        backgroundColor:`color-mix(in srgb, ${color} 24%, var(--color-elevated-surface))`}}>
+      {showLabel&&(
+        <span style={{fontSize:12,lineHeight:'16px',fontWeight:600,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+          {r.title}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Gemini가 완전히 내려갔을 때를 위한 로컬 기간 기록 초안 — "1일부터 3일까지 생리했어" 같은 문장에서
+// 시작일·종료일을 직접 읽어 저장 전 미리보기로 띄운다.
+function buildLocalRangeDraft(raw:string,today:string):RecordItem|null{
+  const rng=parseKoreanRangeText(raw,today);
+  if(!rng)return null;
+  const costMatch=raw.match(/([\d,]+)\s*원/);
+  const cat:Category=/치과|스케일링|충치|교정/.test(raw)?'치과·교정':/검사|혈액|갑상선|내과|초음파/.test(raw)?'검사·치료':/산부인과|생리|여성|분비물|출혈|유방/.test(raw)?'여성 건강':'일상·증상';
+  const title=raw.trim().replace(/([\d,]+)\s*원/,'').replace(/\s*(?:했어요?|였어요?|이었어요?|이야|야)\.?$/,'').trim().slice(0,32)||'기간 기록';
+  return {id:crypto.randomUUID(),date:rng.date,endDate:rng.endDate,dateNote:'',category:cat,title,hospital:'',body:raw,original:raw,cost:costMatch?costMatch[1].replaceAll(',',''):'',planned:/예정/.test(raw),photos:[]};
+}
+
 // ── Record row card ────────────────────────────────────────────
 function RecordRow({r,onClick}:{r:RecordItem;onClick:()=>void}){
+  const range=isRangeRecord(r)?recordShortLabel(r):'';
   return(
     <button onClick={onClick} style={{width:'100%',display:'flex',alignItems:'center',gap:'var(--spacing-md)',padding:'var(--spacing-md) var(--spacing-lg)',background:'none',border:'none',cursor:'pointer',textAlign:'left',transition:'background .15s'}}
       onMouseEnter={e=>(e.currentTarget.style.backgroundColor='var(--color-outline-variant)')}
@@ -315,7 +354,7 @@ function RecordRow({r,onClick}:{r:RecordItem;onClick:()=>void}){
       </div>
       <div style={{flex:1,minWidth:0}}>
         <div style={{fontSize:'var(--text-title-small-size)',fontWeight:'var(--text-title-small-weight)',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
-        <div style={{fontSize:'var(--text-body-small-size)',color:'var(--color-on-surface-muted)',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.hospital||r.body.slice(0,30)}</div>
+        <div style={{fontSize:'var(--text-body-small-size)',color:'var(--color-on-surface-muted)',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{range?`${range} · `:''}{r.hospital||r.body.slice(0,30)}</div>
       </div>
       {r.planned&&<Badge color="Neutral" label="예정"/>}
       <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="var(--color-on-surface-muted)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6"/></svg>
@@ -495,7 +534,7 @@ export default function App(){
   // AI 호출 없는 직접(수동) 기록 입력 모달
   const [manualOpen,setManualOpen]=useState(false);
   const [manualError,setManualError]=useState('');
-  const [manualForm,setManualForm]=useState({title:'',date:'',dateUnknown:false,category:'일상·증상',hospital:'',cost:'',body:'',planned:false});
+  const [manualForm,setManualForm]=useState({title:'',date:'',endDate:'',dateUnknown:false,category:'일상·증상',hospital:'',cost:'',body:'',planned:false});
 
   // 비로그인 안내 배너 (최초 1회 닫기)
   const [deviceMode,setDeviceMode]=useState(()=>localStorage.getItem('storage_mode')==='device');
@@ -1216,6 +1255,7 @@ export default function App(){
     setManualForm({
       title:'',
       date:homeDate||today,
+      endDate:'',
       dateUnknown:false,
       category:catList.find(c=>c.name==='일상·증상')?.name||catList[0]?.name||'일상·증상',
       hospital:'',cost:'',body:'',planned:false,
@@ -1232,6 +1272,7 @@ export default function App(){
       id:crypto.randomUUID(),
       title,
       date,
+      endDate:date?(normalizeEndDate(date,manualForm.endDate)||''):'',
       dateNote:manualForm.dateUnknown?'날짜 미확인':'',
       category,
       hospital:manualForm.hospital.trim(),
@@ -1312,10 +1353,11 @@ export default function App(){
         const one=res.items[0];
         const safe=guardRelativeDate(one.date||'',one.date_note||'',userText,today,effectiveMode!=='past');
         const oneCat=normalizeAiCategory(one.category,catList.map(c=>c.name)) as Category;
+        const oneEnd=normalizeEndDate(safe.date,one.end_date??one.endDate)||'';
         const item:RecordItem=examContext
-          ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:oneCat,date:safe.date,dateNote:safe.dateNote},content,photos)
+          ?mergeExamResult(examContext,{title:one.title,hospital:one.hospital,body:one.body,cost:one.cost,category:oneCat,date:safe.date,dateNote:safe.dateNote,end_date:oneEnd||null},content,photos)
           :{
-            id:crypto.randomUUID(),date:safe.date,dateNote:safe.dateNote,
+            id:crypto.randomUUID(),date:safe.date,endDate:oneEnd,dateNote:safe.dateNote,
             category:oneCat,title:one.title||'',hospital:one.hospital||'',
             body:one.body||'',original:content,cost:costValue(one.cost),planned:one.planned??false,photos,
           };
@@ -1326,6 +1368,7 @@ export default function App(){
         return {
           id:crypto.randomUUID(),
           date:safe.date,
+          endDate:normalizeEndDate(safe.date,it.end_date??it.endDate)||'',
           dateNote:safe.dateNote,
           category:normalizeAiCategory(it.category,catList.map(c=>c.name)) as Category,
           title:it.title||'',
@@ -1353,11 +1396,13 @@ export default function App(){
       // 추출 완료 — preview 단계로
       const safe=guardRelativeDate(res.extracted.date||'',res.extracted.date_note||'',userText,today,effectiveMode!=='past');
       const extractedCat=normalizeAiCategory(res.extracted.category,catList.map(c=>c.name)) as Category;
+      const extractedEnd=normalizeEndDate(safe.date,res.extracted.end_date??res.extracted.endDate)||'';
       const item:RecordItem=examContext
-        ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:extractedCat,date:safe.date,dateNote:safe.dateNote},content,photos)
+        ?mergeExamResult(examContext,{title:res.extracted.title,hospital:res.extracted.hospital,body:extractedBody,cost:res.extracted.cost,category:extractedCat,date:safe.date,dateNote:safe.dateNote,end_date:extractedEnd||null},content,photos)
         :{
           id:crypto.randomUUID(),
           date:safe.date,
+          endDate:extractedEnd,
           dateNote:safe.dateNote,
           category:extractedCat,
           title:res.extracted.title||'',
@@ -1392,6 +1437,9 @@ export default function App(){
         });
         setBatchDrafts(fallbackBatch);setChatStep('preview');return;
       }
+      // 기간 표현("1일부터 3일까지 생리했어" 등)이면 로컬에서 기간 기록 초안을 만든다.
+      const localRange=buildLocalRangeDraft(raw,today);
+      if(localRange){setDraft(localRange);setChatMode('record');setChatStep('preview');return;}
       setChatMessages(m=>[...m,{role:'assistant',content:'조금 더 자세히 말씀해 주시면(예: 언제, 어느 병원, 어떤 증상/치료였는지) 바로 정리해 드릴게요!'}]);
     }
   },[examContext,today,catList]);
@@ -1473,6 +1521,9 @@ export default function App(){
         setChatStep('preview');
         return;
       }
+      // 간단한 기간 표현("1일부터 3일까지", "12/1~12/3" 등)이면 로컬에서 기간 기록 초안을 띄운다.
+      const localRange=buildLocalRangeDraft(raw,today);
+      if(localRange){setDraft(localRange);setChatStep('preview');return;}
       if(/요약|정리|모아/.test(raw)){
         if(!records.length){
           setChatMessages(m=>[...m,{role:'assistant',content:'아직 저장된 건강 기록이 없어요.'}]);
@@ -1509,7 +1560,10 @@ export default function App(){
     if(!draft)return;
     // 저장 직전 한 번 더 — 복용약 빈도를 미리보기에서 바꿨거나 body 에 빠졌으면 "[복용약] ..." 줄을 반영한다.
     const withMeds=newMedSuggestion.length?{...draft,body:appendMedicationNote(draft.body,newMedSuggestion)}:draft;
-    const finalDraft=draft.date?{...withMeds,dateNote:withMeds.dateNote==='날짜 미확인'?'':withMeds.dateNote}:withMeds;
+    // 저장 직전 종료일을 한 번 더 정리한다 — 시작일과 같거나 앞서거나 비면 기간 없는 하루짜리 기록.
+    const normalizedEnd=normalizeEndDate(withMeds.date,withMeds.endDate)||'';
+    const withRange={...withMeds,endDate:normalizedEnd};
+    const finalDraft=draft.date?{...withRange,dateNote:withRange.dateNote==='날짜 미확인'?'':withRange.dateNote}:withRange;
     const wasExam=!!examContext&&finalDraft.id===examContext.id;
     if(saveRecord(finalDraft)){
       const savedLabel=wasExam?'검사 결과를 기록했어요!':'기록을 저장했어요!';
@@ -1725,9 +1779,13 @@ export default function App(){
 
   const filtRecs=calCat==='전체'?records:records.filter(r=>r.category===calCat);
   const horizon=new Date(now.getFullYear(),now.getMonth()+3,now.getDate());
-  const upcoming=records.filter(r=>r.planned&&r.date>=today&&r.date<=isoDate(horizon)).sort((a,b)=>a.date.localeCompare(b.date));
-  const homeRecs=records.filter(r=>r.date===homeDate);
-  const calDayRecs=filtRecs.filter(r=>r.date===calDate);
+  // 기간 기록은 date~endDate 모든 날에 포함된다(하루짜리는 date 하루만).
+  const upcoming=records.filter(r=>r.planned&&recordEndDate(r)>=today&&r.date<=isoDate(horizon)).sort((a,b)=>a.date.localeCompare(b.date));
+  const homeRecs=records.filter(r=>recordSpansDate(r,homeDate));
+  const calDayRecs=filtRecs.filter(r=>recordSpansDate(r,calDate));
+  // 주간 달력(홈) 기간 막대의 주 경계 — 하루가 속한 일~토 범위
+  const homeWeekDates=weekDays.map(d=>isoDate(d));
+  const homeWeekStart=homeWeekDates[0],homeWeekEnd=homeWeekDates[6];
 
   // ── 뒤로가기(Android 하드웨어 back·브라우저 뒤로) 히스토리 스택 ─────────
   // 화면 상태에서 지금 닫을 수 있는 레이어를 아래→위(먼저 열린 것→나중에 겹친 것) 순서로 모은다.
@@ -1954,7 +2012,9 @@ export default function App(){
             const isSelected=dateISO===homeDate;
             const isSunday=i===0;
             const isSaturday=i===6;
-            const dayRecs=records.filter(r=>r.date===dateISO);
+            const dayRecs=records.filter(r=>recordSpansDate(r,dateISO));
+            const dayRangeRecs=dayRecs.filter(isRangeRecord);
+            const daySingleRecs=dayRecs.filter(r=>!isRangeRecord(r));
             const solarColor=isSelected?'var(--color-secondary)':isToday?'var(--color-primary)':isSunday?'var(--color-secondary)':isSaturday?'var(--color-category-thyroid)':'var(--color-on-surface)';
             const solarWeight=(isToday||isSelected)?700:500;
             return(
@@ -1968,19 +2028,23 @@ export default function App(){
                 <div style={{display:'flex',flexDirection:'column',height:48,paddingTop:4,textAlign:'center'}}>
                   <span style={{fontSize:16,lineHeight:'24px',fontWeight:solarWeight,color:solarColor}}>{d.getDate()}</span>
                 </div>
-                {/* Event stack */}
+                {/* Event stack — 기간 기록은 이어지는 막대로, 하루짜리 기록은 기존 알약으로 */}
                 <div style={{display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
-                  {dayRecs.length>0&&(
+                  {dayRangeRecs.map(r=>(
+                    <RangeBar key={r.id} r={r} date={dateISO} weekStart={homeWeekStart} weekEnd={homeWeekEnd} color={catColor(r.category)}
+                      showLabel={dateISO===r.date||dateISO===homeWeekStart}/>
+                  ))}
+                  {daySingleRecs.length>0&&(
                     <div style={{display:'flex',alignItems:'center',height:24,padding:'0 4px',borderRadius:4,
-                      backgroundColor:catColor(dayRecs[0].category),overflow:'hidden'}}>
+                      backgroundColor:catColor(daySingleRecs[0].category),overflow:'hidden'}}>
                       <span style={{flex:1,minWidth:0,fontSize:14,lineHeight:'20px',fontWeight:500,color:'var(--color-on-primary)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                        {dayRecs[0].title}
+                        {daySingleRecs[0].title}
                       </span>
                     </div>
                   )}
-                  {dayRecs.length>1&&(
+                  {daySingleRecs.length>1&&(
                     <span style={{fontSize:14,lineHeight:'20px',fontWeight:400,color:'var(--color-on-surface-variant)',textAlign:'center'}}>
-                      +{dayRecs.length-1}개
+                      +{daySingleRecs.length-1}개
                     </span>
                   )}
                 </div>
@@ -2009,7 +2073,7 @@ export default function App(){
                 key={r.id}
                 state="Active"
                 category={r.category||'기록'}
-                date={homeDate===today?'오늘':short(homeDate)}
+                date={isRangeRecord(r)?recordShortLabel(r):homeDate===today?'오늘':short(homeDate)}
                 title={r.title}
                 summary={r.hospital||r.body||'자세히 보기'}
                 style={{width:'100%',maxWidth:'100%'}}
@@ -2065,7 +2129,7 @@ export default function App(){
             {i>0&&<div style={{height:1,backgroundColor:'var(--color-outline-variant)',marginLeft:16}}/>}
             <ListItem
               title={r.title}
-              subtitle={`${short(r.date)} · ${r.hospital||r.category}`}
+              subtitle={`${recordShortLabel(r)} · ${r.hospital||r.category}`}
               trailing="Arrow"
               onClick={()=>{setDetail(r);setDetailEdit({...r});setDetailEditing(false);}}
             />
@@ -2095,7 +2159,7 @@ export default function App(){
 
     // Calendar-scoped upcoming (filtered by category)
     const calUpcoming=records.filter(r=>
-      r.planned&&r.date>=today&&r.date<=isoDate(horizon)&&
+      r.planned&&recordEndDate(r)>=today&&r.date<=isoDate(horizon)&&
       (calCat==='전체'||r.category===calCat)
     ).sort((a,b)=>a.date.localeCompare(b.date));
 
@@ -2144,23 +2208,29 @@ export default function App(){
 
         {/* Calendar grid */}
         <div style={{width:'100%',backgroundColor:'var(--color-elevated-surface)'}}>
-          {weeks.map((week,wi)=>(
+          {weeks.map((week,wi)=>{
+            const weekDates=week.map(d=>d.date);
+            const weekStart=weekDates[0],weekEnd=weekDates[6];
+            return(
             <div key={wi} style={{display:'flex',width:'100%',borderTop:'1px solid var(--color-surface-container)',height:112}}>
               {week.map(({date,inMonth,day})=>{
-                const recs=filtRecs.filter(r=>r.date===date);
+                const dayRecs=filtRecs.filter(r=>recordSpansDate(r,date));
+                // 기간 기록은 날짜 사이 모든 칸에 이어지는 막대로, 하루짜리 기록은 기존 알약으로 표시한다.
+                const rangeRecs=dayRecs.filter(isRangeRecord);
+                const singleRecs=dayRecs.filter(r=>!isRangeRecord(r));
                 const isToday=date===today;
                 const isSelected=date===calDate;
                 const dayOfWeek=new Date(date+'T12:00:00').getDay();
                 return(
-                  <button key={date} onClick={()=>{
+                  <button key={date} data-cal-day={date} onClick={()=>{
                     setCalDate(date);
                     if(!inMonth){
                       const d=new Date(date+'T12:00:00');
                       setMonth(new Date(d.getFullYear(),d.getMonth(),1));
                     }
-                    if(recs.length>0){
-                      setDetail(recs[0]);
-                      setDetailEdit({...recs[0]});
+                    if(dayRecs.length>0){
+                      setDetail(dayRecs[0]);
+                      setDetailEdit({...dayRecs[0]});
                       setDetailEditing(false);
                     }
                   }}
@@ -2176,19 +2246,23 @@ export default function App(){
                         color:isSelected?'var(--color-secondary)':isToday?'var(--color-primary)':dayOfWeek===0?'var(--color-secondary)':dayOfWeek===6?'var(--color-category-thyroid)':'var(--color-on-surface)',
                       }}>{day}</span>
                     </div>
-                    {/* Event pills */}
+                    {/* Event pills — 기간 기록 막대 → 하루짜리 알약 → +N개 */}
                     <div style={{width:'100%',flex:1,display:'flex',flexDirection:'column',gap:2,padding:'0 2px',overflow:'hidden'}}>
-                      {recs.length>0&&(
+                      {rangeRecs.map(r=>(
+                        <RangeBar key={r.id} r={r} date={date} weekStart={weekStart} weekEnd={weekEnd} color={catColor(r.category)}
+                          showLabel={date===r.date||date===weekStart}/>
+                      ))}
+                      {singleRecs.length>0&&(
                         <div style={{width:'100%',minWidth:0,height:24,borderRadius:4,padding:'0 4px',display:'flex',alignItems:'center',
-                          backgroundColor:catColor(recs[0].category),overflow:'hidden'}}>
+                          backgroundColor:catColor(singleRecs[0].category),overflow:'hidden'}}>
                           <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:'#fff',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
-                            {recs[0].title}
+                            {singleRecs[0].title}
                           </span>
                         </div>
                       )}
-                      {recs.length>1&&(
+                      {singleRecs.length>1&&(
                         <span style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)',textAlign:'center'}}>
-                          +{recs.length-1}개
+                          +{singleRecs.length-1}개
                         </span>
                       )}
                     </div>
@@ -2196,7 +2270,8 @@ export default function App(){
                 );
               })}
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Selected day details */}
@@ -2218,7 +2293,7 @@ export default function App(){
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                     <div style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                      {r.hospital||r.category}
+                      {isRangeRecord(r)?`${recordShortLabel(r)} · `:''}{r.hospital||r.category}
                     </div>
                   </div>
                   {symIcon('chevron_right',20,'var(--color-outline-variant)')}
@@ -2249,7 +2324,7 @@ export default function App(){
                   backgroundColor:'var(--color-elevated-surface)',borderRadius:12,border:'none',cursor:'pointer',
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <span style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category)}}>
-                  {short(r.date)} · 예정
+                  {recordShortLabel(r)} · 예정
                 </span>
                 <span style={{fontSize:18,fontWeight:500,lineHeight:'26px',color:'var(--color-on-surface)'}}>{r.title}</span>
                 {r.hospital&&<span style={{fontSize:16,fontWeight:400,lineHeight:'24px',color:'var(--color-on-surface-variant)'}}>{r.hospital}</span>}
@@ -2281,7 +2356,7 @@ export default function App(){
                   textAlign:'left',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catColor(r.category),overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    {r.date?dateLabel(r.date):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
+                    {r.date?recordDateLabel(r):'날짜 미확인 (눌러서 날짜 입력)'}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                 </div>
@@ -2394,7 +2469,7 @@ export default function App(){
                   cursor:'pointer',textAlign:'left',fontFamily:'inherit',WebkitTapHighlightColor:'transparent'}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:14,fontWeight:500,lineHeight:'20px',color:catKnown?catColor(r.category):'var(--color-on-surface-variant)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                    {r.date?dateLabel(r.date):'날짜 미확인'}{catKnown?` · ${r.category}`:' · 미분류'}{r.hospital?` · ${r.hospital}`:''}
+                    {r.date?recordDateLabel(r):'날짜 미확인'}{catKnown?` · ${r.category}`:' · 미분류'}{r.hospital?` · ${r.hospital}`:''}
                   </div>
                   <div style={{fontSize:16,fontWeight:500,lineHeight:'24px',color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                 </div>
@@ -2709,7 +2784,7 @@ export default function App(){
                       <div style={{flex:1,minWidth:0}}>
                         <div style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</div>
                         <div style={{fontSize:14,lineHeight:'20px',color:'var(--color-on-surface-variant)'}}>
-                          {r.date?short(r.date):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:''}{r.planned?' · 예정':''}
+                          {r.date?recordShortLabel(r):'날짜 미확인'}{r.hospital?` · ${r.hospital}`:''}{r.planned?' · 예정':''}
                         </div>
                       </div>
                       {sym('chevron_right',20,'var(--color-outline-variant)')}
@@ -3841,7 +3916,7 @@ export default function App(){
             title={draft.title||'건강 기록'}
             status={draft.category+(draft.planned?' · 예정 기록':' · 다녀온 진료')}
             fields={[
-              {label:'날짜',value:draft.date?dateLabel(draft.date):'날짜 미확인'},
+              {label:'날짜',value:draft.date?recordDateLabel(draft):'날짜 미확인'},
               {label:'병원',value:draft.hospital||'미등록'},
               ...(costLabel(draft.cost)?[{label:'비용',value:costLabel(draft.cost)}]:[]),
             ]}
@@ -3851,7 +3926,10 @@ export default function App(){
           {chatStep==='edit'&&(
             <div style={{backgroundColor:'var(--color-surface)',borderRadius:'var(--radius-lg)',padding:'var(--spacing-lg)',display:'flex',flexDirection:'column',gap:'var(--spacing-sm)'}}>
               <RecordEditField label="제목" value={draft.title} onChange={v=>setDraft({...draft,title:v})}/>
-              <RecordEditField label="날짜" value={draft.date} onChange={v=>setDraft({...draft,date:v})} type="date"/>
+              <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
+                <RecordEditField label="날짜" value={draft.date} onChange={v=>setDraft({...draft,date:v,endDate:normalizeEndDate(v,draft.endDate)||''})} type="date" style={{flex:1,minWidth:0}}/>
+                <RecordEditField data-draft-end-date="" label="종료일 (선택)" value={draft.endDate||''} onChange={v=>setDraft({...draft,endDate:normalizeEndDate(draft.date,v)||''})} type="date" min={draft.date||undefined} style={{flex:1,minWidth:0}}/>
+              </div>
               <div style={{display:'flex',flexDirection:'column',gap:8}}>
                 <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
                 <select data-draft-category="" value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Category})}
@@ -3952,7 +4030,7 @@ export default function App(){
                 <div key={it.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'10px 12px',borderRadius:12,backgroundColor:'var(--color-surface-container)'}}>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:13,fontWeight:500,color:catColor(it.category)}}>
-                      {it.date?dateLabel(it.date):'날짜 미확인'} · {it.category}
+                      {it.date?recordDateLabel(it):'날짜 미확인'} · {it.category}
                     </div>
                     <div style={{fontSize:15,fontWeight:600,color:'var(--color-on-surface)'}}>{it.title}</div>
                     {(it.hospital||it.cost)&&(
@@ -4231,7 +4309,10 @@ export default function App(){
             {isEditing&&detailEdit?(
               <>
                 <RecordEditField label="제목" value={detailEdit.title} onChange={v=>setDetailEdit({...detailEdit,title:v})}/>
-                <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v})} type="date"/>
+                <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
+                  <RecordEditField label="날짜" value={detailEdit.date} onChange={v=>setDetailEdit({...detailEdit,date:v,endDate:normalizeEndDate(v,detailEdit.endDate)||''})} type="date" style={{flex:1,minWidth:0}}/>
+                  <RecordEditField data-detail-end-date="" label="종료일 (선택)" value={detailEdit.endDate||''} onChange={v=>setDetailEdit({...detailEdit,endDate:normalizeEndDate(detailEdit.date,v)||''})} type="date" min={detailEdit.date||undefined} style={{flex:1,minWidth:0}}/>
+                </div>
                 <div style={{display:'flex',flexDirection:'column',gap:8}}>
                   <label style={{fontSize:16,lineHeight:'24px',fontWeight:500,color:'var(--color-on-surface)'}}>카테고리</label>
                   <select data-detail-category="" value={detailEdit.category} onChange={e=>setDetailEdit({...detailEdit,category:e.target.value as Category})}
@@ -4249,7 +4330,7 @@ export default function App(){
               </>
             ):(
               <>
-                <RecordField label="날짜" value={detail.date?dateLabel(detail.date):'날짜 미확인'} style={{paddingRight:'var(--spacing-3xl)'}}/>
+                <RecordField label="날짜" value={detail.date?recordDateLabel(detail):'날짜 미확인'} style={{paddingRight:'var(--spacing-3xl)'}}/>
                 {detail.hospital&&<RecordField label="병원" value={detail.hospital}/>}
                 {costLabel(detail.cost)&&<RecordField label="비용" value={costLabel(detail.cost)}/>}
                 <RecordField label="내용" value={detail.body}/>
@@ -4302,7 +4383,10 @@ export default function App(){
           <div style={{fontSize:14,lineHeight:'21px',color:'var(--color-on-surface-variant)'}}>AI 없이 직접 적어서 저장해요. 제목만 있으면 날짜를 몰라도 저장할 수 있어요.</div>
           <RecordEditField data-manual-field="title" label="제목" value={manualForm.title} placeholder="예: 두통 진료" onChange={v=>{setManualForm(f=>({...f,title:v}));setManualError('');}}/>
           <div style={{display:'flex',flexDirection:'column',gap:8}}>
-            <RecordEditField data-manual-field="date" label="날짜" type="date" value={manualForm.date} onChange={v=>setManualForm(f=>({...f,date:v}))}/>
+            <div style={{display:'flex',gap:'var(--spacing-sm)',alignItems:'flex-end'}}>
+              <RecordEditField data-manual-field="date" label="날짜" type="date" value={manualForm.date} style={{flex:1,minWidth:0}} onChange={v=>setManualForm(f=>({...f,date:v,endDate:normalizeEndDate(v,f.endDate)||''}))}/>
+              <RecordEditField data-manual-field="endDate" label="종료일 (선택)" type="date" value={manualForm.endDate} min={manualForm.dateUnknown?undefined:(manualForm.date||undefined)} style={{flex:1,minWidth:0}} onChange={v=>setManualForm(f=>({...f,endDate:normalizeEndDate(f.date,v)||''}))}/>
+            </div>
             <button type="button" data-manual-date-unknown="" aria-pressed={manualForm.dateUnknown}
               onClick={()=>setManualForm(f=>({...f,dateUnknown:!f.dateUnknown}))}
               style={{display:'inline-flex',alignItems:'center',gap:8,minHeight:40,padding:'0 4px',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',fontSize:14,color:manualForm.dateUnknown?'var(--color-primary)':'var(--color-on-surface-variant)',alignSelf:'flex-start'}}>

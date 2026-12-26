@@ -71,7 +71,7 @@ async function testChatPrompt() {
   const pastPrompt = r2.captured[0].request.system_instruction.parts[0].text;
   assert.match(pastPrompt, /과거 기억을 떠올릴 수 있도록/);
   assert.match(pastPrompt, /질문·안내 문구에는 마크다운 헤딩 기호\(###, ## 등\)를 남발하지 말고 깔끔한 문단과 핵심 단어 \*\*강조\*\*만 쓴다/, 'PAST_SYSTEM 서식 지침');
-  assert.match(pastPrompt, /"extracted":\{date,date_note,category,title,hospital,body,cost,planned\}/, 'past JSON 스키마 유지');
+  assert.match(pastPrompt, /"extracted":\{date,date_note,end_date,category,title,hospital,body,cost,planned\}/, 'past JSON 스키마 유지');
 }
 
 (async () => {

@@ -8,6 +8,8 @@ export interface ChatMessage {
 export interface ExtractedRecord {
   date: string | null;
   date_note: string | null;
+  // 기간 기록 종료일(YYYY-MM-DD). 하루짜리 기록이거나 잘못된 값이면 null.
+  end_date: string | null;
   category: string;
   title: string;
   hospital: string | null;
@@ -51,6 +53,7 @@ export interface HealthCardExtraction extends Omit<HealthCard, 'pastMedications'
 
 import {supabase} from './supabase';
 import type {AiAttachment} from './chatAttachments';
+import {normalizeEndDate} from '../model';
 
 // 모든 AI 호출은 서버 API(/api/*)를 거친다.
 // - 비밀 키(GEMINI_API_KEY)를 브라우저 번들에 넣지 않는다.
@@ -79,6 +82,25 @@ async function postJson(url: string, body: unknown): Promise<any> {
   return data;
 }
 
+// 응답 정규화 — end_date는 date(시작일)보다 뒤의 유효한 YYYY-MM-DD일 때만 남기고 아니면 null.
+// 모델이 endDate(camelCase)로 보내도 end_date 하나로 통일한다.
+function normalizeExtracted(raw: any): any {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const date = typeof raw.date === 'string' ? raw.date : null;
+  const endRaw = raw.end_date ?? raw.endDate ?? null;
+  const out = {...raw, end_date: normalizeEndDate(date, endRaw)};
+  delete out.endDate;
+  return out;
+}
+
+export function normalizeChatResponse(data: any): ChatResponse {
+  if (!data || typeof data !== 'object') return data;
+  const out: any = {...data};
+  if (data.extracted && typeof data.extracted === 'object') out.extracted = normalizeExtracted(data.extracted);
+  if (Array.isArray(data.items)) out.items = data.items.map(normalizeExtracted);
+  return out;
+}
+
 export async function sendChat(
   messages: ChatMessage[],
   mode: 'record' | 'past' = 'record',
@@ -93,7 +115,7 @@ export async function sendChat(
   if (attachments && attachments.length) body.attachments = attachments;
   // 로그인 사용자의 백그라운드 초안 추적용 id — 서버는 토큰·id가 있을 때만 pending_chat_drafts에 기록한다.
   if (draftId) body.draftId = draftId;
-  return postJson('/api/chat', body);
+  return normalizeChatResponse(await postJson('/api/chat', body));
 }
 
 /**

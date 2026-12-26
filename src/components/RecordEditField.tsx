@@ -12,10 +12,12 @@ export type RecordEditFieldProps = React.HTMLAttributes<HTMLDivElement> & {
   placeholder?: string;
   onChange?: (value: string) => void;
   type?: React.InputHTMLAttributes<HTMLInputElement>['type'];
+  min?: string;
+  max?: string;
   multiline?: boolean;
 };
 
-export function RecordEditField({label='병원', value='', placeholder='입력하세요', onChange, type, multiline=false, style, ...props}: RecordEditFieldProps) {
+export function RecordEditField({label='병원', value='', placeholder='입력하세요', onChange, type, min, max, multiline=false, style, ...props}: RecordEditFieldProps) {
   const inputSurface: React.CSSProperties = {
     backgroundColor:'var(--color-elevated-surface)',
     border:'1px solid var(--color-outline-variant)',
@@ -50,6 +52,8 @@ export function RecordEditField({label='병원', value='', placeholder='입력�
           placeholder={placeholder}
           onChange={e => onChange?.(e.target.value)}
           type={type}
+          min={type==='date'?min:undefined}
+          max={type==='date'?max:undefined}
           style={inputSurface}
         />
       )}
